@@ -5,6 +5,9 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   server: {
+    // Without this, Vite binds only to IPv6 ::1 in the dev container, which
+    // breaks VS Code port forwarding.
+    host: "127.0.0.1",
     proxy: {
       "/api": {
         target: "http://localhost:3000",
