@@ -42,10 +42,46 @@ below), except for anything under "Always ask the owner first" in
 Each night the agents run in this order:
 
 1. **Builder:** builds or updates a PR.
-2. **Guardian:** reviews it against `docs/PRODUCT.md` and
-   `docs/DECISIONS.md`.
+2. **Guardian:** reviews it against the product and project rules.
 3. **Security:** reviews it for security problems.
 4. **Builder:** responds to the reviews, and merges if it may.
+
+### Guardian review
+
+Reviews against `CLAUDE.md`, `docs/PRODUCT.md` (principles in order,
+non-goals, "Always ask the owner first"), `docs/DECISIONS.md`,
+`docs/ARCHITECTURE.md` and `docs/AGENTS.md`. It checks:
+
+- the PR does what the issue asks, and no more;
+- accessibility: keyboard, reduce motion, colour not the only signal,
+  contrast;
+- UI text is calm and short;
+- tests are meaningful;
+- docs are updated;
+- no overclaiming.
+
+### Security review
+
+Checks:
+
+- the encryption boundary: nothing decrypted, and no key material, reaches
+  the server or logs;
+- anything new the server could learn;
+- authentication and capability checks on every route;
+- input validation with the shared Zod schemas, and parameterised SQL;
+- bounded lists;
+- XSS;
+- no hand-rolled crypto;
+- no secrets;
+- dependency changes (`npm audit --omit=dev`);
+- tests for security behaviour.
+
+### Both reviewers
+
+- Findings are marked **blocking** or **nit**. Nits never block.
+- Anything that needs the owner's decision also gets `needs-human`.
+  Security always adds it for changes touching encryption, keys, the
+  capability model or an accepted leak.
 
 **Merging:** the builder never merges a PR until it has both
 `guardian-ok` and `security-ok` and CI is green.
