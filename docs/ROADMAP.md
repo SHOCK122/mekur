@@ -103,7 +103,8 @@ accessible names on icon controls, live regions for loading states,
 - Timeline: real time axis, four orientations, configurable base edge,
   present indicator, continuous zoom, drag-to-pan, drag edges to resize,
   drag away from the base to raise priority, background-only fade,
-  open-ended events, recurring series on a single row.
+  open-ended events (now "continuous" items, see the Tasks MVP),
+  recurring series on a single row.
 - **Fractional ordering** for priority (one write per reorder, no ties)
   and an orthogonal **important** flag (bold + ★ + maroon + hidden
   "Important:" prefix, per WCAG 1.4.1).
@@ -688,10 +689,23 @@ From `docs/PRODUCT.md`. Everything new lives inside the encrypted event
 content: the server must learn nothing it doesn't already (check-off
 state, missed counts, tags and lists included).
 
+- [x] **Moments** (#52). Start with no end is a **moment** by default,
+      items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
+      drawn as a solid line in its own lane at its start, with no edges to
+      drag, and taking its lane only as far as its name. A per-item
+      `continuous` flag, inside the encrypted content, keeps the old
+      open-ended behaviour (fading bar to the edge of the view, end
+      draggable). The create form and edit panel show a "Continuous"
+      checkbox while there's no end; the flag is dropped once an item has
+      an end. Screen readers hear "Moment, no end." or "Continuous, no
+      end." as the label's description, and Shift+arrow on a moment says
+      it has no end instead of giving it one.
+      - Simplification: a moment's mark is a 2px line in the text colour
+        (17.74:1 on the timeline, 8.19:1 on an event's fill), with no
+        separate dot or diamond; the label sits where one would go.
 - [ ] **One item model.** Start, end and repeat all optional. No times is a
-      goal; start with no end is a **moment** by default (today's code
-      treats it as open-ended), with an option to make it continuous; start
-      and end is an event. Items can have a deadline.
+      goal; start with no end is a moment (above); start and end is an
+      event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task

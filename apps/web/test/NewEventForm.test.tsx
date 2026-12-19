@@ -1,0 +1,40 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NewEventForm } from "../src/components/NewEventForm.js";
+
+function setup() {
+  const onCreate = vi.fn().mockResolvedValue(true);
+  render(<NewEventForm onCreate={onCreate} nextRank={() => "m"} />);
+  return { onCreate, user: userEvent.setup() };
+}
+
+describe("NewEventForm", () => {
+  it("creates an item with a start and no end as a moment", async () => {
+    const { onCreate, user } = setup();
+    await user.type(screen.getByLabelText("Event title"), "Bedtime");
+    await user.click(screen.getByRole("button", { name: "Add event" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalled());
+    const content = onCreate.mock.calls[0]![0];
+    expect(content.endTime).toBeUndefined();
+    expect(content).not.toHaveProperty("continuous");
+  });
+
+  it("creates a continuous item when asked", async () => {
+    const { onCreate, user } = setup();
+    await user.type(screen.getByLabelText("Event title"), "Reading");
+    await user.click(screen.getByRole("checkbox", { name: /continuous/i }));
+    await user.click(screen.getByRole("button", { name: "Add event" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalled());
+    expect(onCreate.mock.calls[0]![0]).toMatchObject({ continuous: true });
+    // The form resets to a moment for the next item.
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /continuous/i })).not.toBeChecked());
+  });
+
+  it("only offers Continuous while there is no end", async () => {
+    const { user } = setup();
+    expect(screen.getByRole("checkbox", { name: /continuous/i })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("End time (optional)"), "2030-01-01T10:00");
+    expect(screen.queryByRole("checkbox", { name: /continuous/i })).toBeNull();
+  });
+});
