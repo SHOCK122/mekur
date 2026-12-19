@@ -37,6 +37,24 @@ available. It was part of the ACL model, and its capability-model
 replacement is Phase 10. The schema scaffolding for it was removed in
 Phase 7 because nothing used it; it will be re-added with the feature.
 
+## Order of work (from `docs/PRODUCT.md`)
+
+In December 2026 the product direction was written down in
+`docs/PRODUCT.md`: Mekur becomes an everyday planner for ordinary people,
+combining a to-do list, a calendar and a planner. Its priorities set the
+order of the open work below:
+
+1. **Tasks MVP**, web only, target 2027-01-22 (missing it is fine).
+2. **Phase 9**: sync efficiency and offline writes.
+3. **Floating task list and timed reminders.**
+4. **Mobile, desktop and watch apps.**
+5. **Phase 10**: group scheduling.
+6. **Advertising**, last (see Backlog).
+
+Phase 8's two open items and the Maintenance items go on alongside.
+**Phase 11** (key handling hardening) isn't ranked in `PRODUCT.md`; ask
+the owner where it goes before starting it.
+
 ## Completed phases (summary)
 
 Kept short on purpose -- `git log` has the detail. What's recorded here is
@@ -664,6 +682,29 @@ worth of dead code and fixes what the model switch broke.
       everyone it's shared with, with no confirmation. Found in the
       Phase 7 review and left out of that PR.
 
+## Tasks MVP (target 2027-01-22, web only)
+
+From `docs/PRODUCT.md`. Everything new lives inside the encrypted event
+content: the server must learn nothing it doesn't already (check-off
+state, missed counts, tags and lists included).
+
+- [ ] **One item model.** Start, end and repeat all optional. No times is a
+      goal; start with no end is a **moment** by default (today's code
+      treats it as open-ended), with an option to make it continuous; start
+      and end is an event. Items can have a deadline.
+- [ ] **Nesting.** Items sit under other items; checking off a parent makes
+      its first child next.
+- [ ] **Checking off**, and **missed counts**: a missed repeating task
+      doesn't replace today's copy; today's copy shows a count ("Breakfast
+      ×3").
+- [ ] **A plain task list beside the timeline**, ordered by priority and
+      urgency. (The floating version comes later.)
+- [ ] **Rising deadlines**: an item rises and grows more visible as its
+      deadline nears; overdue shows an alert symbol, not colour alone.
+- [ ] **Tags**, several per item, user-created, defaults *work*, *life*
+      and *birthdays*; show or hide a tag in one tap.
+- [ ] **Plain lists** of anything.
+
 ## Phase 9 -- Sync efficiency & offline writes
 
 Note: an earlier draft proposed `GET /events?from=&to=` for time-windowed
@@ -687,6 +728,29 @@ re-decrypted.
 - [ ] The offline event cache stores **decrypted** content in
       `localStorage`. Encrypting it buys nothing while the key sits next to
       it (see Phase 11), so this is tied to that work.
+
+## Floating task list and timed reminders
+
+- [ ] Research accessibility best practice first, including apps and games
+      known for it.
+- [ ] Tasks float over the timeline, drifting gently in priority order;
+      the list opens into a scrollable list on tap. Overdue tasks jitter
+      occasionally and glow at the pace of slow breathing.
+- [ ] With reduce motion on, no floating: a Rolodex of 3-7 visible tasks.
+      Tab moves between list and timeline, arrows within each.
+- [ ] Gestures (tap: details, double tap: done, swipe: snooze), each with a
+      button and a keyboard equivalent.
+- [ ] Timed reminders, including lead times ("leave 30 minutes before").
+      The server mustn't learn when they fire: mobile apps schedule them on
+      the device. On the web, push reminders are opt-in with the trade-off
+      explained, because browsers expect every push to show a notification,
+      which rules out hiding real pings among silent decoys.
+
+## Mobile, desktop and watch apps
+
+- [ ] Mobile: weigh a native app against a wrapped PWA (Capacitor).
+- [ ] Desktop: the web app in a wrapper.
+- [ ] Watch.
 
 ## Phase 10 -- Group scheduling on capabilities
 
@@ -750,10 +814,11 @@ re-decrypted.
 
 - CalDAV import/export; Google/Microsoft sync (off by default)
 - Timezone edge cases (DST transitions), i18n
-- Capacitor shells for iOS/Android; native push
+- Native push (with the mobile apps, above)
 - Background job queue -- nothing is slow enough to need one yet
-- Advertising: a separate project, constraints recorded in
-  `docs/ARCHITECTURE.md`
+- Advertising, the last priority: opt-in, shopping lists only, users
+  never share information with advertisers (`docs/PRODUCT.md`). A
+  separate project; constraints recorded in `docs/ARCHITECTURE.md`
 
 ## Measured constraints (don't rediscover these)
 
