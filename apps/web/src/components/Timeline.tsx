@@ -11,6 +11,8 @@ import {
   estimateLabelSize,
   laneSizeFor,
   fillToBase,
+  occurrenceShape,
+  seriesEndMs,
   stackOffsetFromScroll,
   scrollForStackOffset,
   stackOverflow,
@@ -255,6 +257,8 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
   const [undoShown, setUndoShown] = useState(false);
   const keysHelpId = useId();
   const movedKeysHelpId = useId();
+  const momentHelpId = useId();
+  const continuousHelpId = useId();
   /** Labels' measured sizes, by `labelKey`. Labels not measured yet (not
    * rendered yet, or no layout, as in jsdom) use an estimate. */
   const [measuredLabels, setMeasuredLabels] = useState<ReadonlyMap<string, LabelSize>>(new Map());
@@ -357,10 +361,9 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
           viewStart.getTime(),
           Math.min(...occurrences.map((o) => o.start.getTime()))
         );
-        const openEnded = occurrences.some((o) => o.end === null);
-        const endMs = openEnded
-          ? null
-          : Math.max(...occurrences.map((o) => o.end!.getTime()));
+        // A moment ends where it starts; a continuous item runs on to the
+        // edge of the view.
+        const endMs = seriesEndMs(occurrences, event.continuous);
 
         // The name sits on the first visible occurrence, at `startMs`.
         const label = labelSize(event);
@@ -992,6 +995,12 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
       return { ...current, startTime: moved.startTime, endTime: moved.endTime ?? undefined };
     }
 
+    // A moment has no end to move, as it has no end handle to drag. Its
+    // end is given in the edit panel, or by making it continuous first.
+    if (adjustment.edge === "end" && !current.endTime && !event.continuous) {
+      setAnnouncement(`${capitalise(name)} is a moment and has no end.`);
+      return null;
+    }
     const resized = resizeEvent(current, adjustment.edge, delta);
     setAnnouncement(
       adjustment.edge === "start"
@@ -1100,6 +1109,15 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
       </p>
       <p id={movedKeysHelpId} className="visually-hidden">
         {movedKeysHelp}
+      </p>
+      {/* Read with an item's name: a moment is drawn as a line and a
+          continuous item as a bar fading out, and these say the same in
+          words. */}
+      <p id={momentHelpId} className="visually-hidden">
+        Moment, no end.
+      </p>
+      <p id={continuousHelpId} className="visually-hidden">
+        Continuous, no end.
       </p>
       <p
         className="visually-hidden"
@@ -1273,10 +1291,15 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
                   data-occurrences={occurrences.length}
                 >
                   {occurrences.map((occurrence, index) => {
+                    const shape = occurrenceShape(occurrence.end, event.continuous);
                     const startFraction = timeFraction(occurrence.start, viewStart, viewEnd);
+                    // A moment is drawn as a mark at its start; a
+                    // continuous item runs to the edge of the view.
                     const endFraction = occurrence.end
                       ? timeFraction(occurrence.end, viewStart, viewEnd)
-                      : 1;
+                      : shape === "moment"
+                        ? startFraction
+                        : 1;
                     const rect = rectFor(
                       Math.max(0, Math.min(1, startFraction)),
                       Math.max(0, Math.min(1, endFraction)),
@@ -1305,6 +1328,8 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
                       <div
                         key={`${event.id}-${index}`}
                         className={`event-modal${openEnded ? " event-modal-open-ended" : ""}${
+                          shape === "moment" ? " event-modal-moment" : ""
+                        }${
                           event.important ? " event-modal-important" : ""
                         }${occurrence.skipped ? " event-modal-skipped" : ""}`}
                         style={{
@@ -1323,11 +1348,14 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
                           className={`event-modal-fill fade-${orientation.base}${
                             openEnded ? " fade-open-ended" : ""
                           }`}
-                          style={{ [toBase.side]: -toBase.px }}
+                          // A moment's line stays in its own lane rather
+                          // than crossing the events below it.
+                          style={shape === "moment" ? undefined : { [toBase.side]: -toBase.px }}
                           aria-hidden="true"
                         />
 
-                        {event.canEdit && (
+                        {/* A moment is a point in time: no edges to drag. */}
+                        {event.canEdit && shape !== "moment" && (
                           <>
                             <span
                               className="resize-handle resize-start"
@@ -1354,11 +1382,16 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
                             className="event-modal-label"
                             data-label-key={labelKey(event)}
                             aria-describedby={
-                              event.canEdit && onChangeEvent
-                                ? keysMoveOccurrence
-                                  ? movedKeysHelpId
-                                  : keysHelpId
-                                : undefined
+                              [
+                                shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,
+                                event.canEdit && onChangeEvent
+                                  ? keysMoveOccurrence
+                                    ? movedKeysHelpId
+                                    : keysHelpId
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" ") || undefined
                             }
                             onPointerDown={(e) => beginDrag(e, event, { kind: "move" }, target)}
                             onKeyDown={(e) => handleEventKeyDown(e, event, occurrence)}

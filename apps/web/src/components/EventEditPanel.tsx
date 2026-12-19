@@ -59,6 +59,8 @@ export function EventEditPanel({
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(initialEnd);
   const [important, setImportant] = useState(Boolean(event.important));
+  // With no end an item is a moment unless it is continuous.
+  const [continuous, setContinuous] = useState(Boolean(event.continuous));
   const [recurrence, setRecurrence] = useState<RecurrenceRule | undefined>(event.recurrence);
   // The moves that apply. Decrypted content is untrusted, and moves left
   // behind by a change to the series no longer apply: neither is shown,
@@ -149,14 +151,17 @@ export function EventEditPanel({
       setError(invalid);
       return;
     }
-    // Clearing the end makes the event open-ended again rather than being
-    // an error; clearing the repeat makes it a one-off. Skips and moves
-    // follow a moved start where the rule allows it.
+    // Clearing the end makes the event a moment (or continuous, if
+    // ticked) rather than being an error; with an end, "continuous" no
+    // longer applies and is dropped. Clearing the repeat makes it a
+    // one-off. Skips and moves follow a moved start where the rule allows
+    // it.
     await save(
       {
         title: title.trim(),
         startTime,
         endTime,
+        continuous: !endTime && continuous ? true : undefined,
         important,
         recurrence,
         ...(startTime ? exceptionsFollowingStart(event, startTime, recurrence) : {}),
@@ -272,7 +277,10 @@ export function EventEditPanel({
                   />
                 </label>
                 <label>
-                  Ends <span className="field-hint">(leave empty for open-ended)</span>
+                  Ends{" "}
+                  <span className="field-hint">
+                    (optional; with none it&rsquo;s {event.continuous ? "continuous" : "a moment"})
+                  </span>
                   <input
                     type="datetime-local"
                     value={occurrenceEnd}
@@ -288,9 +296,20 @@ export function EventEditPanel({
                 </label>
 
                 <label>
-                  Ends <span className="field-hint">(leave empty for open-ended)</span>
+                  Ends <span className="field-hint">(optional)</span>
                   <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
                 </label>
+
+                {!end && (
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={continuous}
+                      onChange={(e) => setContinuous(e.target.checked)}
+                    />
+                    Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+                  </label>
+                )}
               </>
             )}
 
