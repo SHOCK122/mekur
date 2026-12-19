@@ -7,8 +7,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
         postgresql-client \
+        tmux \
+        jq \
     && rm -rf /var/lib/apt/lists/*
 
 # Pre-create the Claude Code config dir so the named volume mounted over it
 # is owned by the dev user rather than root.
-RUN mkdir -p /home/vscode/.claude && chown vscode:vscode /home/vscode/.claude
+RUN mkdir -p /home/vscode/.claude /home/vscode/.config/gh \
+    && chown -R vscode:vscode /home/vscode/.claude /home/vscode/.config
