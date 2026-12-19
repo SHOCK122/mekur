@@ -16,6 +16,8 @@ services:
       - ./:/workspaces/mekur/.devcontainer:ro
       # Keeps the Claude Code login and history across container rebuilds.
       - claude-config:/home/vscode/.claude
+      # Keeps the GitHub CLI login across rebuilds.
+      - gh-config:/home/vscode/.config/gh
     environment:
       CLAUDE_CONFIG_DIR: /home/vscode/.claude
       PGHOST: localhost
@@ -43,6 +45,7 @@ services:
 
 volumes:
   claude-config:
+  gh-config:
   pgdata:
 
 networks:
