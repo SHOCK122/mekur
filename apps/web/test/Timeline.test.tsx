@@ -330,11 +330,108 @@ describe("Timeline", () => {
     expect(highLane).toBeGreaterThan(lowLane);
   });
 
-  it("renders an open-ended event with a future-fading treatment", () => {
-    render(<Timeline events={[makeEvent({ endTime: undefined })]} onEditEvent={() => {}} />);
+  it("renders a continuous event with a future-fading treatment", () => {
+    render(<Timeline events={[makeEvent({ endTime: undefined, continuous: true })]} onEditEvent={() => {}} />);
     const modal = screen.getByTestId("event-modal-e1");
     expect(modal.className).toContain("event-modal-open-ended");
+    expect(modal.className).not.toContain("event-modal-moment");
     expect(modal.querySelector(".fade-open-ended")).toBeTruthy();
+    // Runs to the edge of the view: jsdom's viewport is 800px wide, and
+    // the event starts an hour past the middle of a day.
+    expect(parseFloat(modal.style.width)).toBeGreaterThan(300);
+    expect(screen.getByRole("button", { name: "Standup" })).toHaveAccessibleDescription(/^Continuous, no end\./);
+    expect(screen.getByRole("separator", { name: "Adjust end of Standup" })).toBeInTheDocument();
+  });
+
+  describe("moments", () => {
+    it("draw an item with a start and no end as a mark at its start, not to the edge", () => {
+      render(<Timeline events={[makeEvent({ endTime: undefined })]} onEditEvent={() => {}} />);
+      const modal = screen.getByTestId("event-modal-e1");
+      expect(modal.className).toContain("event-modal-moment");
+      expect(modal.className).not.toContain("event-modal-open-ended");
+      expect(modal.querySelector(".fade-open-ended")).toBeNull();
+      expect(parseFloat(modal.style.width)).toBeLessThanOrEqual(2);
+      // Said in words, not only by shape.
+      expect(screen.getByRole("button", { name: "Standup" })).toHaveAccessibleDescription(/^Moment, no end\./);
+    });
+
+    it("include items stored before moments existed, which have no continuous flag", () => {
+      const legacy = makeEvent({ endTime: undefined });
+      expect("continuous" in legacy).toBe(false);
+      render(<Timeline events={[legacy]} onEditEvent={() => {}} />);
+      expect(screen.getByTestId("event-modal-e1").className).toContain("event-modal-moment");
+    });
+
+    it("have no edges to drag, and say so when Shift+arrow asks to move the end", async () => {
+      const onChange = vi.fn();
+      render(
+        <Timeline events={[makeEvent({ endTime: undefined })]} onEditEvent={() => {}} onChangeEvent={onChange} />
+      );
+      expect(screen.queryByRole("separator", { name: /Adjust (start|end) of Standup/ })).toBeNull();
+      const button = screen.getByRole("button", { name: "Standup" });
+      fireEvent.keyDown(button, { key: "ArrowRight", shiftKey: true });
+      expect(screen.getByTestId("timeline-announcer").textContent).toBe("Standup is a moment and has no end.");
+      fireEvent.blur(button);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("move with the arrow keys and stay moments", async () => {
+      const event = makeEvent({ endTime: undefined });
+      const onChange = vi.fn();
+      render(<Timeline events={[event]} onEditEvent={() => {}} onChangeEvent={onChange} />);
+      const button = screen.getByRole("button", { name: "Standup" });
+      fireEvent.keyDown(button, { key: "ArrowRight" });
+      fireEvent.blur(button);
+      await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+      const [, changes] = onChange.mock.calls[0]!;
+      expect(new Date(changes.startTime).getTime()).toBeGreaterThan(new Date(event.startTime).getTime());
+      expect(changes.endTime).toBeUndefined();
+    });
+
+    it("repeat: every occurrence of a daily moment is a mark", () => {
+      const start = new Date();
+      start.setHours(7, 0, 0, 0);
+      render(
+        <Timeline
+          events={[
+            makeEvent({
+              title: "Wake up",
+              startTime: start.toISOString(),
+              endTime: undefined,
+              recurrence: { freq: "DAILY", interval: 1 },
+            }),
+          ]}
+          onEditEvent={() => {}}
+        />
+      );
+      // Zoom out to a week, so several mornings are in view.
+      const zoomOut = screen.getByRole("button", { name: "Zoom out" });
+      fireEvent.click(zoomOut);
+      fireEvent.click(zoomOut);
+      const series = screen.getByTestId("event-series-e1");
+      const marks = series.querySelectorAll(".event-modal");
+      expect(marks.length).toBeGreaterThan(1);
+      for (const mark of marks) {
+        expect(mark.className).toContain("event-modal-moment");
+        expect(parseFloat((mark as HTMLElement).style.width)).toBeLessThanOrEqual(2);
+      }
+    });
+
+    it("leave room for other events after their name, instead of taking the lane to the edge", () => {
+      const start = new Date(Date.now() + 60 * 60 * 1000);
+      const later = new Date(start.getTime() + 4 * 60 * 60 * 1000).toISOString();
+      render(
+        <Timeline
+          events={[
+            makeEvent({ id: "a", title: "Bed", rank: "a", startTime: start.toISOString(), endTime: undefined }),
+            makeEvent({ id: "b", title: "Read", rank: "b", startTime: later, endTime: undefined }),
+          ]}
+          onEditEvent={() => {}}
+        />
+      );
+      expect(screen.getByTestId("event-series-b").getAttribute("data-lane")).toBe("0");
+    });
   });
 
   describe("when events stack past the edge", () => {
@@ -1564,7 +1661,7 @@ describe("Timeline", () => {
     });
 
     it("restores an open end that Shift+arrow gave an end", async () => {
-      const event = makeEvent({ endTime: undefined });
+      const event = makeEvent({ endTime: undefined, continuous: true });
       const onChange = vi.fn();
       render(<Stored initial={[event]} onChange={onChange} />);
       const button = screen.getByRole("button", { name: /Standup/ });
