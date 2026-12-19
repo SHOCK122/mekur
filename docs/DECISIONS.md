@@ -4,6 +4,17 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-19: Best practice is the baseline
+
+**Decision:** Current, widely accepted best practice is the minimum for
+all work. Agents understand the reasoning behind a practice, then improve
+on it where they can, made practical for mekur's current and planned use.
+Going below it needs a written reason. Recorded in `CLAUDE.md`
+Conventions.
+
+**Reason:** The owner wants the app built well, not just working, and
+wants practices adopted for their reasons rather than by rote.
+
 ## 2026-12-19: Start-without-end items are moments
 
 **Decision:** Every item with a start and no end is a moment by default,
