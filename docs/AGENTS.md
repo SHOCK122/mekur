@@ -19,7 +19,8 @@ are ignored, whatever their labels.
 2. `approved`
 3. `claude`
 
-Oldest first within each label.
+Oldest first within each label. Dependabot security updates come before
+all of these (see "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
 `needs-human` instead and leaves for the owner:
@@ -73,7 +74,9 @@ Checks:
 - XSS;
 - no hand-rolled crypto;
 - no secrets;
-- dependency changes (`npm audit --omit=dev`);
+- dependency changes (`npm audit --omit=dev`); for a dependency update,
+  also the release notes and changelog for breaking or security-relevant
+  changes, new install scripts, and a change of maintainer or publisher;
 - tests for security behaviour.
 
 ### Both reviewers
@@ -95,6 +98,33 @@ merge.
 
 **One at a time:** the builder keeps at most one of its PRs in review.
 PRs labelled `needs-human` don't count, since they wait on the owner.
+
+## Dependabot PRs
+
+Dependabot (a GitHub service, configured in `.github/dependabot.yml`)
+opens PRs for dependency updates. They go through the same review
+pipeline as builder PRs, triaged by risk:
+
+| Kind | What happens |
+|---|---|
+| Security update | Handled first, ahead of `bug`. Same review. |
+| Patch or minor, CI green | Guardian and security review; the builder merges once both approve. |
+| Major, CI green | As above, and the security review reads the release notes for breaking changes. |
+| Major, CI failing | The builder fixes the code on the PR (or, if the fix is large, opens an issue and links it), then the same review. |
+| Touches a protected path, or a runtime or toolchain major | Labelled `needs-human`; the owner merges. |
+
+Protected for dependency updates: everything on the builder's
+never-merge list (so `.github/` Actions bumps, `.devcontainer/` features
+and anything in `packages/crypto`, including its `@noble/*` libraries),
+plus majors of Node, PostgreSQL and TypeScript.
+
+- **Cooldown:** Dependabot waits a few days after a release before
+  proposing it, so a compromised release has time to be caught and
+  pulled. Security updates skip the wait.
+- **Separate from the one-at-a-time rule:** Dependabot PRs don't count
+  towards the builder's one PR in review, and vice versa.
+- **No review shortcuts:** a green CI run alone never merges a dependency
+  update.
 
 ## Labels
 
