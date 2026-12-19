@@ -21,6 +21,10 @@ unbuilt or before re-discovering a constraint that's already recorded there
 [`docs/HANDOFF.md`](docs/HANDOFF.md) has the current state, history that
 isn't visible in the code, and the next tasks.
 
+Read [`docs/PRODUCT.md`](docs/PRODUCT.md) before any product or UX
+decision: who mekur is for, its principles, non-goals, priorities, and the
+decisions that must go to the owner.
+
 The stack is TypeScript. A port of the API to Rust was tried and fully
 reverted (PRs #13–#21); don't propose another language migration without
 asking.
