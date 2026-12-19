@@ -1,0 +1,46 @@
+name: Proposal (from an agent or me)
+description: A suggested change, waiting for the owner to decide.
+labels: ["proposal"]
+body:
+  - type: textarea
+    id: found
+    attributes:
+      label: What was found
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Suggested change
+    validations:
+      required: true
+  - type: dropdown
+    id: effort
+    attributes:
+      label: Effort
+      options:
+        - small
+        - medium
+        - large
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk
+      options:
+        - low
+        - medium
+        - high
+  - type: dropdown
+    id: source
+    attributes:
+      label: Source
+      options:
+        - integration tester
+        - best-practices
+        - other
