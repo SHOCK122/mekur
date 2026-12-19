@@ -232,6 +232,13 @@ events need thousands of px of stack space at readable line-height.
 
 ## Conventions
 
+- **Best practice is the baseline, not the goal.** For security,
+  accessibility, testing, privacy and code quality, start from current,
+  widely accepted best practice. Understand why it exists, then improve on
+  it where you can, and make it practical for what mekur is now and plans
+  to be (`docs/PRODUCT.md`). Falling below the baseline needs a reason
+  written in the PR. Where this repo's existing habits fall short of it,
+  say so in the PR or open a proposal, rather than copying the habit.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
