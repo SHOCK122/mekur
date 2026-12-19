@@ -125,8 +125,8 @@ lists. The client matches ads locally against the shopping list; the server
 never sees the list. Users who opt in get a base revenue share. Users
 **never share information with advertisers**. Proving that an ad was seen
 uses zero-knowledge tokens (blind-signed, as in `ARCHITECTURE.md`), so the
-server can count views and pay people without linking either to an
-account. Ads are off on self-hosted instances unless the host turns them on.
+server can count views and pay people without learning which ads any
+person saw. Ads are off on self-hosted instances unless the host turns them on.
 
 ## Non-goals
 
@@ -138,14 +138,17 @@ account. Ads are off on self-hosted instances unless the host turns them on.
 5. No selling or sharing data with anyone the user hasn't explicitly
    chosen.
 6. No lock-in: users can always export everything they put in.
+7. No overclaiming: don't promise safety we haven't verified. Until
+   Mekur has had an independent security review, say so plainly.
 
 This list will grow.
 
 ## Priorities
 
-1. **MVP by 2027-01-13, web only:** the item model (optional start, end,
-   repeat), nesting, checking off, missed counts, a plain task list beside
-   the timeline, rising deadlines, tags (with the defaults), plain lists.
+1. **MVP by 2027-01-22, web only** (a target; missing it is fine): the
+   item model (optional start, end, repeat), nesting, checking off, missed
+   counts, a plain task list beside the timeline, rising deadlines, tags
+   (with the defaults), plain lists.
 2. Offline editing.
 3. Floating and breathing visuals; timed reminders.
 4. Mobile, desktop and watch apps.
