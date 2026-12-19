@@ -1,6 +1,10 @@
 # Keeps dependencies current. Security fixes also arrive as their own PRs
 # once Dependabot security updates are enabled in the repository settings.
-# Every PR runs CI; merge only when it is green.
+# Every PR runs CI and the agents' review (docs/AGENTS.md, "Dependabot PRs").
+#
+# Cooldown: wait a few days after a release before proposing it, so a
+# compromised release has time to be noticed and pulled. Security updates
+# ignore the cooldown.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -13,11 +17,22 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    ignore:
+      # The app runs on Node 22; newer @types/node would allow APIs it lacks.
+      # Bump with the Node runtime, as a migration.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker
     directories: [/infra, /.devcontainer]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
     ignore:
       # Node and PostgreSQL majors are migrations, not bumps: Node must match
       # CI and the dev container, and Postgres data needs an upgrade path.
@@ -38,6 +53,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
 
   - package-ecosystem: devcontainers
     directory: /
