@@ -5,10 +5,26 @@ via Docker, usable by both humans and agentic AI clients, and designed to
 work on flaky connections and low-end devices.
 
 **Status:** single-user scheduling, sharing, and the timeline work end to
-end. Group scheduling (candidate slots + voting) is being rebuilt on the
-capability model and is not currently available. See
-[`docs/ROADMAP.md`](docs/ROADMAP.md) for what's built, what's deferred,
-and what's next.
+end. Group scheduling (candidate slots + voting) is not currently
+available. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for what's built,
+what's deferred, and what's next.
+
+## Where it's going
+
+An everyday planner for ordinary people: a to-do list, a calendar and a
+planner in one, private without making a fuss about it. See
+[`docs/PRODUCT.md`](docs/PRODUCT.md). In order:
+
+1. **Tasks** (web, targeting late January 2027): goals, moments and
+   events as one kind of item, nesting ("brush teeth" under "wake up"),
+   checking off, missed counts, deadlines that rise as they near, tags
+   (work, life, birthdays) and plain lists.
+2. **Offline editing.**
+3. **A floating task list and timed reminders.**
+4. **Mobile, desktop and watch apps.**
+5. **Group scheduling.**
+6. **Opt-in ads on shopping lists**, last, with nothing shared with
+   advertisers.
 
 ## What it does today
 
@@ -116,6 +132,7 @@ infra/
   Dockerfile.api, Dockerfile.web, nginx.conf
 docs/
   ARCHITECTURE.md   threat model, keys, capability model, invitations, scaling
+  PRODUCT.md        who it's for, principles, non-goals, priorities
   ROADMAP.md        phase-by-phase status, decisions, known gaps
 ```
 

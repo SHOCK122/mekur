@@ -3,7 +3,7 @@
   "dockerComposeFile": "docker-compose.yml",
   "service": "dev",
   "workspaceFolder": "/workspaces/mekur",
-  "shutdownAction": "stopCompose",
+  "shutdownAction": "none",
   "remoteUser": "vscode",
   "features": {
     "ghcr.io/devcontainers/features/node:1": { "version": "22" },

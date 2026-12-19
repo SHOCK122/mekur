@@ -134,7 +134,8 @@ export const MAX_OCCURRENCE_OVERRIDES = 200;
  * rest -- the iCalendar RECURRENCE-ID concept. `occurrence` is the start
  * the series rule gives it (which identifies it, and stays fixed however
  * often it is moved); `startTime`/`endTime` are where it actually takes
- * place. No end makes that occurrence open-ended.
+ * place. With no end, that occurrence is a moment, or
+ * open-ended if the series is continuous.
  *
  * Only times can differ: title, importance and the rest belong to the
  * series.
@@ -162,10 +163,16 @@ export const EventContentSchema = z
     description: z.string().max(10_000).optional(),
     location: z.string().max(500).optional(),
     startTime: z.string().datetime(),
-    /** Optional: an event may be open-ended. On the timeline these extend
-     * to the edge of the view and fade toward the future rather than
-     * claiming a definite finish. */
+    /** Optional. With no end, an item is a **moment** by default: it
+     * happens at its start and doesn't run on. */
     endTime: z.string().datetime().optional(),
+    /** Only meaningful with no end: the item is **continuous** instead of
+     * a moment. On the timeline it extends to the edge of the view and
+     * fades toward the future rather than claiming a definite finish.
+     * Items stored before this flag existed read as moments (an owner
+     * decision, docs/DECISIONS.md). Encrypted with the rest, so the server
+     * learns nothing from it. */
+    continuous: z.boolean().optional(),
     /** Fractional ordering rank. Determines how far from the timeline's
      * base an event stacks when it overlaps others. Unique per event, so
      * stacking order is never ambiguous. Optional so events created

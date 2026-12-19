@@ -688,6 +688,17 @@ button:disabled {
   mask-image: linear-gradient(to right, black 40%, transparent);
 }
 
+/* A moment is a point in time, drawn as a solid line across its lane in
+   the text colour rather than a bar fading to the edge: the shape, not
+   the colour, tells it from a continuous item. #17181c scores 17.74:1 on
+   the white timeline and 8.19:1 on an event's fill (3:1 needed). It
+   stays in its own lane instead of reaching to the base. */
+.event-modal-moment .event-modal-fill {
+  background: var(--text);
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
 .event-modal-label {
   position: absolute;
   /* Anchored to the start corner. Combined with the minimum size below,

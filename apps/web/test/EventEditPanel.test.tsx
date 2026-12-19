@@ -52,7 +52,64 @@ describe("EventEditPanel", () => {
     expect(onSave.mock.calls[0]![0].title).toBe("Renamed");
   }, 15_000);
 
-  it("lets an end time be cleared, making the event open-ended", async () => {
+  describe("moment or continuous", () => {
+    it("offers Continuous only while there is no end", async () => {
+      const user = userEvent.setup();
+      render(<EventEditPanel {...handlers()} event={makeEvent()} />);
+      expect(screen.queryByRole("checkbox", { name: /continuous/i })).toBeNull();
+      await user.clear(screen.getByLabelText(/ends/i));
+      expect(screen.getByRole("checkbox", { name: /continuous/i })).not.toBeChecked();
+    }, 15_000);
+
+    it("shows a stored moment unticked and a continuous item ticked", () => {
+      const { unmount } = render(<EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined })} />);
+      expect(screen.getByRole("checkbox", { name: /continuous/i })).not.toBeChecked();
+      unmount();
+      render(<EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined, continuous: true })} />);
+      expect(screen.getByRole("checkbox", { name: /continuous/i })).toBeChecked();
+    });
+
+    it("makes a moment continuous", async () => {
+      const onSave = vi.fn().mockResolvedValue(true);
+      const user = userEvent.setup();
+      render(<EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined })} onSave={onSave} />);
+      await user.click(screen.getByRole("checkbox", { name: /continuous/i }));
+      await user.click(screen.getByRole("button", { name: /^save$/i }));
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      expect(onSave.mock.calls[0]![0]).toMatchObject({ endTime: undefined, continuous: true });
+    }, 15_000);
+
+    it("switches a continuous item back to a moment", async () => {
+      const onSave = vi.fn().mockResolvedValue(true);
+      const user = userEvent.setup();
+      render(
+        <EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined, continuous: true })} onSave={onSave} />
+      );
+      await user.click(screen.getByRole("checkbox", { name: /continuous/i }));
+      await user.click(screen.getByRole("button", { name: /^save$/i }));
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      const changes = onSave.mock.calls[0]![0];
+      // Sent as an explicit undefined so it replaces the stored flag.
+      expect(changes).toHaveProperty("continuous");
+      expect(changes.continuous).toBeUndefined();
+    }, 15_000);
+
+    it("drops the flag once the item has an end", async () => {
+      const onSave = vi.fn().mockResolvedValue(true);
+      const user = userEvent.setup();
+      render(
+        <EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined, continuous: true })} onSave={onSave} />
+      );
+      await user.type(screen.getByLabelText(/ends/i), "2026-08-01T10:00");
+      await user.click(screen.getByRole("button", { name: /^save$/i }));
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      const changes = onSave.mock.calls[0]![0];
+      expect(changes.endTime).toBeDefined();
+      expect(changes.continuous).toBeUndefined();
+    }, 15_000);
+  });
+
+  it("lets an end time be cleared, making the event a moment", async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const user = userEvent.setup();
     render(
@@ -63,7 +120,7 @@ describe("EventEditPanel", () => {
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    // Clearing is a legitimate way to make an event open-ended, not an error.
+    // Clearing is a legitimate way to make an event a moment, not an error.
     expect(onSave.mock.calls[0]![0].endTime).toBeUndefined();
   }, 15_000);
 
