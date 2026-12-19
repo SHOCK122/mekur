@@ -33,9 +33,32 @@ Oldest first within each label.
 - `CLAUDE.md`
 - principle docs (`docs/PRODUCT.md`, `docs/DECISIONS.md`, and the like)
 
-Everything else it may squash-merge itself once CI is green, except for
-anything under "Always ask the owner first" in `docs/PRODUCT.md` (see
-`docs/DECISIONS.md`).
+Everything else it may squash-merge itself once it has passed review (see
+below), except for anything under "Always ask the owner first" in
+`docs/PRODUCT.md` (see `docs/DECISIONS.md`).
+
+## Review pipeline
+
+Each night the agents run in this order:
+
+1. **Builder:** builds or updates a PR.
+2. **Guardian:** reviews it against `docs/PRODUCT.md` and
+   `docs/DECISIONS.md`.
+3. **Security:** reviews it for security problems.
+4. **Builder:** responds to the reviews, and merges if it may.
+
+**Merging:** the builder never merges a PR until it has both
+`guardian-ok` and `security-ok` and CI is green.
+
+**Changes requested:** when a reviewer adds `changes-requested`, the
+builder fixes the issues, then removes the review labels (`guardian-ok`,
+`security-ok`, `changes-requested`) so both reviewers look again.
+
+**Reviewers only comment and label.** They can't edit, commit, push or
+merge.
+
+**One at a time:** the builder keeps at most one of its PRs in review.
+PRs labelled `needs-human` don't count, since they wait on the owner.
 
 ## Labels
 
@@ -47,6 +70,9 @@ anything under "Always ask the owner first" in `docs/PRODUCT.md` (see
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `in-progress` | An agent is working on it. Skipped by the builder. |
 | `needs-human` | An agent is blocked or the change is protected; the owner must act. Skipped by the builder. |
+| `guardian-ok` | On a PR: the guardian reviewer approved it. |
+| `security-ok` | On a PR: the security reviewer approved it. |
+| `changes-requested` | On a PR: a reviewer asked for changes. The builder fixes them and clears the review labels. |
 
 To get something built: open an issue with the "Task for the builder" or
 "Bug" form. To have it built ahead of other `claude` tasks, add
