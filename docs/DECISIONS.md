@@ -4,6 +4,12 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-19: MVP target
+
+**Decision:** MVP target 2027-01-22, web only.
+
+**Reason:** The owner's choice; a target, not a hard deadline.
+
 ## 2026-12-19: Ad payouts
 
 **Decision:** The server may know how much an account earned, but never
