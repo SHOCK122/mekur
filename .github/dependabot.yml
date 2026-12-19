@@ -30,9 +30,10 @@ updates:
     directories: [/infra, /.devcontainer]
     schedule:
       interval: weekly
+    # Docker and Actions don't support a separate major-version wait,
+    # so one cooldown for all their updates.
     cooldown:
-      default-days: 3
-      semver-major-days: 7
+      default-days: 7
     ignore:
       # Node and PostgreSQL majors are migrations, not bumps: Node must match
       # CI and the dev container, and Postgres data needs an upgrade path.
@@ -53,9 +54,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Docker and Actions don't support a separate major-version wait,
+    # so one cooldown for all their updates.
     cooldown:
-      default-days: 3
-      semver-major-days: 7
+      default-days: 7
 
   - package-ecosystem: devcontainers
     directory: /
