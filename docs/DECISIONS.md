@@ -4,6 +4,17 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-19: Dependabot policy
+
+**Decision:** Dependabot PRs go through the same guardian and security
+review as builder PRs. Security updates come first. Major updates also get
+a release-note review. Updates touching protected paths, and Node,
+PostgreSQL or TypeScript majors, go to the owner. Cooldowns are as set in
+`.github/dependabot.yml`. See `docs/AGENTS.md`, "Dependabot PRs" (#61,
+#63); planned until the server-side rules are updated.
+
+**Reason:** Keep dependencies current without unreviewed changes.
+
 ## 2026-12-19: Best practice is the baseline
 
 **Decision:** Current, widely accepted best practice is the minimum for
