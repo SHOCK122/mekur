@@ -25,6 +25,11 @@ Read [`docs/PRODUCT.md`](docs/PRODUCT.md) before product or UX decisions,
 and [`docs/DECISIONS.md`](docs/DECISIONS.md) for settled decisions.
 [`docs/AGENTS.md`](docs/AGENTS.md) explains the agent pipeline: which
 issues the builder picks up, what it may merge, and what the labels mean.
+The scheduled agents' rules live on the owner's server, not in this repo.
+When a decision changes how the builder or reviewers behave, say so
+explicitly and list the exact behaviour the server-side rules need, so the
+owner can update them. Until then, mark the `AGENTS.md` section as
+"planned".
 
 The stack is TypeScript. A port of the API to Rust was tried and fully
 reverted (PRs #13–#21); don't propose another language migration without
