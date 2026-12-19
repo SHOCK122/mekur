@@ -4,6 +4,19 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-19: Dev container network isolation
+
+**Decision:** Dev container network isolation is enforced on the host
+(`mekur-dev-firewall.service`, matching the dev network `172.29.199.0/24`),
+not in the container. Public-internet egress stays open for now (npm,
+GitHub, Anthropic, Remote Control); it's a known gap. An in-container
+firewall (#24) was closed as superseded. Removing the dev user's sudo is
+still wanted, once root-only installs move into the Dockerfile after the
+integration tester is set up.
+
+**Reason:** In-container firewalls can be undone by anything with sudo;
+host rules can't.
+
 ## 2026-12-19: MVP target
 
 **Decision:** MVP target 2027-01-22, web only.
