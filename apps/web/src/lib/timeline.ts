@@ -201,14 +201,51 @@ export function fillToBase(
 }
 
 // ---------------------------------------------------------------------------
+// Shapes
+// ---------------------------------------------------------------------------
+
+/**
+ * How an occurrence is drawn. With an end it is a span. With no end it is
+ * a moment -- it happens at its start and doesn't run on ("Bedtime 22:30")
+ * -- unless the item is marked continuous, when it extends to the edge of
+ * the view as open-ended items always used to.
+ */
+export type OccurrenceShape = "span" | "moment" | "continuous";
+
+export function occurrenceShape(end: Date | null, continuous: boolean | undefined): OccurrenceShape {
+  if (end !== null) return "span";
+  return continuous ? "continuous" : "moment";
+}
+
+/**
+ * When a series' occupancy of its lane ends: null while any occurrence is
+ * continuous (it reaches the edge of the view), otherwise the latest end,
+ * a moment ending where it starts. Its label is added on top of this by
+ * `occupiedUntil`.
+ */
+export function seriesEndMs(
+  occurrences: { start: Date; end: Date | null }[],
+  continuous: boolean | undefined
+): number | null {
+  let latest = -Infinity;
+  for (const o of occurrences) {
+    const shape = occurrenceShape(o.end, continuous);
+    if (shape === "continuous") return null;
+    latest = Math.max(latest, (o.end ?? o.start).getTime());
+  }
+  return latest;
+}
+
+// ---------------------------------------------------------------------------
 // Overlap resolution
 // ---------------------------------------------------------------------------
 
 export interface Placeable {
   id: string;
   startMs: number;
-  /** Open-ended events have no end; they extend to the edge of the view
-   * and fade out, but still occupy a lane so their text can't collide. */
+  /** Null for continuous items: they have no end, extend to the edge of
+   * the view and fade out, but still occupy a lane so their text can't
+   * collide. A moment ends where it starts. */
   endMs: number | null;
   /** Fractional rank. Higher sorts later and stacks further from the base. */
   rank: string;

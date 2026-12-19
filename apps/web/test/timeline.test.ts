@@ -12,6 +12,8 @@ import {
   estimateLabelSize,
   laneSizeFor,
   fillToBase,
+  occurrenceShape,
+  seriesEndMs,
   stackOffsetFromScroll,
   scrollForStackOffset,
   stackOverflow,
@@ -438,5 +440,28 @@ describe("stack-axis overflow", () => {
     expect(stackSides("top")).toEqual({ towardBase: "top", beyond: "bottom" });
     expect(stackSides("left")).toEqual({ towardBase: "left", beyond: "right" });
     expect(stackSides("right")).toEqual({ towardBase: "right", beyond: "left" });
+  });
+});
+
+describe("occurrence shapes", () => {
+  const at = (h: number) => new Date(Date.UTC(2026, 11, 19, h));
+
+  it("is a span with an end, a moment without one, continuous only when marked", () => {
+    expect(occurrenceShape(at(10), undefined)).toBe("span");
+    expect(occurrenceShape(at(10), true)).toBe("span");
+    expect(occurrenceShape(null, undefined)).toBe("moment");
+    expect(occurrenceShape(null, false)).toBe("moment");
+    expect(occurrenceShape(null, true)).toBe("continuous");
+  });
+
+  it("ends a series of moments at its last start, and a continuous one never", () => {
+    const moments = [
+      { start: at(7), end: null },
+      { start: at(9), end: null },
+    ];
+    expect(seriesEndMs(moments, undefined)).toBe(at(9).getTime());
+    expect(seriesEndMs(moments, true)).toBeNull();
+    // A moved occurrence with an end of its own still counts.
+    expect(seriesEndMs([...moments, { start: at(8), end: at(11) }], undefined)).toBe(at(11).getTime());
   });
 });

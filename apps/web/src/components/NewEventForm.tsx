@@ -17,6 +17,8 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
   // event defaults to "right now" rather than to when the page loaded.
   const [startTouched, setStartTouched] = useState(false);
   const [end, setEnd] = useState("");
+  // With no end an item is a moment unless this is ticked.
+  const [continuous, setContinuous] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceRule | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,6 +34,7 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
     setStart(toLocalInput(new Date(), true));
     setStartTouched(false);
     setEnd("");
+    setContinuous(false);
     setRecurrence(undefined);
   }
 
@@ -43,7 +46,7 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
     if (!title.trim()) return;
 
     // An event needs only a title: it starts now unless told otherwise,
-    // and may be open-ended.
+    // and with no end is a moment, or continuous if asked.
     const startTime = fromLocalInput(start) ?? new Date().toISOString();
     const endTime = fromLocalInput(end);
     const invalid = validateTimes(startTime, endTime);
@@ -53,7 +56,14 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
     }
 
     setBusy(true);
-    const saved = await onCreate({ title: title.trim(), startTime, endTime, recurrence, rank: nextRank() });
+    const saved = await onCreate({
+      title: title.trim(),
+      startTime,
+      endTime,
+      ...(!endTime && continuous ? { continuous: true } : {}),
+      recurrence,
+      rank: nextRank(),
+    });
     setBusy(false);
     if (saved) reset();
   }
@@ -88,6 +98,13 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
           aria-label="End time (optional)"
         />
       </div>
+
+      {!end && (
+        <label className="checkbox-label">
+          <input type="checkbox" checked={continuous} onChange={(e) => setContinuous(e.target.checked)} />
+          Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+        </label>
+      )}
 
       <RecurrenceFields value={recurrence} onChange={setRecurrence} start={startDate} />
 

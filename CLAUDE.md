@@ -21,6 +21,11 @@ unbuilt or before re-discovering a constraint that's already recorded there
 [`docs/HANDOFF.md`](docs/HANDOFF.md) has the current state, history that
 isn't visible in the code, and the next tasks.
 
+Read [`docs/PRODUCT.md`](docs/PRODUCT.md) before product or UX decisions,
+and [`docs/DECISIONS.md`](docs/DECISIONS.md) for settled decisions.
+[`docs/AGENTS.md`](docs/AGENTS.md) explains the agent pipeline: which
+issues the builder picks up, what it may merge, and what the labels mean.
+
 The stack is TypeScript. A port of the API to Rust was tried and fully
 reverted (PRs #13–#21); don't propose another language migration without
 asking.
@@ -227,6 +232,13 @@ events need thousands of px of stack space at readable line-height.
 
 ## Conventions
 
+- **Best practice is the baseline, not the goal.** For security,
+  accessibility, testing, privacy and code quality, start from current,
+  widely accepted best practice. Understand why it exists, then improve on
+  it where you can, and make it practical for what mekur is now and plans
+  to be (`docs/PRODUCT.md`). Falling below the baseline needs a reason
+  written in the PR. Where this repo's existing habits fall short of it,
+  say so in the PR or open a proposal, rather than copying the habit.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
@@ -257,3 +269,7 @@ events need thousands of px of stack space at readable line-height.
   and documented in the README/roadmap — don't "fix" them as a side effect
   of unrelated work without flagging it, and don't treat them as bugs to
   silently patch.
+- Before presenting any deliverable, list your assumptions, the risks, and
+  anything you're unsure about.
+- When the owner settles something in a conversation, propose adding it to
+  `docs/DECISIONS.md`.
