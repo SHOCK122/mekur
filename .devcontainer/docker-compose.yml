@@ -18,8 +18,12 @@ services:
     network_mode: service:db
     volumes:
       - ..:/workspaces/mekur:cached
+      # Claude can read but not change its own container setup.
+      - ./:/workspaces/mekur/.devcontainer:ro
       # Keeps the Claude Code login and history across container rebuilds.
       - claude-config:/home/vscode/.claude
+      # Keeps the GitHub CLI login across rebuilds.
+      - gh-config:/home/vscode/.config/gh
     environment:
       CLAUDE_CONFIG_DIR: /home/vscode/.claude
       PGHOST: localhost
@@ -30,6 +34,8 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    dns: [1.1.1.1, 9.9.9.9]
+    networks: [devnet]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -45,4 +51,11 @@ services:
 
 volumes:
   claude-config:
+  gh-config:
   pgdata:
+
+networks:
+  devnet:
+    ipam:
+      config:
+        - subnet: 172.29.199.0/24

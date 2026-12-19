@@ -112,9 +112,16 @@ user can't use sudo to switch it off; otherwise it refuses to start.
   sign-in, and VS Code's extension and update servers. The LAN, the
   Docker host and the server's other services are unreachable. It was
   tested in isolated network namespaces, not yet in a real container.
+- This is separate from any firewall on the server itself. #42 pinned the
+  dev network to `172.29.199.0/24` so a host-side firewall can filter it
+  by address; that one's rules live on the server, not in this repo. The
+  two stack: traffic must pass both, so a host this allowlist permits can
+  still be refused on the server, and the other way round.
 - The dev user's sudo allows that script and nothing else, so Claude
-  can't install system packages. If something needs another host or
-  package, change `.devcontainer/` yourself and rebuild.
+  can't install system packages. `.devcontainer/` is mounted read-only
+  inside the container (#43), so Claude can't change its own setup
+  either. If something needs another host or package, change
+  `.devcontainer/` from the server yourself and rebuild.
 - Hosts are resolved to IP addresses once, at start. If npm or GitHub
   stops working after a while (a CDN moved), run
   `sudo /usr/local/bin/init-firewall.sh` again.
@@ -131,9 +138,11 @@ installs and restarts don't require one. Rebuild (**Dev Containers:
 Rebuild Container**) for Ubuntu security patches and changes to
 `.devcontainer/`, roughly monthly or when a Dependabot PR touches
 `.devcontainer/`. A rebuild also installs the latest Claude Code; check
-`claude --version` now and then in case it isn't updating itself in place. Review any diff to
-`.devcontainer/` before rebuilding: a rebuild applies whatever it says,
-including permissions.
+`claude --version` now and then in case it isn't updating itself in
+place. Claude can't edit `.devcontainer/` in the container, but changes
+can still arrive through a PR or `git pull`: review any diff to it before
+rebuilding, because a rebuild applies whatever it says, including
+permissions.
 
 The dev servers (`npm run dev` in `apps/api` and `apps/web`) are
 forwarded to your machine by VS Code: open the forwarded 5173.
