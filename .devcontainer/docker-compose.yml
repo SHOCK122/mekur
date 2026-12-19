@@ -7,6 +7,7 @@ services:
       context: .
       dockerfile: Dockerfile
     command: sleep infinity
+    restart: unless-stopped
     # Share the database's network so `localhost:5432` works exactly as the
     # README, CI and the API's dev defaults expect.
     network_mode: service:db
