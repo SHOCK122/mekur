@@ -4,6 +4,16 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-19: Start-without-end items are moments
+
+**Decision:** Every item with a start and no end is a moment by default,
+existing ones included (option B on #52). "Continuous" is an explicit
+per-item option.
+
+**Reason:** There is no real user data yet. Items are end-to-end
+encrypted, so this changes how the client interprets items; it is not a
+server-side migration.
+
 ## 2026-12-19: Dev container network isolation
 
 **Decision:** Dev container network isolation is enforced on the host
