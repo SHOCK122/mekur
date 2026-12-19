@@ -33,9 +33,68 @@ Oldest first within each label.
 - `CLAUDE.md`
 - principle docs (`docs/PRODUCT.md`, `docs/DECISIONS.md`, and the like)
 
-Everything else it may squash-merge itself once CI is green, except for
-anything under "Always ask the owner first" in `docs/PRODUCT.md` (see
-`docs/DECISIONS.md`).
+Everything else it may squash-merge itself once it has passed review (see
+below), except for anything under "Always ask the owner first" in
+`docs/PRODUCT.md` (see `docs/DECISIONS.md`).
+
+## Review pipeline
+
+Each night the agents run in this order:
+
+1. **Builder:** builds or updates a PR.
+2. **Guardian:** reviews it against the product and project rules.
+3. **Security:** reviews it for security problems.
+4. **Builder:** responds to the reviews, and merges if it may.
+
+### Guardian review
+
+Reviews against `CLAUDE.md`, `docs/PRODUCT.md` (principles in order,
+non-goals, "Always ask the owner first"), `docs/DECISIONS.md`,
+`docs/ARCHITECTURE.md` and `docs/AGENTS.md`. It checks:
+
+- the PR does what the issue asks, and no more;
+- accessibility: keyboard, reduce motion, colour not the only signal,
+  contrast;
+- UI text is calm and short;
+- tests are meaningful;
+- docs are updated;
+- no overclaiming.
+
+### Security review
+
+Checks:
+
+- the encryption boundary: nothing decrypted, and no key material, reaches
+  the server or logs;
+- anything new the server could learn;
+- authentication and capability checks on every route;
+- input validation with the shared Zod schemas, and parameterised SQL;
+- bounded lists;
+- XSS;
+- no hand-rolled crypto;
+- no secrets;
+- dependency changes (`npm audit --omit=dev`);
+- tests for security behaviour.
+
+### Both reviewers
+
+- Findings are marked **blocking** or **nit**. Nits never block.
+- Anything that needs the owner's decision also gets `needs-human`.
+  Security always adds it for changes touching encryption, keys, the
+  capability model or an accepted leak.
+
+**Merging:** the builder never merges a PR until it has both
+`guardian-ok` and `security-ok` and CI is green.
+
+**Changes requested:** when a reviewer adds `changes-requested`, the
+builder fixes the issues, then removes the review labels (`guardian-ok`,
+`security-ok`, `changes-requested`) so both reviewers look again.
+
+**Reviewers only comment and label.** They can't edit, commit, push or
+merge.
+
+**One at a time:** the builder keeps at most one of its PRs in review.
+PRs labelled `needs-human` don't count, since they wait on the owner.
 
 ## Labels
 
@@ -47,6 +106,9 @@ anything under "Always ask the owner first" in `docs/PRODUCT.md` (see
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `in-progress` | An agent is working on it. Skipped by the builder. |
 | `needs-human` | An agent is blocked or the change is protected; the owner must act. Skipped by the builder. |
+| `guardian-ok` | On a PR: the guardian reviewer approved it. |
+| `security-ok` | On a PR: the security reviewer approved it. |
+| `changes-requested` | On a PR: a reviewer asked for changes. The builder fixes them and clears the review labels. |
 
 To get something built: open an issue with the "Task for the builder" or
 "Bug" form. To have it built ahead of other `claude` tasks, add
