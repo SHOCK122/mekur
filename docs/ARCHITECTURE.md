@@ -111,7 +111,10 @@ mode the server knows each account registered with *some* valid invite
 code, not which one: a used code is deleted in the account-creating
 transaction (deleted rather than flagged, since a flag would share the new
 account row's transaction id), and no column, timestamp or log ties a code
-to an account. Defeating timing correlation needs mixnet
+to an account. Until PostgreSQL vacuums the deleted row, its dead tuple and
+the write-ahead log still carry the shared transaction id, so someone with
+superuser or raw-disk access could link them briefly; normal queries and
+pg_dump can't. Defeating timing correlation needs mixnet
 or private-information-retrieval techniques and is out of scope; it is
 documented here rather than implied to be solved.
 
