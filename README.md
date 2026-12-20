@@ -92,6 +92,29 @@ Open **http://localhost:3080**. Register an account and you're going.
 > The API container isn't published to the host — nginx serves the app and
 > reverse-proxies `/api/*` to it over the internal Docker network.
 
+### Who can sign up
+
+`REGISTRATION_MODE` in `.env` controls registration:
+
+- `open` (the default): anyone who can reach the server can register.
+- `invite`: registering needs a single-use invite code.
+- `closed`: nobody can register. Existing accounts still sign in.
+
+In `invite` mode, create codes inside the running api container:
+
+```bash
+docker compose exec api node apps/api/dist/cli/invites.js create --count 5
+docker compose exec api node apps/api/dist/cli/invites.js list
+```
+
+`create` prints each code once, next to a short label. Copy the codes
+then: only a hash of each is stored, so they can't be shown again. `list`
+shows how many codes are unused, and the label and creation date of each.
+A code is deleted when someone registers with it, so used codes drop off
+the list; nothing records which account used which code. During
+development, `npm run invites:create -- --count 5` and
+`npm run invites:list` in `apps/api` do the same, after `npm run build`.
+
 ## Quick start (development)
 
 Requires Node.js 22+ and a local PostgreSQL.

@@ -9,7 +9,9 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "loadtest": "tsx scripts/loadtest.ts"
+    "loadtest": "tsx scripts/loadtest.ts",
+    "invites:create": "node dist/cli/invites.js create",
+    "invites:list": "node dist/cli/invites.js list"
   },
   "dependencies": {
     "@fastify/jwt": "^10.2.0",

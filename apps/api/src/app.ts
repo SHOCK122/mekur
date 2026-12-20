@@ -19,6 +19,7 @@ import { registerSocialRoutes } from "./routes/socialRoutes.js";
 import { registerKeyringRoutes } from "./routes/keyringRoutes.js";
 import { registerInboxRoutes } from "./routes/inboxRoutes.js";
 import { openApiSpec } from "./openapi.js";
+import type { RegistrationMode } from "./config.js";
 
 export interface BuildAppOptions {
   db: Database;
@@ -33,6 +34,8 @@ export interface BuildAppOptions {
   authRateLimitMax?: number;
   /** Proxy addresses/ranges trusted to report the client IP (see config). */
   trustProxy?: string[] | false;
+  /** Who may register (see config.ts). Defaults to "open". */
+  registrationMode?: RegistrationMode;
 }
 
 export function buildApp(opts: BuildAppOptions): FastifyInstance {
@@ -109,7 +112,10 @@ export function buildApp(opts: BuildAppOptions): FastifyInstance {
   app.get("/openapi.json", async () => openApiSpec);
 
   app.register(async (instance) => {
-    registerAuthRoutes(instance, users, opts.authRateLimitMax ?? 10);
+    registerAuthRoutes(instance, users, {
+      authRateLimitMax: opts.authRateLimitMax ?? 10,
+      registrationMode: opts.registrationMode ?? "open",
+    });
     registerEventRoutes(instance, events);
     registerApiKeyRoutes(instance, apiKeys);
     registerPushRoutes(instance, pushSubscriptions, opts.vapidPublicKey);

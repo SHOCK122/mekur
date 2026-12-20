@@ -3,11 +3,12 @@ import { generateKeyPair, randomBytes, toBase64 } from "@schedule-app/crypto";
 import { createPool, type Database } from "../src/db/pool.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { buildApp } from "../src/app.js";
+import type { RegistrationMode } from "../src/config.js";
 
 const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/scheduleapp_test";
 
-export async function setupTestApp() {
+export async function setupTestApp(opts: { registrationMode?: RegistrationMode } = {}) {
   const db = createPool(TEST_DATABASE_URL);
   await runMigrations(db);
   const app = buildApp({
@@ -22,12 +23,13 @@ export async function setupTestApp() {
     // produce confusing flakes unrelated to what's being tested.
     rateLimitMax: 100_000,
     authRateLimitMax: 100_000,
+    registrationMode: opts.registrationMode,
   });
   return { app, db };
 }
 
 export async function truncateAll(db: Database) {
-  await db.query("TRUNCATE TABLE events, keyrings, inbox_messages, users RESTART IDENTITY CASCADE");
+  await db.query("TRUNCATE TABLE events, keyrings, inbox_messages, invite_codes, users RESTART IDENTITY CASCADE");
 }
 
 /** A structurally valid envelope. The server never decrypts, so its

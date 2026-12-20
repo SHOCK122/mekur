@@ -106,7 +106,12 @@ Honest accounting of the residual leak: row counts and timestamps
 (creation and modification times of events and keyrings), approximate
 keyring size, encrypted payload sizes, and traffic patterns. Timing
 correlation between two accounts' requests remains possible for an
-observer with full database *and* log access. Defeating that needs mixnet
+observer with full database *and* log access. In `invite` registration
+mode the server knows each account registered with *some* valid invite
+code, not which one: a used code is deleted in the account-creating
+transaction (deleted rather than flagged, since a flag would share the new
+account row's transaction id), and no column, timestamp or log ties a code
+to an account. Defeating timing correlation needs mixnet
 or private-information-retrieval techniques and is out of scope; it is
 documented here rather than implied to be solved.
 

@@ -24,6 +24,25 @@ export function parseTrustProxy(value: string | undefined): string[] | false {
   return entries;
 }
 
+export const REGISTRATION_MODES = ["open", "invite", "closed"] as const;
+export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
+
+/**
+ * Parses REGISTRATION_MODE: who may create an account. `open` (the
+ * default, so existing setups don't change) lets anyone register,
+ * `invite` requires a single-use invite code, `closed` refuses everyone.
+ * An unknown value stops startup rather than silently falling back to
+ * `open`, which would let anyone in on a typo.
+ */
+export function parseRegistrationMode(value: string | undefined): RegistrationMode {
+  const mode = (value ?? "").trim().toLowerCase();
+  if (mode === "") return "open";
+  if ((REGISTRATION_MODES as readonly string[]).includes(mode)) return mode as RegistrationMode;
+  throw new Error(
+    `REGISTRATION_MODE must be one of ${REGISTRATION_MODES.join(", ")} (got "${value}").`
+  );
+}
+
 function required(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
   if (value === undefined) {
@@ -50,6 +69,7 @@ export const config = {
   // come from nginx and all users share one rate-limit bucket -- ten failed
   // logins anywhere would lock everyone out for a minute.
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  registrationMode: parseRegistrationMode(process.env.REGISTRATION_MODE),
   // Same dev-only-fallback pattern as jwtSecret: a real, valid VAPID
   // keypair so local development works out of the box, but guarded
   // against production use below since it's public in this repo's

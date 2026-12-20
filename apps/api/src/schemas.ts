@@ -14,6 +14,8 @@ export const RegisterRequestSchema = z.object({
   publicKey: z.string().min(1).max(64),
   authKey: z.string().min(1), // base64 — server hashes this itself before storing
   authSalt: z.string().min(1), // base64 scrypt salt, so the client can re-derive later
+  /** Required when the server runs with REGISTRATION_MODE=invite. */
+  inviteCode: z.string().max(64).optional(),
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 

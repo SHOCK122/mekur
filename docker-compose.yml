@@ -36,6 +36,8 @@ services:
       # service) on this compose network is the only thing that can reach
       # the API, so real client IPs reach the rate limiter. See config.ts.
       - TRUST_PROXY=uniquelocal
+      # open | invite | closed; see .env.example.
+      - REGISTRATION_MODE=${REGISTRATION_MODE:-open}
     expose:
       - "3000"
     healthcheck:

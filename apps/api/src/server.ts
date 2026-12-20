@@ -18,6 +18,7 @@ async function main() {
     vapidPrivateKey: config.vapidPrivateKey,
     vapidSubject: config.vapidSubject,
     trustProxy: config.trustProxy,
+    registrationMode: config.registrationMode,
   });
 
   await app.listen({ port: config.port, host: config.host });
