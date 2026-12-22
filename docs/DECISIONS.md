@@ -26,6 +26,22 @@ Conventions.
 **Reason:** The owner wants the app built well, not just working, and
 wants practices adopted for their reasons rather than by rote.
 
+## 2026-12-20: Invite-only registration
+
+**Decision:** `REGISTRATION_MODE` is `open` (default), `invite` or
+`closed` (#59). Invite codes are single-use, have 100 random bits, are
+stored only as hashes, and are created and listed with a CLI compiled
+into the API image. Privacy option (a): when a code is used, nothing
+records which account used it or when. The code is deleted in the same
+transaction that creates the account, not marked used, because a "used"
+flag written in that transaction would carry the same Postgres
+transaction id (`xmin`) as the new account row and link the two. So the
+list shows unused codes only; used codes drop off it.
+
+**Reason:** Self-hosters need to control who signs up. The owner knows
+who got each code, so a stored code-to-account link would let a database
+dump name accounts.
+
 ## 2026-12-19: Start-without-end items are moments
 
 **Decision:** Every item with a start and no end is a moment by default,

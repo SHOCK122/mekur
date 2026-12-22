@@ -13,7 +13,21 @@ function toSession(user: { id: string; username: string }, token: string, keys: 
   };
 }
 
-export async function register(username: string, displayName: string, password: string): Promise<Session> {
+export type RegistrationMode = "open" | "invite" | "closed";
+
+/** Who may register on this server: anyone, people with an invite code,
+ * or nobody. */
+export async function getRegistrationMode(): Promise<RegistrationMode> {
+  const { mode } = await apiFetch(null, "/registration");
+  return mode === "invite" || mode === "closed" ? mode : "open";
+}
+
+export async function register(
+  username: string,
+  displayName: string,
+  password: string,
+  inviteCode?: string
+): Promise<Session> {
   const keys = await deriveAuthAndEncryptionKeys(password);
   const body = await apiFetch(null, "/users", {
     method: "POST",
@@ -23,6 +37,7 @@ export async function register(username: string, displayName: string, password: 
       publicKey: keys.identityKeyPair.publicKey,
       authKey: keys.authKey,
       authSalt: keys.salt,
+      ...(inviteCode ? { inviteCode } : {}),
     },
   });
   return toSession(body.user, body.token, keys);

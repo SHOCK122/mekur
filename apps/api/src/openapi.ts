@@ -86,7 +86,7 @@ export const openApiSpec = {
       post: {
         summary: "Register",
         description:
-          "authKey is derived from the password client-side; the server hashes it again before storing, so a leaked hash isn't a replayable credential.",
+          "authKey is derived from the password client-side; the server hashes it again before storing, so a leaked hash isn't a replayable credential. When the registration mode is `invite`, inviteCode is required and is used up by a successful registration; nothing records which account used it. In `closed` mode every registration is refused.",
         requestBody: jsonBody(
           object(["username", "displayName", "publicKey", "authKey", "authSalt"], {
             username: { type: "string", pattern: "^[a-z0-9_.-]{3,64}$" },
@@ -94,11 +94,23 @@ export const openApiSpec = {
             publicKey: { type: "string" },
             authKey: { type: "string", description: "base64, never the password" },
             authSalt: { type: "string", description: "base64 scrypt salt" },
+            inviteCode: { type: "string", description: "Single-use invite code; required in `invite` mode" },
           })
         ),
         responses: {
           "201": { description: "Created; returns { user, token }" },
+          "403": { description: "Sign-ups are closed, or the invite code is missing, invalid or already used" },
           "409": { description: "Username already taken" },
+        },
+      },
+    },
+    "/registration": {
+      get: {
+        summary: "Who may register on this server",
+        responses: {
+          "200": {
+            description: "{ mode }: `open` (anyone), `invite` (needs an invite code) or `closed`",
+          },
         },
       },
     },
