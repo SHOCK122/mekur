@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { EventsState } from "../hooks/useEvents.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { withSkippedOccurrence } from "../lib/recurrence.js";
@@ -8,6 +8,7 @@ import { Timeline } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
+import { ModalDialog } from "./ModalDialog.js";
 
 interface ScheduleProps {
   session: Session;
@@ -41,6 +42,27 @@ export function Schedule({ session, data }: ScheduleProps) {
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
   const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
 
+  const scheduleRef = useRef<HTMLDivElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const deleteQuestionId = useId();
+  /** What had focus when the event was opened: its label on the timeline. */
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  /** Puts focus back on the event that was opened, or on the timeline if
+   * that label has gone, so nobody loses their place. */
+  function returnFocus() {
+    const opener = openerRef.current;
+    if (opener?.isConnected && opener !== document.body) opener.focus();
+    else scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus();
+  }
+
+  /** Closes the delete question to act on it. The opened label is about to
+   * go, so focus shouldn't return to it. */
+  function resolvePendingDelete() {
+    openerRef.current = null;
+    setPendingDelete(null);
+  }
+
   function requestDelete(event: DecryptedEvent, occurrenceStart: Date) {
     setEditing(null);
     if (event.recurrence) {
@@ -53,14 +75,14 @@ export function Schedule({ session, data }: ScheduleProps) {
   /** Skipping records an exception on the series rather than creating or
    * deleting rows -- the iCalendar EXDATE approach. */
   async function skipOccurrence(event: DecryptedEvent, occurrenceStart: Date) {
-    setPendingDelete(null);
+    resolvePendingDelete();
     await data.change(event.id, {
       skippedOccurrences: withSkippedOccurrence(event.skippedOccurrences, occurrenceStart),
     });
   }
 
   return (
-    <div className="schedule">
+    <div className="schedule" ref={scheduleRef}>
       {offline && (
         <p className="offline-banner" role="status">
           You&rsquo;re offline &mdash; showing your last synced events.
@@ -76,6 +98,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           events={events}
           onEditEvent={(eventId, origin, occurrenceStart) => {
             data.clearError();
+            openerRef.current = document.activeElement as HTMLElement | null;
             setEditing({ eventId, origin, occurrenceStart });
           }}
           onChangeEvent={(eventId, changes) => data.change(eventId, changes)}
@@ -98,36 +121,53 @@ export function Schedule({ session, data }: ScheduleProps) {
       )}
 
       {pendingDelete && (
-        <div className="delete-choice" role="dialog" aria-label="Delete recurring event">
-          <p>
-            &ldquo;{pendingDelete.event.title}&rdquo; repeats. Skip just this one, or delete the
-            whole series?
-          </p>
-          <div className="delete-choice-actions">
-            <button
-              type="button"
-              onClick={() => skipOccurrence(pendingDelete.event, pendingDelete.occurrenceStart)}
-            >
-              Skip this one
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPendingDelete(null);
-                void data.remove(pendingDelete.event.id);
-              }}
-            >
-              Delete whole series
-            </button>
-            <button type="button" className="header-link" onClick={() => setPendingDelete(null)}>
-              Cancel
-            </button>
+        <ModalDialog
+          label="Delete recurring event"
+          describedBy={deleteQuestionId}
+          // Not the first button: Enter still held down from pressing
+          // Delete would answer the question before it was read.
+          initialFocus={cancelDeleteRef}
+          onClose={() => setPendingDelete(null)}
+          returnFocus={returnFocus}
+        >
+          <div className="delete-choice">
+            <p id={deleteQuestionId}>
+              &ldquo;{pendingDelete.event.title}&rdquo; repeats. Skip just this one, or delete the
+              whole series?
+            </p>
+            <div className="delete-choice-actions">
+              <button
+                type="button"
+                onClick={() => skipOccurrence(pendingDelete.event, pendingDelete.occurrenceStart)}
+              >
+                Skip this one
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resolvePendingDelete();
+                  void data.remove(pendingDelete.event.id);
+                }}
+              >
+                Delete whole series
+              </button>
+              <button
+                ref={cancelDeleteRef}
+                type="button"
+                className="header-link"
+                onClick={() => setPendingDelete(null)}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {sharingEvent && (
-        <ShareEvent session={session} event={sharingEvent} onClose={() => setSharingId(null)} />
+        <ModalDialog label="Share" onClose={() => setSharingId(null)} returnFocus={returnFocus}>
+          <ShareEvent session={session} event={sharingEvent} onClose={() => setSharingId(null)} />
+        </ModalDialog>
       )}
 
       {editing && editingEvent && (

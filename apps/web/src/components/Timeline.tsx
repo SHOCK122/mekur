@@ -1406,16 +1406,21 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
                               updateKeyTarget(null);
                               commitNudge();
                             }}
-                            onClick={(e) =>
+                            onClick={(e) => {
+                              // Starting a drag cancels the press's default
+                              // action, which includes focusing the button.
+                              // Whatever opens from here gives focus back to
+                              // what had it, so it has to be this.
+                              e.currentTarget.focus({ preventScroll: true });
                               void openEvent(
                                 event,
-                                (e.currentTarget as Element).getBoundingClientRect(),
+                                e.currentTarget.getBoundingClientRect(),
                                 // Which occurrence it is, not where it is now:
                                 // a moved one is skipped or moved again by
                                 // the start the series gives it.
                                 occurrence.recurrenceId
-                              )
-                            }
+                              );
+                            }}
                           >
                             {event.important && (
                               <>

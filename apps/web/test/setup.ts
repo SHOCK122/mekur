@@ -16,3 +16,13 @@ if (typeof globalThis.PointerEvent === "undefined") {
   }
   globalThis.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
 }
+
+// jsdom has <dialog> but not showModal. This opens it and moves focus to
+// the first control, as browsers do. Positioning, the inert page behind it
+// and closing on Escape are real-browser behaviour, covered in e2e/.
+if (typeof HTMLDialogElement.prototype.showModal === "undefined") {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+    this.querySelector<HTMLElement>("input:enabled, button:enabled")?.focus();
+  };
+}
