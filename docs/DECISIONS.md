@@ -4,6 +4,33 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-23: In-app feedback, logging and what the pop-over promises
+
+**Decision:** Refines "In-app feedback" below.
+
+- **Not logged by the API:** the API logs nothing about `POST /feedback`
+  requests, no IP address and no exact time. Request logging is turned
+  off for that route itself (`logLevel: "silent"`), not only by the
+  API's global setting. That setting is off today (`logger: false` in
+  `app.ts`), but it could be turned on later.
+- **Not logged by the bundled nginx:** `infra/nginx.conf` turns off
+  access logging for `/api/feedback` (`access_log off` in its own
+  location block, proxied like the rest of `/api/`), with a comment
+  saying why.
+- **Other reverse proxies:** any other proxy in front (a host nginx, a
+  load balancer, a CDN) may still log the IP address and time of each
+  request, and needs the same setting. The self-hosting docs say so.
+- **What the pop-over promises:** it says feedback is "not linked to
+  your account", and no more. It does not call feedback anonymous or
+  untraceable.
+
+**Reason:** No overclaiming (PRODUCT.md non-goal 7). The API can keep its
+own promise, and so can the nginx it ships with, but neither controls a
+proxy the operator adds in front, or the residual link through the
+database's write-ahead log. "Not linked to your account" is true of what
+the app stores. "Anonymous" would also promise things about the network
+that the app can't guarantee.
+
 ## 2026-12-23: In-app feedback
 
 **Decision:** An in-app feedback button and pop-over, built under the
