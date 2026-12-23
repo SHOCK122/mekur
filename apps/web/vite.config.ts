@@ -10,7 +10,10 @@ export default defineConfig({
     host: "127.0.0.1",
     proxy: {
       "/api": {
-        target: "http://localhost:3000",
+        // API_PROXY_TARGET lets another API stand in for the dev one, e.g.
+        // the end-to-end tests' API on :3100. Not a VITE_ variable, so it
+        // never reaches the browser bundle.
+        target: process.env.API_PROXY_TARGET ?? "http://localhost:3000",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },

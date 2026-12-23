@@ -1235,6 +1235,9 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
           }`}
           ref={containerRef}
           tabIndex={0}
+          // A role is needed for the label to count: aria-label on a plain
+          // div is prohibited, so screen readers ignored it.
+          role="group"
           aria-label="Timeline events"
           onScroll={handleScroll}
           onPointerDown={beginPan}

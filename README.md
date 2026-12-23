@@ -145,6 +145,26 @@ Load testing against a running instance:
 cd apps/api && BASE_URL=http://localhost:3000 npm run loadtest
 ```
 
+### End-to-end tests
+
+Playwright drives a real browser through the main journeys (register and
+sign in, create events, share one, keyboard-only use, invite-mode
+registration) and runs an axe accessibility check on each screen. It
+needs PostgreSQL, like the API tests, and a Chromium build once:
+
+```bash
+npx playwright install --with-deps chromium   # once; the dev container does this
+npm run e2e
+```
+
+It starts its own servers and never touches the development ones: an API
+on port 3100 (plus an invite-mode API on 3101) using the
+`scheduleapp_e2e` database, created and migrated if missing, and a web
+dev server on 5273. Set `E2E_DATABASE_URL` to use another PostgreSQL;
+the database name must stay `scheduleapp_e2e`. Outside CI, servers
+already running on those ports are reused. Failures leave a trace in
+`test-results/`; open it with `npx playwright show-trace <path>`.
+
 ## Project structure
 
 ```
@@ -154,6 +174,7 @@ apps/
 packages/
   shared/   Shared types and validation schemas (Zod)
   crypto/   Client-side encryption (X25519, XChaCha20-Poly1305, scrypt, HKDF)
+e2e/        Playwright end-to-end tests (npm run e2e)
 infra/
   Dockerfile.api, Dockerfile.web, nginx.conf
 docs/
