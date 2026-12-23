@@ -111,7 +111,10 @@ docker compose exec api node apps/api/dist/cli/invites.js list
 then: only a hash of each is stored, so they can't be shown again. `list`
 shows how many codes are unused, and the label and creation date of each.
 A code is deleted when someone registers with it, so used codes drop off
-the list; nothing records which account used which code. During
+the list. The live database records no link between a code and the
+account that used it, but copies of the database files (volume backups,
+base backups, WAL archives) can keep one for as long as they exist; see
+`docs/ARCHITECTURE.md`. During
 development, `npm run invites:create -- --count 5` and
 `npm run invites:list` in `apps/api` do the same, after `npm run build`.
 
