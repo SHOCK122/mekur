@@ -12,7 +12,7 @@ fixes reviewer findings, waits for the owner on findings that need a
 decision, and only once both reviewers approve with no blocking findings
 and CI is green adds `ready-for-owner` and asks the owner to merge. The
 owner merges only `ready-for-owner` PRs. See `docs/AGENTS.md`,
-"Protected PRs"; planned until the server-side rules are updated.
+"Protected PRs".
 
 **Reason:** #70 was merged with the guardian's blocking finding still
 open, because `needs-human` PRs left the loop as soon as review began and

@@ -99,14 +99,8 @@ merge.
 
 **One at a time:** the builder keeps at most one of its PRs in review.
 PRs labelled `ready-for-owner` don't count, since they wait on the owner.
-(Planned, see below. Today, PRs labelled `needs-human` don't count.)
 
 ## Protected PRs: the owner merges, after review
-
-> **Planned, not yet active.** The server-side rules don't do this yet;
-> the owner removes this note once they do. Until then, a `needs-human` PR
-> may still have open review findings: check for `changes-requested` and
-> the latest reviews before merging.
 
 `needs-human` on a PR means **the owner merges it**, not "skip it". It
 still goes through the whole review loop:
@@ -172,8 +166,8 @@ plus majors of Node, PostgreSQL and TypeScript.
 | `approved` | The owner has approved it for building. Ahead of plain `claude`. |
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `in-progress` | An agent is working on it. Skipped by the builder. |
-| `needs-human` | On an issue: blocked on the owner; skipped by the builder. On a PR: the owner merges it, after the review loop (planned; today it is skipped by the builder). |
-| `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. The owner may merge. Planned. |
+| `needs-human` | On an issue: blocked on the owner; skipped by the builder. On a PR: the owner merges it, after the review loop. |
+| `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. The owner may merge. |
 | `guardian-ok` | On a PR: the guardian reviewer approved it. |
 | `security-ok` | On a PR: the security reviewer approved it. |
 | `changes-requested` | On a PR: a reviewer asked for changes. The builder fixes them and clears the review labels. |
