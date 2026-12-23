@@ -4,6 +4,37 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-23: In-app feedback
+
+**Decision:** An in-app feedback button and pop-over, built under the
+following rules.
+
+- **Anonymous:** the server stores no account and no IP address with
+  feedback. Each item is its text, a category, the app version and the
+  day it was sent (no time of day). Sending it needs no sign-in, and the
+  client sends no session token with it.
+- **Plain text for the operator:** feedback is not end-to-end encrypted.
+  The instance's operator reads it. The pop-over says so plainly before
+  anything is sent.
+- **Off by default:** `FEEDBACK_ENABLED` defaults to off, so a
+  self-hosted instance collects nothing unless its operator turns it on.
+  When it is off, the button is hidden and the endpoint doesn't exist.
+- **Deleted after export:** the operator exports feedback with a CLI in
+  the API image. Each item is deleted from the server 30 days after it
+  was first exported.
+- **Never quoted on GitHub:** agents that turn feedback into issues or
+  comments paraphrase it. They never post users' words verbatim on
+  GitHub. Such issues are labelled `user-feedback` (see `docs/AGENTS.md`,
+  "User feedback").
+
+**Reason:** The owner approved this as new data collection (PRODUCT.md,
+"Always ask the owner first"). Feedback is something a person chooses to
+send, which is the opt-in that non-goal 1 asks for, but it is plain text
+the server can read, so it carries nothing that links it to an account,
+says so where it is written, and is kept only as long as the operator
+needs to copy it out. GitHub is public and permanent, and a person's own
+words can identify them, so they don't go there.
+
 ## 2026-12-23: Protected PRs are reviewed before the owner merges
 
 **Decision:** `needs-human` on a PR means the owner merges it, not that

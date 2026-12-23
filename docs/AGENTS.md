@@ -152,6 +152,22 @@ plus majors of Node, PostgreSQL and TypeScript.
 - **No review shortcuts:** a green CI run alone never merges a dependency
   update.
 
+## User feedback (planned)
+
+*Planned: the scheduled agents' rules on the owner's server don't do this
+yet. The feature itself is not built (see `docs/DECISIONS.md`, "In-app
+feedback").*
+
+When an agent turns exported user feedback into an issue or a comment:
+
+- It paraphrases. It never posts a user's words verbatim on GitHub, not
+  even as a short quote, and leaves out anything that could identify
+  the person (names, places, dates, account details).
+- It labels the issue `user-feedback`, plus `proposal`, so the owner
+  decides whether it becomes work.
+- It never commits an export file, or puts one in a PR, issue, comment or
+  log.
+
 ## Labels
 
 | Label | Meaning |
@@ -160,6 +176,7 @@ plus majors of Node, PostgreSQL and TypeScript.
 | `bug` | A bug with a reproduction. Highest priority for the builder. |
 | `approved` | The owner has approved it for building. Ahead of plain `claude`. |
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
+| `user-feedback` | Comes from users' in-app feedback, paraphrased (see "User feedback"). |
 | `in-progress` | An agent is working on it. Skipped by the builder. |
 | `needs-human` | On an issue: blocked on the owner; skipped by the builder. On a PR: the owner merges it, after the review loop. |
 | `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. The owner may merge. |
