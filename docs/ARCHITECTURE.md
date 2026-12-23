@@ -110,11 +110,17 @@ observer with full database *and* log access. In `invite` registration
 mode the server knows each account registered with *some* valid invite
 code, not which one: a used code is deleted in the account-creating
 transaction (deleted rather than flagged, since a flag would share the new
-account row's transaction id), and no column, timestamp or log ties a code
-to an account. Until PostgreSQL vacuums the deleted row, its dead tuple and
-the write-ahead log still carry the shared transaction id, so someone with
-superuser or raw-disk access could link them briefly; normal queries and
-pg_dump can't. Defeating timing correlation needs mixnet
+account row's transaction id), and no column, timestamp or log in the
+live database ties a code to an account. The link isn't gone from disk,
+though: until PostgreSQL vacuums the deleted row, its dead tuple (which
+still holds the code's hash) carries the same transaction id as the new
+account row, and the write-ahead log records both in one commit until it
+is recycled. Copies of the database files keep the link for as long as the
+copy exists: volume backups, `pg_basebackup` base backups and WAL
+archives. Someone holding such a copy, or a superuser inspecting pages
+before vacuum, could therefore tie a code to an account, and since the
+operator knows who received each code, name the account. Plain SQL
+queries and `pg_dump` can't. Defeating timing correlation needs mixnet
 or private-information-retrieval techniques and is out of scope; it is
 documented here rather than implied to be solved.
 

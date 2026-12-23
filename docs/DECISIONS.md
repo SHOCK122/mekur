@@ -18,6 +18,36 @@ owner merges only `ready-for-owner` PRs. See `docs/AGENTS.md`,
 open, because `needs-human` PRs left the loop as soon as review began and
 nothing signalled when one was actually ready.
 
+## 2026-12-23: Invite codes, the residual link and `list`
+
+**Decision:** Refines the 2026-12-20 entry below. "Nothing records which
+account used a code" holds for the live database only. Until vacuum and
+WAL recycling, and in copies of the database files (volume backups, base
+backups, WAL archives) for as long as they exist, the deleted code's row
+and the new account share a transaction id, so the two can be linked.
+ARCHITECTURE.md and README.md say so. The owner confirmed that `list`
+shows unused codes only, not used/unused, since used codes are deleted.
+
+**Reason:** No overclaiming (PRODUCT.md non-goal 7). Self-hosters often
+back up the whole volume, so the link outlives vacuum in practice. Showing
+used codes would need a record that the deletion exists to avoid.
+
+## 2026-12-20: Invite-only registration
+
+**Decision:** `REGISTRATION_MODE` is `open` (default), `invite` or
+`closed` (#59). Invite codes are single-use, have 100 random bits, are
+stored only as hashes, and are created and listed with a CLI compiled
+into the API image. Privacy option (a): when a code is used, nothing
+records which account used it or when. The code is deleted in the same
+transaction that creates the account, not marked used, because a "used"
+flag written in that transaction would carry the same Postgres
+transaction id (`xmin`) as the new account row and link the two. So the
+list shows unused codes only; used codes drop off it.
+
+**Reason:** Self-hosters need to control who signs up. The owner knows
+who got each code, so a stored code-to-account link would let a database
+dump name accounts.
+
 ## 2026-12-19: Dependabot policy
 
 **Decision:** Dependabot PRs go through the same guardian and security
@@ -39,22 +69,6 @@ Conventions.
 
 **Reason:** The owner wants the app built well, not just working, and
 wants practices adopted for their reasons rather than by rote.
-
-## 2026-12-20: Invite-only registration
-
-**Decision:** `REGISTRATION_MODE` is `open` (default), `invite` or
-`closed` (#59). Invite codes are single-use, have 100 random bits, are
-stored only as hashes, and are created and listed with a CLI compiled
-into the API image. Privacy option (a): when a code is used, nothing
-records which account used it or when. The code is deleted in the same
-transaction that creates the account, not marked used, because a "used"
-flag written in that transaction would carry the same Postgres
-transaction id (`xmin`) as the new account row and link the two. So the
-list shows unused codes only; used codes drop off it.
-
-**Reason:** Self-hosters need to control who signs up. The owner knows
-who got each code, so a stored code-to-account link would let a database
-dump name accounts.
 
 ## 2026-12-19: Start-without-end items are moments
 

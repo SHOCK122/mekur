@@ -59,7 +59,7 @@ export async function runInvitesCommand(
     out("");
     out(
       "A used code is deleted when its account is created, so it no longer appears here. " +
-        "Nothing records which account used it."
+        "The live database records no link to the account (backups of the database files can; see docs/ARCHITECTURE.md)."
     );
     return 0;
   }
