@@ -23,8 +23,9 @@ old one.
 - **Unfixed vulnerabilities in mekur's own code stay private.** Agents
   notify the owner with an `URGENT:` line and put full details only in the
   run log, never on GitHub. The coordinator's public digest says only
-  "URGENT: see your notification". The fix is prepared in a private GitHub
-  security advisory and published with it.
+  "URGENT: see your notification". From there it's the owner's step: the fix is
+  prepared in a private GitHub security advisory, the one exception to
+  "never on GitHub", and published with it.
 
 **Reason:** Merging isn't deploying: a fix protects nobody until an
 operator updates, so skipping the owner gains little. The protected paths
