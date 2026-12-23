@@ -9,3 +9,8 @@ coverage/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Playwright end-to-end test output
+/test-results/
+/playwright-report/
+/blob-report/

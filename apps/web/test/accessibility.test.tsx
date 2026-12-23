@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { Schedule } from "../src/components/Schedule.js";
 import { AuthForm } from "../src/components/AuthForm.js";
+import { Timeline } from "../src/components/Timeline.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import type { Session } from "../src/lib/session.js";
 import { stubCapabilityServer } from "./mockServer.js";
@@ -56,6 +57,14 @@ describe("accessibility", () => {
     ]);
     render(<Harness session={session} />);
     expect(await screen.findByRole("button", { name: "Dentist" })).toBeInTheDocument();
+  });
+
+  it("the focusable timeline viewport has a role, so its label is allowed", () => {
+    // Found by the end-to-end axe check: aria-label on a plain div is
+    // prohibited (aria-prohibited-attr), so the label went unannounced.
+    render(<Timeline events={[]} onEditEvent={() => {}} />);
+    const viewport = screen.getByRole("group", { name: "Timeline events" });
+    expect(viewport).toHaveAttribute("tabindex", "0");
   });
 
   it("surfaces errors via an alert role so they aren't missed", async () => {
