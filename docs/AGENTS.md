@@ -19,8 +19,8 @@ are ignored, whatever their labels.
 2. `approved`
 3. `claude`
 
-Oldest first within each label. Planned: Dependabot security updates
-will come before all of these (see "Dependabot PRs" below).
+Oldest first within each label. Dependabot security updates come before
+all of these (see "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
 `needs-human` and leaves for the owner to merge, after review (see
@@ -75,8 +75,8 @@ Checks:
 - XSS;
 - no hand-rolled crypto;
 - no secrets;
-- dependency changes (`npm audit --omit=dev`); planned (see "Dependabot
-  PRs"): for a dependency update, also the release notes and changelog for breaking or security-relevant
+- dependency changes (`npm audit --omit=dev`); for a dependency update,
+  also the release notes and changelog for breaking or security-relevant
   changes, new install scripts, and a change of maintainer or publisher;
 - tests for security behaviour.
 
@@ -126,11 +126,6 @@ When a protected PR is merged, the builder removes `in-progress` from
 its issue.
 
 ## Dependabot PRs
-
-> **Planned, not yet active.** The server-side rules don't do this yet;
-> the owner removes this note once they do. Until then, Dependabot PRs
-> are handled by the owner by hand. The cooldowns and ignore rules in
-> `.github/dependabot.yml` are already in effect.
 
 Dependabot (a GitHub service, configured in `.github/dependabot.yml`)
 opens PRs for dependency updates. They go through the same review
