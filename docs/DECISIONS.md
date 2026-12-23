@@ -4,6 +4,20 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-23: Protected PRs are reviewed before the owner merges
+
+**Decision:** `needs-human` on a PR means the owner merges it, not that
+the agents skip it. Such PRs go through the full review loop: the builder
+fixes reviewer findings, waits for the owner on findings that need a
+decision, and only once both reviewers approve with no blocking findings
+and CI is green adds `ready-for-owner` and asks the owner to merge. The
+owner merges only `ready-for-owner` PRs. See `docs/AGENTS.md`,
+"Protected PRs".
+
+**Reason:** #70 was merged with the guardian's blocking finding still
+open, because `needs-human` PRs left the loop as soon as review began and
+nothing signalled when one was actually ready.
+
 ## 2026-12-23: Invite codes, the residual link and `list`
 
 **Decision:** Refines the 2026-12-20 entry below. "Nothing records which

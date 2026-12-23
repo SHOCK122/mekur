@@ -23,7 +23,8 @@ Oldest first within each label. Planned: Dependabot security updates
 will come before all of these (see "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
-`needs-human` instead and leaves for the owner:
+`needs-human` and leaves for the owner to merge, after review (see
+"Protected PRs" below):
 
 - `packages/crypto`
 - auth and sessions
@@ -97,7 +98,32 @@ builder fixes the issues, then removes the review labels (`guardian-ok`,
 merge.
 
 **One at a time:** the builder keeps at most one of its PRs in review.
-PRs labelled `needs-human` don't count, since they wait on the owner.
+PRs labelled `ready-for-owner` don't count, since they wait on the owner.
+
+## Protected PRs: the owner merges, after review
+
+`needs-human` on a PR means **the owner merges it**, not "skip it". It
+still goes through the whole review loop:
+
+1. **Both reviewers review it** like any other PR, and the builder fixes
+   their findings and clears the review labels, as above.
+2. **Owner decisions:** when a finding needs the owner's decision, the
+   reviewer says so in the review ("Owner decision needed: ..."). The
+   builder doesn't guess. It waits for the owner's answer in a PR comment,
+   then acts on it.
+3. **Asking the owner to merge:** only when the PR has `guardian-ok` and
+   `security-ok`, no `changes-requested`, no open owner decisions, and
+   green CI, the builder adds `ready-for-owner` and comments asking the
+   owner to merge. The comment summarises what changed and how each
+   owner decision was answered.
+4. **Any new commit** clears `ready-for-owner` along with the review
+   labels, so it goes back through review.
+
+**The owner merges only PRs labelled `ready-for-owner`.** A PR without it
+still has open findings or hasn't been reviewed.
+
+When a protected PR is merged, the builder removes `in-progress` from
+its issue.
 
 ## Dependabot PRs
 
@@ -140,7 +166,8 @@ plus majors of Node, PostgreSQL and TypeScript.
 | `approved` | The owner has approved it for building. Ahead of plain `claude`. |
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `in-progress` | An agent is working on it. Skipped by the builder. |
-| `needs-human` | An agent is blocked or the change is protected; the owner must act. Skipped by the builder. |
+| `needs-human` | On an issue: blocked on the owner; skipped by the builder. On a PR: the owner merges it, after the review loop. |
+| `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. The owner may merge. |
 | `guardian-ok` | On a PR: the guardian reviewer approved it. |
 | `security-ok` | On a PR: the security reviewer approved it. |
 | `changes-requested` | On a PR: a reviewer asked for changes. The builder fixes them and clears the review labels. |
