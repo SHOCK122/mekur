@@ -12,4 +12,8 @@ if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'scheduleapp_test'" | 
   createdb scheduleapp_test
 fi
 
+# The GitHub login survives rebuilds (gh-config volume), but ~/.gitconfig
+# doesn't, so reconnect git to it. Harmless if gh isn't logged in yet.
+gh auth setup-git 2>/dev/null || true
+
 echo "Dev container ready. Run 'claude' to start Claude Code."
