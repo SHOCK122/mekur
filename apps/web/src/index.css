@@ -365,12 +365,19 @@ button:disabled {
   padding: 0.35rem 0.6rem;
 }
 
-.share-panel {
+/* Centred, and scrolling when taller than the window, by the browser. */
+.modal-dialog {
   background: var(--surface);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1rem;
-  margin: 1rem 0;
+  padding: 1.25rem;
+  width: min(420px, calc(100vw - 2rem));
+}
+
+/* The same dimming as behind the edit panel. */
+.modal-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.28);
 }
 
 .share-panel h3 {
@@ -416,14 +423,6 @@ button:disabled {
   color: #1e7e34;
   font-size: 0.85rem;
   margin: 0.5rem 0;
-}
-
-.delete-choice {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1rem;
-  margin: 1rem 0;
 }
 
 .delete-choice p {

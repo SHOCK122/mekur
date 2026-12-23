@@ -157,6 +157,55 @@ describe("Schedule", () => {
     expect(screen.getByLabelText(/username or one-time code/i)).toBeInTheDocument();
   });
 
+  describe("focus around sharing and deleting", () => {
+    // Regression (#87): both opened at the bottom of the page without
+    // taking focus, so pressing the button seemed to do nothing.
+    const start = new Date(Date.now() - HOUR).toISOString();
+    const dinner: MockEvent = { id: "mine", content: { title: "Dinner", startTime: start } };
+    const gym: MockEvent = {
+      id: "gym",
+      content: { title: "Gym", startTime: start, recurrence: { freq: "DAILY", interval: 1 } },
+    };
+
+    it("moves focus into the share panel, and back to the event when done", async () => {
+      stubCapabilityServer(session, [dinner]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Dinner" }));
+      await user.click(screen.getByRole("button", { name: /^share$/i }));
+      expect(screen.getByLabelText(/username or one-time code/i)).toHaveFocus();
+
+      await user.click(screen.getByRole("button", { name: "Done" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Dinner" })).toHaveFocus();
+    });
+
+    it("moves focus to Cancel in the delete question, and back to the event on cancelling", async () => {
+      stubCapabilityServer(session, [gym]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Gym" }));
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+      const question = screen.getByRole("dialog", { name: "Delete recurring event" });
+      expect(question).toHaveAccessibleDescription(/repeats\. Skip just this one/);
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Gym" })).toHaveFocus();
+    });
+
+    it.each(["Skip this one", "Delete whole series"])("keeps focus on the timeline after '%s'", async (choice) => {
+      stubCapabilityServer(session, [gym]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Gym" }));
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+      await user.click(screen.getByRole("button", { name: choice }));
+      expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
+    });
+  });
+
   it("falls back to cached events with an offline notice when the network fails", async () => {
     localStorage.setItem(
       `schedule-app:event-cache:${session.userId}`,
