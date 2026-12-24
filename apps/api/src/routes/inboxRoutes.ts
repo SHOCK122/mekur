@@ -7,7 +7,7 @@ import type { NotificationService } from "../services/notificationService.js";
 import { isValidUuid } from "../lib/params.js";
 
 const DeliverSchema = z.object({
-  recipientId: z.string().uuid(),
+  recipientId: z.guid(),
   envelope: SealedEnvelopeSchema,
 });
 
