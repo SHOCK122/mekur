@@ -7,11 +7,15 @@ this file and the server disagree, the server wins; fix this file.
 
 ## The builder
 
-The builder turns issues into PRs, one issue per run.
+The builder turns issues into PRs, one issue per round (see "Nightly
+rounds" below).
 
 **What it picks up:** open issues created by the owner (`SHOCK122`) that
 are not labelled `needs-human` or `in-progress`. Issues from anyone else
 are ignored, whatever their labels.
+
+**Dependencies:** an issue that starts with "Depends on #N" is skipped
+until #N is closed as completed.
 
 **In what order:**
 
@@ -39,9 +43,30 @@ Everything else it may squash-merge itself once it has passed review (see
 below), except for anything under "Always ask the owner first" in
 `docs/PRODUCT.md` (see `docs/DECISIONS.md`).
 
+## Nightly rounds
+
+Each night the review pipeline below repeats for up to three rounds, one
+issue per round. The tester then runs once.
+
+No new round starts, and the tester still runs, if:
+
+- there are no tasks;
+- the builder's own PR (an `agent/builder/` branch) is still waiting for
+  review or an owner answer when a round ends. PRs labelled
+  `ready-for-owner` don't count;
+- a run fails;
+- an agent reports something urgent (see [Urgent fixes](#urgent-fixes));
+- four hours have passed since the night's run began.
+
+**The tester** runs the end-to-end tests (`npm run e2e`), then explores the
+app. It files what it finds as `bug` issues with a reproduction, or as
+`proposal` issues for the owner to decide on, at most three issues a run.
+It never files a vulnerability in code already on `main`: that goes in an
+`URGENT:` line instead (see [Urgent fixes](#urgent-fixes)).
+
 ## Review pipeline
 
-Each night the agents run in this order:
+In each round the agents run in this order:
 
 1. **Builder:** builds or updates a PR.
 2. **Guardian:** reviews it against the product and project rules.
@@ -152,10 +177,9 @@ plus majors of Node, PostgreSQL and TypeScript.
 - **No review shortcuts:** a green CI run alone never merges a dependency
   update.
 
-## Urgent fixes (planned)
+## Urgent fixes
 
-*Planned: the scheduled agents' rules on the owner's server don't do this
-yet. See `docs/DECISIONS.md`, "Urgent fixes".*
+See `docs/DECISIONS.md`, "Urgent fixes", for the reasons.
 
 - **Order:** a revert of a merge that broke `main` comes first, then
   critical and high security fixes, then everything else.
