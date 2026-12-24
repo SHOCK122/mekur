@@ -7,11 +7,15 @@ this file and the server disagree, the server wins; fix this file.
 
 ## The builder
 
-The builder turns issues into PRs, one issue per run.
+The builder turns issues into PRs, one issue per round (see "Nightly
+rounds" below).
 
 **What it picks up:** open issues created by the owner (`SHOCK122`) that
 are not labelled `needs-human` or `in-progress`. Issues from anyone else
 are ignored, whatever their labels.
+
+**Dependencies:** an issue that starts with "Depends on #N" is skipped
+until #N is closed as completed.
 
 **In what order:**
 
@@ -39,9 +43,25 @@ Everything else it may squash-merge itself once it has passed review (see
 below), except for anything under "Always ask the owner first" in
 `docs/PRODUCT.md` (see `docs/DECISIONS.md`).
 
+## Nightly rounds
+
+Each night the review pipeline below repeats for up to three rounds, one
+issue per round. The tester then runs once.
+
+The night stops early if:
+
+- there are no tasks;
+- a PR is waiting;
+- a run fails;
+- an agent reports something urgent.
+
+**The tester** runs the end-to-end tests (`npm run e2e`), then explores the
+app. It files what it finds as `bug` issues with a reproduction, or as
+`proposal` issues for the owner to decide on.
+
 ## Review pipeline
 
-Each night the agents run in this order:
+In each round the agents run in this order:
 
 1. **Builder:** builds or updates a PR.
 2. **Guardian:** reviews it against the product and project rules.
