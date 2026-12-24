@@ -244,6 +244,10 @@ events need thousands of px of stack space at readable line-height.
   to be (`docs/PRODUCT.md`). Falling below the baseline needs a reason
   written in the PR. Where this repo's existing habits fall short of it,
   say so in the PR or open a proposal, rather than copying the habit.
+  Before writing something substantial ourselves, look for a maintained
+  library or standard with a compatible licence (this repo is
+  AGPL-3.0-or-later). Build our own only where it falls short, and record
+  why in the PR.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
