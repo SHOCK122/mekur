@@ -4,6 +4,36 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-23: Urgent fixes: faster, but no emergency merge
+
+**Decision:** Agents get no extra merge rights in an emergency.
+
+- **Security fixes outside the protected paths** need no exception: the
+  builder already merges them after review. Critical and high ones go
+  first.
+- **Security fixes that touch a protected path** wait for the owner,
+  however severe. They also go first, and the owner is notified at once.
+- **"Notified" means an `URGENT:` line** in the agent's output: a short,
+  non-exploitable summary (what area, how severe, which run log has the
+  details), which the server forwards to the owner privately.
+- **Broken `main`** (CI red, or the app doesn't start): the builder may
+  revert the merge that broke it, with the usual review, ahead of other
+  work. It leaves the revert to the owner if the merge touched a
+  protected path or was itself a security fix.
+- **Unfixed vulnerabilities in mekur's own code stay private.** Agents
+  notify the owner with an `URGENT:` line and put full details only in the
+  run log, never on GitHub. The coordinator's public digest says only
+  "URGENT: see your notification". From there it's the owner's step: the fix is
+  prepared in a private GitHub security advisory, the one exception to
+  "never on GitHub", and published with it.
+
+**Reason:** Merging isn't deploying: a fix protects nobody until an
+operator updates, so skipping the owner gains little. The protected paths
+are where a rushed fix can do more harm than the bug. Migrations only run
+forward, so reverting one doesn't undo it. This repo is public, so an
+issue describing an unfixed hole tells attackers first. Revisit this once
+mekur has real users.
+
 ## 2026-12-23: In-app feedback, logging and what the pop-over promises
 
 **Decision:** Refines "In-app feedback" below.

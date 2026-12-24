@@ -152,6 +152,34 @@ plus majors of Node, PostgreSQL and TypeScript.
 - **No review shortcuts:** a green CI run alone never merges a dependency
   update.
 
+## Urgent fixes (planned)
+
+*Planned: the scheduled agents' rules on the owner's server don't do this
+yet. See `docs/DECISIONS.md`, "Urgent fixes".*
+
+- **Order:** a revert of a merge that broke `main` comes first, then
+  critical and high security fixes, then everything else.
+- **Same review, same merge rules:** both reviewers and green CI, and the
+  owner merges anything on a protected path, however severe.
+- **Notifying the owner:** for a critical or high vulnerability, or a
+  broken `main`, the agent prints a line starting `URGENT:` in its output
+  as soon as it finds the problem. The line is a short, non-exploitable
+  summary: what area, how severe, and which run log has the details. The
+  server forwards `URGENT:` lines to the owner privately, limited in rate
+  and length.
+- **Reverts:** only a plain `git revert` of the merge that broke `main`.
+  If that merge touched a protected path or was a security fix, the PR
+  gets `needs-human`.
+- **Unfixed vulnerabilities in mekur's own code**, meaning code already on
+  `main`, never go on GitHub: no issue, PR, comment or commit describes
+  them. Whatever the severity, the agent prints an `URGENT:` line, puts
+  the full details only in its run output (the run log), and stops.
+  Findings about code still in an open PR are reviewed there as usual, and
+  so are published advisories for dependencies.
+- **The coordinator's digest is public**, so it never describes an unfixed
+  vulnerability, not even its area or severity. It marks one only as
+  "URGENT: see your notification".
+
 ## User feedback (planned)
 
 *Planned: the scheduled agents' rules on the owner's server don't do this
