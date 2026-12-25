@@ -27,8 +27,8 @@ Oldest first within each label. Dependabot security updates come before
 all of these (see "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
-`needs-human` and leaves for the owner to merge, after review (see
-"Protected PRs" below):
+`needs-human` and leaves for others to merge, after review (see
+"Who merges" and "Protected PRs" below):
 
 - `packages/crypto`
 - auth and sessions
@@ -123,12 +123,44 @@ builder fixes the issues, then removes the review labels (`guardian-ok`,
 merge.
 
 **One at a time:** the builder keeps at most one of its PRs in review.
-PRs labelled `ready-for-owner` don't count, since they wait on the owner.
+PRs labelled `ready-for-owner` don't count, since the builder is done with
+them.
 
-## Protected PRs: the owner merges, after review
+## Who merges
 
-`needs-human` on a PR means **the owner merges it**, not "skip it". It
-still goes through the whole review loop:
+Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
+
+| Who | What they may merge |
+|---|---|
+| The builder | Its own PRs and Dependabot's, except protected ones. |
+| Container Claude (the owner's session in the dev container) and the coordinator | Any reviewed PR, protected ones included. |
+| The owner | Anything. |
+
+**Before container Claude or the coordinator merges:**
+
+- CI is green on the latest commit and there are no conflicts.
+- No blocking finding or owner decision is open. "Always ask the owner
+  first" items (`docs/PRODUCT.md`) still need the owner's decision.
+- **Builder and Dependabot PRs** have `guardian-ok` and `security-ok`, plus
+  `ready-for-owner` if they are labelled `needs-human`.
+- **PRs container Claude opens** have been reviewed by the coordinator or
+  the outside reviewer (Cloud Claude), in a comment on the PR that covers
+  the latest commit. These PRs don't get the labels above. Nobody merges
+  their own unreviewed work.
+- A comment on the PR says who is merging and what they checked, starting
+  "Merged by container Claude." or "Merged by the coordinator." Everyone
+  shares one GitHub account, so GitHub alone doesn't show who merged.
+
+Releases and deploys stay with the owner.
+
+**After the MVP (planned):** PRs go into a branch for each major upgrade,
+and the whole branch is merged into `main` at once. See the issue "Switch
+to upgrade branches after the MVP".
+
+## Protected PRs: merged after review, not by the builder
+
+`needs-human` on a PR means **the builder doesn't merge it**, not "skip
+it". It still goes through the whole review loop:
 
 1. **Both reviewers review it** like any other PR, and the builder fixes
    their findings and clears the review labels, as above.
@@ -136,16 +168,18 @@ still goes through the whole review loop:
    reviewer says so in the review ("Owner decision needed: ..."). The
    builder doesn't guess. It waits for the owner's answer in a PR comment,
    then acts on it.
-3. **Asking the owner to merge:** only when the PR has `guardian-ok` and
+3. **Asking for the merge:** only when the PR has `guardian-ok` and
    `security-ok`, no `changes-requested`, no open owner decisions, and
-   green CI, the builder adds `ready-for-owner` and comments asking the
-   owner to merge. The comment summarises what changed and how each
-   owner decision was answered.
+   green CI, the builder adds `ready-for-owner` and comments asking for
+   the merge. The comment summarises what changed and how each owner
+   decision was answered.
 4. **Any new commit** clears `ready-for-owner` along with the review
    labels, so it goes back through review.
 
-**The owner merges only PRs labelled `ready-for-owner`.** A PR without it
-still has open findings or hasn't been reviewed.
+**A protected builder or Dependabot PR is merged only with
+`ready-for-owner`.** Without it, the PR still has open findings or hasn't
+been reviewed. Until the MVP the label means ready for anyone in "Who
+merges" who may merge protected PRs, not only the owner.
 
 When a protected PR is merged, the builder removes `in-progress` from
 its issue.
@@ -162,7 +196,7 @@ pipeline as builder PRs, triaged by risk:
 | Patch or minor, CI green | Guardian and security review; the builder merges once both approve. |
 | Major, CI green | As above, and the security review reads the release notes for breaking changes. |
 | Major, CI failing | The builder fixes the code on the PR (or, if the fix is large, opens an issue and links it), then the same review. |
-| Touches a protected path, or a runtime or toolchain major | Labelled `needs-human`; the owner merges. |
+| Touches a protected path, or a runtime or toolchain major | Labelled `needs-human`; merged as in "Who merges". |
 
 Protected for dependency updates: everything on the builder's
 never-merge list (so `.github/` Actions bumps, `.devcontainer/` features
@@ -184,7 +218,8 @@ See `docs/DECISIONS.md`, "Urgent fixes", for the reasons.
 - **Order:** a revert of a merge that broke `main` comes first, then
   critical and high security fixes, then everything else.
 - **Same review, same merge rules:** both reviewers and green CI, and the
-  owner merges anything on a protected path, however severe.
+  builder doesn't merge anything on a protected path, however severe (see
+  "Who merges").
 - **Notifying the owner:** for a critical or high vulnerability, or a
   broken `main`, the agent prints a line starting `URGENT:` in its output
   as soon as it finds the problem. The line is a short, non-exploitable
@@ -230,8 +265,8 @@ When an agent turns exported user feedback into an issue or a comment:
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `user-feedback` | Comes from users' in-app feedback, paraphrased (see "User feedback"). |
 | `in-progress` | An agent is working on it. Skipped by the builder. |
-| `needs-human` | On an issue: blocked on the owner; skipped by the builder. On a PR: the owner merges it, after the review loop. |
-| `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. The owner may merge. |
+| `needs-human` | On an issue: blocked on the owner; skipped by the builder. On a PR: the builder doesn't merge it; see "Who merges". |
+| `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. Ready to merge; see "Who merges". |
 | `guardian-ok` | On a PR: the guardian reviewer approved it. |
 | `security-ok` | On a PR: the security reviewer approved it. |
 | `changes-requested` | On a PR: a reviewer asked for changes. The builder fixes them and clears the review labels. |
