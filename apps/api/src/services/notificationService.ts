@@ -1,4 +1,5 @@
 import webpush from "web-push";
+import { isPushEndpoint, sendPushRequest } from "../lib/pushEndpoint.js";
 import type { PushSubscriptionRepository } from "../repositories/pushSubscriptionRepository.js";
 
 export interface NotificationPayload {
@@ -34,18 +35,21 @@ export function createNotificationService(
       const subscriptions = await pushSubscriptions.listForUser(userId);
       await Promise.all(
         subscriptions.map(async (sub) => {
+          // Checked again here: the row may predate the current rules.
+          if (!isPushEndpoint(sub.endpoint)) return;
           try {
-            await webpush.sendNotification(
-              { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-              JSON.stringify(payload)
+            const statusCode = await sendPushRequest(
+              webpush.generateRequestDetails(
+                { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+                JSON.stringify(payload)
+              )
             );
-          } catch (err) {
-            const statusCode = (err as { statusCode?: number }).statusCode;
             if (statusCode === 404 || statusCode === 410) {
               // Subscription is gone (browser unsubscribed, device reset,
               // etc.) -- prune it so we stop wasting time on it.
               await pushSubscriptions.deleteByEndpoint(sub.endpoint);
             }
+          } catch {
             // Other failures (network blip, push service hiccup) are
             // swallowed rather than propagated: a notification failing to
             // send should never break the underlying action (creating/

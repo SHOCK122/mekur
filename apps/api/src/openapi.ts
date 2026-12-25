@@ -352,11 +352,17 @@ export const openApiSpec = {
     "/push-subscriptions": {
       post: {
         summary: "Register a Web Push subscription for this device",
+        description:
+          "The endpoint must be an https URL on port 443, without credentials, at a public address. " +
+          "Each user keeps their 20 newest subscriptions; adding another removes the oldest.",
         security: auth,
         requestBody: jsonBody(
           object(["endpoint", "keys"], {
-            endpoint: { type: "string", format: "uri" },
-            keys: object(["p256dh", "auth"], { p256dh: { type: "string" }, auth: { type: "string" } }),
+            endpoint: { type: "string", format: "uri", maxLength: 2048 },
+            keys: object(["p256dh", "auth"], {
+              p256dh: { type: "string", maxLength: 128 },
+              auth: { type: "string", maxLength: 128 },
+            }),
           })
         ),
         responses: { ...invalidRequest, "204": { description: "Subscribed" } },
