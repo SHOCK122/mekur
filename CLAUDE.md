@@ -266,7 +266,8 @@ events need thousands of px of stack space at readable line-height.
   non-trivial changes: test the actual behavior, not just that the code
   compiles.
 - One roadmap item per branch and PR; review fixes go in a follow-up commit
-  on the same branch, and PRs are squash-merged once CI is green. Keep
+  on the same branch, and PRs are squash-merged once they are reviewed and
+  CI is green (`docs/AGENTS.md`, "Who merges", says by whom). Keep
   `docs/ROADMAP.md`, `docs/ARCHITECTURE.md` and `README.md` truthful in the
   same change that would make them wrong.
 - All new UI must be accessible by keyboard and screen reader, with
