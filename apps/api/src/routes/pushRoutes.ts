@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PushSubscriptionRepository } from "../repositories/pushSubscriptionRepository.js";
 
 const SubscribeRequestSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.url(),
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
@@ -11,7 +11,7 @@ const SubscribeRequestSchema = z.object({
 });
 
 const UnsubscribeRequestSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.url(),
 });
 
 export function registerPushRoutes(

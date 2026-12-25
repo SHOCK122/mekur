@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+const withSeconds = z.iso.datetime();
+const withoutSeconds = z.iso.datetime({ precision: -1 });
+
+/**
+ * A UTC ISO 8601 date and time, with or without seconds. Zod 4's own
+ * datetime check requires seconds, where zod 3's didn't; content already
+ * stored without them has to stay readable.
+ */
+export const IsoDateTimeSchema = z
+  .string()
+  .refine((s) => withSeconds.safeParse(s).success || withoutSeconds.safeParse(s).success, "Invalid datetime");
+
 /**
  * EncryptedEnvelope is the ONLY shape in which user content (event titles,
  * descriptions, times, locations, etc.) ever leaves the client or is stored
@@ -87,7 +99,7 @@ export const RecurrenceRuleSchema = z
      * the rule is evaluated in UTC, as rules always were. */
     tzid: z.string().min(1).max(64).refine(isValidTimeZone, "unknown time zone").optional(),
     count: z.number().int().positive().optional(), // stop after N occurrences
-    until: z.string().datetime().optional(), // stop after this date (mutually used with count, not both)
+    until: IsoDateTimeSchema.optional(), // stop after this date (mutually used with count, not both)
   })
   .superRefine((rule, ctx) => {
     const calendar = CALENDAR_FREQUENCIES.has(rule.freq);
@@ -142,9 +154,9 @@ export const MAX_OCCURRENCE_OVERRIDES = 200;
  */
 export const OccurrenceOverrideSchema = z
   .object({
-    occurrence: z.string().datetime(),
-    startTime: z.string().datetime(),
-    endTime: z.string().datetime().optional(),
+    occurrence: IsoDateTimeSchema,
+    startTime: IsoDateTimeSchema,
+    endTime: IsoDateTimeSchema.optional(),
   })
   .refine((o) => o.endTime === undefined || new Date(o.endTime) > new Date(o.startTime), {
     message: "endTime must be after startTime",
@@ -162,10 +174,10 @@ export const EventContentSchema = z
     title: z.string().min(1).max(500),
     description: z.string().max(10_000).optional(),
     location: z.string().max(500).optional(),
-    startTime: z.string().datetime(),
+    startTime: IsoDateTimeSchema,
     /** Optional. With no end, an item is a **moment** by default: it
      * happens at its start and doesn't run on. */
-    endTime: z.string().datetime().optional(),
+    endTime: IsoDateTimeSchema.optional(),
     /** Only meaningful with no end: the item is **continuous** instead of
      * a moment. On the timeline it extends to the edge of the view and
      * fades toward the future rather than claiming a definite finish.
@@ -193,7 +205,7 @@ export const EventContentSchema = z
      * event's key sees the same exceptions. A view-level override would be
      * cheaper but would let two people disagree about when a shared
      * meeting is. */
-    skippedOccurrences: z.array(z.string().datetime()).optional(),
+    skippedOccurrences: z.array(IsoDateTimeSchema).optional(),
     /** Occurrences moved to other times (see OccurrenceOverrideSchema).
      * Encrypted with the rest, for the same reason as skips: everyone
      * sharing the series must agree when each meeting is. */

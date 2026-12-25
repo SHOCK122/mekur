@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-const uuidSchema = z.string().uuid();
+// guid, not uuid: any id Postgres can cast is let through, as zod 3 did.
+// Zod 4's uuid also checks the RFC 9562 version and variant digits.
+const uuidSchema = z.guid();
 
 /**
  * Validates a UUID path parameter before it reaches the database.

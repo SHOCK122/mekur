@@ -71,4 +71,15 @@ describe("GET /openapi.json", () => {
     );
     expect([...documented].sort()).toEqual([...registered].sort());
   });
+
+  it("documents the 400 for every operation with a request body", async () => {
+    const body = (await app.inject({ method: "GET", url: "/openapi.json" })).json();
+    const paths = body.paths as Record<string, Record<string, { requestBody?: unknown; responses: object }>>;
+    const missing = Object.entries(paths).flatMap(([path, ops]) =>
+      Object.entries(ops)
+        .filter(([, op]) => op.requestBody && !("400" in op.responses))
+        .map(([method]) => `${method} ${path}`)
+    );
+    expect(missing).toEqual([]);
+  });
 });
