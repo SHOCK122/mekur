@@ -30,11 +30,13 @@ Built after #114 to #116 and #119 to #121 (`timeline.md`).
 | 18 | #144 Plain lists | #133 |
 | 19 | #145 "Did these happen?": past events that weren't checked off | #135 |
 | 20 | #146 Deadlines on repeating items, and due marks for items with a start | #136 |
-| 21 | #151 Group files for shared items | #134 |
-| 22 | #152 Check off shared items for everyone | #151 |
-| 23 | #153 Save check-off files on a fixed schedule and at a fixed size | #152 |
-| 24 | #154 Dismissing shared items: tell the others | #145, #152 |
-| 25 | #155 Shared nesting that updates for everyone | #147, #151 |
+| 21 | #158 One neutral push text, and keep inbox messages this version doesn't know |  |
+| 22 | #151 Group files for shared items | #134, #158 |
+| 23 | #155 Shared nesting that updates for everyone | #147, #151 |
+| 24 | #159 Names in group files, hidden from people who join by code | #151 |
+| 25 | #152 Check off shared items for everyone | #159 |
+| 26 | #153 Save check-off files on a fixed schedule and at a fixed size, with "Update now" | #152 |
+| 27 | #154 Dismissing shared items: tell the others | #145, #152 |
 
 This is the order the builder reaches them in: the oldest issue whose needs
 are met. #133 no longer needs #107, because a check-off doesn't change the
@@ -95,8 +97,8 @@ drop what is wrong without losing the item.
 | What is on today's list, and in what order | `lib/taskList.ts` | #130, then #131, #135, #136, #142 |
 | Drawing the list | `components/TaskList.tsx` | #130 |
 | Deadlines: when due, how near, overdue | `lib/deadline.ts` | #132, #146 |
-| Done, undone, dismissed, missed counts | `lib/checkoffs.ts` | #133, #134, #135, #145, #152 |
-| Reading and saving check-off files | `lib/stateFile.ts` | #150, #151, #153 |
+| Done, undone, dismissed, missed counts | `lib/checkoffs.ts` | #133, #134, #135, #145, #152, #154 |
+| Reading and saving check-off files | `lib/stateFile.ts` | #150, #151, #153, #159 |
 | Tags and which are shown | `lib/tags.ts` | #138, #139 |
 | Nesting | `lib/nesting.ts` | #141, #142 |
 
