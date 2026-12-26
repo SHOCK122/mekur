@@ -17,7 +17,8 @@ interface ModalDialogProps {
   returnFocus: () => void;
   className?: string;
   style?: React.CSSProperties;
-  /** A click on the dialog element itself, not on what's in it. */
+  /** A click that began and ended on the dialog element itself, not on
+   * what's in it. */
   onBackdropClick?: () => void;
   children: React.ReactNode;
 }
@@ -41,6 +42,9 @@ export function ModalDialog({
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // Selecting text in the dialog and letting go beside it also ends in a
+  // click on the dialog element, so where the press began matters too.
+  const pressBeganOnBackdrop = useRef(false);
   const returnFocusRef = useRef(returnFocus);
   useEffect(() => {
     returnFocusRef.current = returnFocus;
@@ -69,7 +73,12 @@ export function ModalDialog({
           onEscape();
         })
       }
-      onClick={onBackdropClick && ((e) => e.target === e.currentTarget && onBackdropClick())}
+      onPointerDown={(e) => {
+        pressBeganOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pressBeganOnBackdrop.current) onBackdropClick?.();
+      }}
     >
       {children}
     </dialog>

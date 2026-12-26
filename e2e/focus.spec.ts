@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectAccessible, expectSignedIn, register, timelineItem, username } from "./helpers.js";
 
 // Regressions for #88: closing the edit panel left focus on <body>, Tab left
@@ -8,6 +8,13 @@ async function start(page: Page, name: string) {
   const user = username(name);
   await register(page, user, "Focus E2E");
   await expectSignedIn(page, user);
+}
+
+/** Someone signed in to a browser of their own. */
+async function person(browser: Browser, name: string) {
+  const page = await (await browser.newContext()).newPage();
+  await start(page, name);
+  return { page, user: username(name) };
 }
 
 async function addAndOpen(page: Page, title: string) {
@@ -56,6 +63,52 @@ test("focus stays in the edit panel, and returns to the event when it closes", a
   await page.mouse.click(5, 5);
   await expect(renamed).toHaveCount(0);
   await expect(timelineItem(page, "Late lunch")).toBeFocused();
+});
+
+test("selecting text past the panel's edge doesn't close it", async ({ page }) => {
+  await start(page, "vera");
+  const panel = await addAndOpen(page, "Lunch");
+  const title = panel.getByLabel("Title", { exact: true });
+  await title.fill("Late lunch");
+  const box = (await title.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(5, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  // Longer than the closing animation, so a panel on its way out is gone.
+  await page.waitForTimeout(500);
+  await expect(panel).toBeVisible();
+  await expect(title).toHaveValue("Late lunch");
+});
+
+test("focus moves into a view-only panel, and stays in place on an invitation", async ({ browser }) => {
+  const olga = await person(browser, "olga");
+  const gwen = await person(browser, "gwen");
+  await addAndOpen(olga.page, "Dinner");
+  await olga.page.getByRole("button", { name: "Share" }).click();
+  await olga.page.getByLabel("Username or one-time code").fill(gwen.user);
+  await olga.page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(olga.page.getByText("Invitation sent to")).toBeVisible();
+
+  const { page } = gwen;
+  await page.reload();
+  await page.getByRole("button", { name: "Add connection" }).press("Enter");
+  const status = page.locator(".app-header").getByRole("status");
+  await expect(status).toHaveText(`${olga.user} added to your connections.`);
+  await expect(status).toBeFocused();
+  await expectAccessible(page, "a confirmed connection");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Accept" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(status).toHaveText("Event added to your schedule.");
+  await expect(status).toBeFocused();
+
+  await timelineItem(page, "Dinner").focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("dialog", { name: "View Dinner" });
+  await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
+  await olga.page.context().close();
+  await page.context().close();
 });
 
 test("deleting an event moves focus to the timeline", async ({ page }) => {
