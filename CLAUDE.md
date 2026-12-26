@@ -248,6 +248,11 @@ events need thousands of px of stack space at readable line-height.
   library or standard with a compatible licence (this repo is
   AGPL-3.0-or-later). Build our own only where it falls short, and record
   why in the PR.
+  Before proposing a design for anything substantial, search for how others
+  have solved it: standards, established patterns and known failures. Say
+  what you found, what fits mekur's principles and what doesn't. Then try to
+  improve on it. This covers how data is stored, synced, encrypted or
+  shared, and major interface patterns, not small fixes.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
