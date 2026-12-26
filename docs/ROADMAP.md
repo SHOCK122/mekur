@@ -685,9 +685,14 @@ worth of dead code and fixes what the model switch broke.
 
 ## Tasks MVP (target 2027-01-22, web only)
 
-From `docs/PRODUCT.md`. Everything new lives inside the encrypted event
-content: the server must learn nothing it doesn't already (check-off
-state, missed counts, tags and lists included).
+From `docs/PRODUCT.md`. Everything new lives inside encrypted event
+content or the encrypted keyring: the server must learn nothing it doesn't
+already (check-off state, missed counts, tags and lists included). Where
+check-offs are stored isn't decided yet (#133).
+
+The issues, their order and what they share are in
+[`plans/core-features.md`](plans/core-features.md). The timeline work that
+is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
@@ -817,9 +822,21 @@ re-decrypted.
       Docker images, docker-compose, GitHub Actions and dev container
       features. Node and PostgreSQL majors are excluded: they are
       migrations, not bumps.
-- [ ] `zod` 3 -> 4 (high: memory exhaustion validating oversized
-      collections). Request bodies are capped at 256KB (keyring 1.5MB),
-      which limits the practical exposure until then. Major upgrade.
+- [x] `zod` 3 -> 4 (high: memory exhaustion validating oversized
+      collections, GHSA-mrhx-c7xc-m3w5; fixed in 4.6.6). Request bodies
+      were already capped at 256KB (keyring 1.5MB), but a 170KB batch read
+      of invalid entries still produced 85,000 issues and an 11MB reply.
+      It is now one issue. Found by running the same inputs through both
+      versions, since the existing tests passed either way:
+      - `.datetime()` now requires seconds. Stored content may lack them,
+        so `IsoDateTimeSchema` in `packages/shared` accepts both.
+      - `.uuid()` now checks the version and variant digits. The API uses
+        `z.guid()`, which accepts what zod 3 did.
+      - Whole numbers above 2^53 are now rejected. Kept: they were never
+        exact, and the keyring version column can't hold them.
+      - Validation issues have different codes, extra fields and wording.
+        `path` and `message`, all the web client reads, are unchanged in
+        shape and now documented in `openapi.ts`.
 - [x] `vite-plugin-pwa` 1 -> 2. The built app is byte-for-byte the same,
       and the app shell still loads offline.
       - **The moderate advisories it was meant to clear remain**, in its

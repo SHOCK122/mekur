@@ -7,7 +7,7 @@ import type { NotificationService } from "../services/notificationService.js";
 import { isValidUuid } from "../lib/params.js";
 
 const DeliverSchema = z.object({
-  recipientId: z.string().uuid(),
+  recipientId: z.guid(),
   envelope: SealedEnvelopeSchema,
 });
 
@@ -41,10 +41,14 @@ export function registerInboxRoutes(
       // specific recipient, so it is the only place a push can originate.
       // The payload stays generic -- the server cannot read the envelope
       // and so cannot say what the invitation is for even if it wanted to.
-      await notifications.notifyUser(parsed.data.recipientId, {
-        title: "New invitation",
-        body: "Someone shared an event with you.",
-      });
+      // Sent in the background: the message is already stored, so the
+      // sender needn't wait for push services or hear about their errors.
+      notifications
+        .notifyUser(parsed.data.recipientId, {
+          title: "New invitation",
+          body: "Someone shared an event with you.",
+        })
+        .catch(() => {});
       return reply.code(204).send();
     });
 
