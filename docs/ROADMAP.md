@@ -685,9 +685,14 @@ worth of dead code and fixes what the model switch broke.
 
 ## Tasks MVP (target 2027-01-22, web only)
 
-From `docs/PRODUCT.md`. Everything new lives inside the encrypted event
-content: the server must learn nothing it doesn't already (check-off
-state, missed counts, tags and lists included).
+From `docs/PRODUCT.md`. Everything new lives inside encrypted event
+content or the encrypted keyring: the server must learn nothing it doesn't
+already (check-off state, missed counts, tags and lists included). Where
+check-offs are stored isn't decided yet (#133).
+
+The issues, their order and what they share are in
+[`plans/core-features.md`](plans/core-features.md). The timeline work that
+is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
