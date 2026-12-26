@@ -37,4 +37,19 @@ describe("NewEventForm", () => {
     await user.type(screen.getByLabelText("End time (optional)"), "2030-01-01T10:00");
     expect(screen.queryByRole("checkbox", { name: /continuous/i })).toBeNull();
   });
+
+  it("adds once while adding, and the button keeps focus", async () => {
+    // Regression (#88): the button was natively disabled meanwhile, which
+    // drops focus.
+    const { onCreate, user } = setup();
+    let finish!: (saved: boolean) => void;
+    onCreate.mockImplementation(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    await user.type(screen.getByLabelText("Event title"), "Lunch");
+    await user.click(screen.getByRole("button", { name: "Add event" }));
+    await user.click(screen.getByRole("button", { name: "Adding…" }));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+
+    finish(true);
+    expect(await screen.findByRole("button", { name: "Add event" })).toHaveFocus();
+  });
 });

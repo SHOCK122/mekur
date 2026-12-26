@@ -6,12 +6,20 @@ interface ModalDialogProps {
   describedBy?: string;
   /** What gets focus on opening. Without it, the first control does. */
   initialFocus?: React.RefObject<HTMLElement | null>;
-  /** Escape was pressed. The owner stops rendering the dialog. */
+  /** The browser closed the dialog, on Escape. The owner stops rendering it. */
   onClose: () => void;
+  /** Escape was pressed. With this, the dialog stays until the owner stops
+   * rendering it, so that it can animate away first. */
+  onEscape?: () => void;
   /** Runs once the dialog is gone. The browser can only give focus back to
    * what had it before, and these dialogs open from a panel that has
    * closed by then, so the owner decides where it goes. */
   returnFocus: () => void;
+  className?: string;
+  style?: React.CSSProperties;
+  /** A click that began and ended on the dialog element itself, not on
+   * what's in it. */
+  onBackdropClick?: () => void;
   children: React.ReactNode;
 }
 
@@ -26,10 +34,17 @@ export function ModalDialog({
   describedBy,
   initialFocus,
   onClose,
+  onEscape,
   returnFocus,
+  className = "modal-dialog",
+  style,
+  onBackdropClick,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // Selecting text in the dialog and letting go beside it also ends in a
+  // click on the dialog element, so where the press began matters too.
+  const pressBeganOnBackdrop = useRef(false);
   const returnFocusRef = useRef(returnFocus);
   useEffect(() => {
     returnFocusRef.current = returnFocus;
@@ -46,10 +61,24 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className={className}
+      style={style}
       aria-label={label}
       aria-describedby={describedBy}
       onClose={onClose}
+      onCancel={
+        onEscape &&
+        ((e) => {
+          e.preventDefault();
+          onEscape();
+        })
+      }
+      onPointerDown={(e) => {
+        pressBeganOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pressBeganOnBackdrop.current) onBackdropClick?.();
+      }}
     >
       {children}
     </dialog>

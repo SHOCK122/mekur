@@ -46,23 +46,22 @@ content is on `main`. They can be deleted.
 
 ## First tasks
 
-1. **Port the two remaining fixes from PR #1, then close it.** PR #1
+1. **Port the remaining fix from PR #1, then close it.** PR #1
    (`cleanup/dead-code-and-stale-openapi`, commit `7a32722`) predates the
    capability-model refactor. Most of it was superseded by #2, and its
-   `CLAUDE.md` describes code that no longer exists (don't merge it). Two
-   fixes in it never reached `main`:
+   `CLAUDE.md` describes code that no longer exists (don't merge it). One
+   fix in it never reached `main`:
    - **Web tests vs. newer Node.** On some Node versions, Node's own
      experimental global `localStorage` shadows jsdom's, and ~42 web
      tests failed silently in PR #1's testing. The fix there is an
      in-memory `Storage` polyfill in `apps/web/test/setup.ts`. Do this
      first if the server runs anything newer than Node 22.
-   - **Focus stealing.** `EventEditPanel` moves focus to the title 180ms
-     after opening, even if the user has already started typing in
-     another field. The fix only focuses the title if nothing inside the
-     panel is focused yet.
 
-   Port both by hand (the files have changed since), each with a test,
-   then close #1 with a note that the rest was superseded by #2.
+   Its other fix, for `EventEditPanel` taking focus 180ms after opening, is
+   no longer needed: the title now gets focus at once (#88).
+
+   Port it by hand (the files have changed since), with a test, then close
+   #1 with a note that the rest was superseded by #2.
 2. **Confirm before deleting.** "Delete" on a one-off event in the edit
    panel deletes it for *everyone* it's shared with, with no
    confirmation. Found in the #2 review, never picked up.

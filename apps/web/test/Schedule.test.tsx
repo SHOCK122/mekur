@@ -153,7 +153,7 @@ describe("Schedule", () => {
 
     await user.click(await screen.findByRole("button", { name: "Dinner" }));
     await user.click(await screen.findByRole("button", { name: /^share$/i }));
-    expect(await screen.findByRole("region", { name: /share dinner/i })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Share Dinner" })).toBeInTheDocument();
     expect(screen.getByLabelText(/username or one-time code/i)).toBeInTheDocument();
   });
 
@@ -201,6 +201,35 @@ describe("Schedule", () => {
       render(<Harness />);
       await user.click(await screen.findByRole("button", { name: "Gym" }));
       await user.click(screen.getByRole("button", { name: /^delete$/i }));
+      await user.click(screen.getByRole("button", { name: choice }));
+      expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
+    });
+  });
+
+  describe("focus around the edit panel", () => {
+    // Regression (#88): closing the panel left focus on <body>.
+    const start = new Date(Date.now() - HOUR).toISOString();
+    const lunch: MockEvent = { id: "mine", content: { title: "Lunch", startTime: start } };
+
+    it.each(["Save", "Cancel"])("returns to the event after '%s'", async (choice) => {
+      stubCapabilityServer(session, [lunch]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Lunch" }));
+      expect(screen.getByLabelText("Title")).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: choice }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus();
+    });
+
+    it.each([
+      { choice: "Delete", canEdit: true },
+      { choice: "Remove from my schedule", canEdit: false },
+    ])("goes to the timeline after '$choice'", async ({ choice, canEdit }) => {
+      stubCapabilityServer(session, [{ ...lunch, canEdit }]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Lunch" }));
       await user.click(screen.getByRole("button", { name: choice }));
       expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
     });

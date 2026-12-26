@@ -42,6 +42,7 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     if (!title.trim()) return;
 
@@ -114,7 +115,8 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
         </p>
       )}
 
-      <button type="submit" disabled={busy}>
+      {/* aria-disabled: a natively disabled button loses focus. */}
+      <button type="submit" aria-disabled={busy}>
         {busy ? "Adding…" : "Add event"}
       </button>
     </form>

@@ -105,6 +105,57 @@ describe("AppHeader", () => {
     expect(onAccepted).toHaveBeenCalled();
   }, 20_000);
 
+  // Regression (#88): the pressed button goes away, which left focus on <body>.
+  it.each([
+    { choice: "Accept", says: "Event added to your schedule." },
+    { choice: "Reject", says: "Invitation rejected." },
+    { choice: "Add connection", says: "Bob added to your connections." },
+    { choice: "Block", says: "Bob blocked." },
+  ])("confirms '$choice' and moves focus to the confirmation", async ({ choice, says }) => {
+    const messages = [inviteMessage()];
+    const fetchMock = stubServer(messages);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") messages.length = 0;
+      return answer(url, init);
+    });
+    const user = userEvent.setup();
+    render(<AppHeader session={session} onLogout={() => {}} onEventsChanged={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: choice }));
+    expect(await screen.findByRole("status")).toHaveTextContent(says);
+    expect(screen.queryByRole("button", { name: choice })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveFocus();
+  });
+
+  it("keeps focus on the button when accepting fails", async () => {
+    const fetchMock = stubServer([inviteMessage()]);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/keyring") throw new Error("offline");
+      return answer(url, init);
+    });
+    const user = userEvent.setup();
+    render(<AppHeader session={session} onLogout={() => {}} onEventsChanged={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Accept" })).toHaveFocus();
+  });
+
+  it("doesn't confirm a connection the browser couldn't store", async () => {
+    stubServer([inviteMessage()]);
+    const user = userEvent.setup();
+    render(<AppHeader session={session} onLogout={() => {}} onEventsChanged={() => {}} />);
+    const add = await screen.findByRole("button", { name: "Add connection" });
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    await user.click(add);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save that in this browser");
+    full.mockRestore();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(add).toHaveFocus();
+  });
+
   it("offers connect and block for a named invite", async () => {
     stubServer([inviteMessage()]);
     render(<AppHeader session={session} onLogout={() => {}} onEventsChanged={() => {}} />);

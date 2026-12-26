@@ -104,7 +104,8 @@ button:hover {
   background: var(--accent-hover);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"]:not(.header-link) {
   opacity: 0.6;
   cursor: default;
 }
@@ -799,15 +800,28 @@ button:disabled {
 
 /* ---- Edit panel ---- */
 
+/* A modal <dialog> filling the window, which does its own dimming so that
+   it can fade, and scrolls when the panel is taller than the window. */
 .edit-overlay {
-  position: fixed;
-  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
   background: rgba(0, 0, 0, 0);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 50;
+  color: inherit;
+  overflow: auto;
   transition: background 180ms ease;
+}
+
+.edit-overlay[open] {
+  display: flex;
+}
+
+.edit-overlay::backdrop {
+  background: none;
 }
 
 .edit-overlay-open {
@@ -815,6 +829,8 @@ button:disabled {
 }
 
 .edit-panel {
+  /* Centred, but never cut off at the top, as align-items would. */
+  margin: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
