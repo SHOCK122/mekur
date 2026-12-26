@@ -24,7 +24,7 @@ export function ShareEvent({ session, event, onClose }: ShareEventProps) {
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
-    if (!tag.trim()) return;
+    if (busy || !tag.trim()) return;
     setBusy(true);
     setError(null);
     setStatus(null);
@@ -53,6 +53,7 @@ export function ShareEvent({ session, event, onClose }: ShareEventProps) {
   }
 
   async function handleCreateCode() {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -65,7 +66,7 @@ export function ShareEvent({ session, event, onClose }: ShareEventProps) {
   }
 
   return (
-    <section className="share-panel" aria-label={`Share ${event.title}`}>
+    <div className="share-panel">
       <h3>Share &ldquo;{event.title}&rdquo;</h3>
 
       <form onSubmit={handleInvite} className="share-form">
@@ -87,13 +88,14 @@ export function ShareEvent({ session, event, onClose }: ShareEventProps) {
             ))}
           </datalist>
         )}
-        <button type="submit" disabled={busy || !tag.trim()}>
+        {/* aria-disabled: a natively disabled button loses focus. */}
+        <button type="submit" aria-disabled={busy || !tag.trim()}>
           {busy ? "Working…" : "Send invitation"}
         </button>
       </form>
 
       <div className="share-code-section">
-        <button type="button" onClick={handleCreateCode} disabled={busy}>
+        <button type="button" onClick={handleCreateCode} aria-disabled={busy}>
           Create a shareable event code
         </button>
         {shareCode && (
@@ -125,6 +127,6 @@ export function ShareEvent({ session, event, onClose }: ShareEventProps) {
       <button type="button" className="header-link" onClick={onClose}>
         Done
       </button>
-    </section>
+    </div>
   );
 }

@@ -6,12 +6,19 @@ interface ModalDialogProps {
   describedBy?: string;
   /** What gets focus on opening. Without it, the first control does. */
   initialFocus?: React.RefObject<HTMLElement | null>;
-  /** Escape was pressed. The owner stops rendering the dialog. */
+  /** The browser closed the dialog, on Escape. The owner stops rendering it. */
   onClose: () => void;
+  /** Escape was pressed. With this, the dialog stays until the owner stops
+   * rendering it, so that it can animate away first. */
+  onEscape?: () => void;
   /** Runs once the dialog is gone. The browser can only give focus back to
    * what had it before, and these dialogs open from a panel that has
    * closed by then, so the owner decides where it goes. */
   returnFocus: () => void;
+  className?: string;
+  style?: React.CSSProperties;
+  /** A click on the dialog element itself, not on what's in it. */
+  onBackdropClick?: () => void;
   children: React.ReactNode;
 }
 
@@ -26,7 +33,11 @@ export function ModalDialog({
   describedBy,
   initialFocus,
   onClose,
+  onEscape,
   returnFocus,
+  className = "modal-dialog",
+  style,
+  onBackdropClick,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -46,10 +57,19 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className={className}
+      style={style}
       aria-label={label}
       aria-describedby={describedBy}
       onClose={onClose}
+      onCancel={
+        onEscape &&
+        ((e) => {
+          e.preventDefault();
+          onEscape();
+        })
+      }
+      onClick={onBackdropClick && ((e) => e.target === e.currentTarget && onBackdropClick())}
     >
       {children}
     </dialog>

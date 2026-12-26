@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_OCCURRENCE_OVERRIDES, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
 import type { DecryptedEvent } from "../lib/events.js";
+import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
 import {
   activeOverrides,
@@ -29,6 +30,8 @@ interface EventEditPanelProps {
   onLeave: () => void;
   onShare: () => void;
   onClose: () => void;
+  /** Runs once the panel is gone, to put focus back where it was. */
+  returnFocus: () => void;
   /** A save failure reported by the owner, shown here because the panel
    * covers wherever else it would appear. */
   saveError?: string | null;
@@ -46,6 +49,7 @@ export function EventEditPanel({
   onLeave,
   onShare,
   onClose,
+  returnFocus,
   saveError,
 }: EventEditPanelProps) {
   const readOnly = !event.canEdit;
@@ -100,31 +104,21 @@ export function EventEditPanel({
   // finish so the panel visibly collapses back rather than vanishing.
   const [open, setOpen] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setOpen(true));
-    // Focus moves into the panel so keyboard users aren't left behind on
-    // the timeline.
-    const focusTimer = setTimeout(() => titleRef.current?.focus(), ANIMATION_MS);
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(focusTimer);
+      clearTimeout(closeTimer.current);
     };
   }, []);
 
   function requestClose() {
     setOpen(false);
-    setTimeout(onClose, ANIMATION_MS);
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(onClose, ANIMATION_MS);
   }
-
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") requestClose();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   async function save(changes: Partial<EventContent>, closeAfter: boolean) {
     setBusy(true);
@@ -135,6 +129,7 @@ export function EventEditPanel({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     if (onlyThisOne && occurrence && occurrenceTimes) {
       await saveOccurrence(occurrence, occurrenceTimes);
@@ -209,15 +204,19 @@ export function EventEditPanel({
     : undefined;
 
   return (
-    <div className={`edit-overlay${open ? " edit-overlay-open" : ""}`} onClick={requestClose}>
-      <div
-        className={`edit-panel${open ? " edit-panel-open" : ""}`}
-        style={originStyle}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${readOnly ? "View" : "Edit"} ${event.title || "untitled event"}`}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalDialog
+      label={`${readOnly ? "View" : "Edit"} ${event.title || "untitled event"}`}
+      className={`edit-overlay${open ? " edit-overlay-open" : ""}`}
+      style={originStyle}
+      // The title can't take focus when it's view-only; the first control
+      // that can keeps it then.
+      initialFocus={titleRef}
+      onClose={onClose}
+      onEscape={requestClose}
+      onBackdropClick={requestClose}
+      returnFocus={returnFocus}
+    >
+      <div className={`edit-panel${open ? " edit-panel-open" : ""}`}>
         <form onSubmit={handleSubmit} className="edit-form">
           {readOnly && (
             <p className="field-hint">
@@ -404,7 +403,8 @@ export function EventEditPanel({
 
           <div className="edit-actions">
             {!readOnly && (
-              <button type="submit" disabled={busy}>
+              // aria-disabled: a natively disabled button loses focus.
+              <button type="submit" aria-disabled={busy}>
                 {busy ? "Saving…" : "Save"}
               </button>
             )}
@@ -428,6 +428,6 @@ export function EventEditPanel({
           </div>
         </form>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

@@ -88,7 +88,7 @@ test("share an event and the other user sees it", async ({ browser }) => {
 
   await timelineItem(sender.page, "Shared dinner").click();
   await sender.page.getByRole("dialog", { name: "Edit Shared dinner" }).getByRole("button", { name: "Share" }).click();
-  const share = sender.page.getByRole("region", { name: "Share Shared dinner" });
+  const share = sender.page.getByRole("dialog", { name: "Share Shared dinner" });
   await expectAccessible(sender.page, "the share panel");
   await share.getByLabel("Username or one-time code").fill(bob.user);
   await share.getByRole("button", { name: "Send invitation" }).click();

@@ -25,7 +25,7 @@ for (const viewport of [
       const panel = await addAndOpen(page, username(`vera${viewport.width}`), "Dinner", false);
       await panel.getByRole("button", { name: "Share" }).click();
 
-      const share = page.getByRole("region", { name: "Share Dinner" });
+      const share = page.getByRole("dialog", { name: "Share Dinner" });
       await expect(share).toBeInViewport({ ratio: 1 });
       await expect(share.getByLabel("Username or one-time code")).toBeFocused();
       await expectAccessible(page, "the share dialog");
