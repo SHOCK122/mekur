@@ -68,8 +68,7 @@ content is on `main`. They can be deleted.
    confirmation. Found in the #2 review, never picked up.
 3. **Phase 8's last item:** decide how a view-only event looks on the
    timeline (today it differs only by lacking resize handles).
-4. The remaining major upgrade under Maintenance in the roadmap
-   (`vite-plugin-pwa` 2), and Dependabot's PRs as they arrive.
+4. Dependabot's PRs as they arrive.
 5. Then Phase 9 (sync efficiency and offline writes) per the roadmap.
 
 ## Setting up the server

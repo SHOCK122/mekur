@@ -837,9 +837,14 @@ re-decrypted.
       - Validation issues have different codes, extra fields and wording.
         `path` and `message`, all the web client reads, are unchanged in
         shape and now documented in `openapi.ts`.
-- [ ] `vite-plugin-pwa` 1 -> 2 (moderate, in its `workbox-build` /
-      `glob` / `minimatch` dependencies). Build-time only; nothing from it
-      ships to users. Major upgrade.
+- [x] `vite-plugin-pwa` 1 -> 2. The built app is byte-for-byte the same,
+      and the app shell still loads offline.
+      - **The moderate advisories it was meant to clear remain**, in its
+        `workbox-build` / `glob` / `minimatch` dependencies: 2.0.0 still
+        uses `workbox-build` 7.4.1, the newest release, which needs `glob`
+        11. They go away once `workbox-build` moves to a fixed `glob`.
+        Build-time only: `glob` and `minimatch` don't ship to users, and
+        `npm audit --omit=dev` doesn't list them.
 
 ## Backlog (optional, deliberately deferred)
 
