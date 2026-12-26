@@ -5,6 +5,7 @@ import {
   SealedEnvelopeSchema,
   KeyringEnvelopeSchema,
   RecurrenceRuleSchema,
+  IsoDateTimeSchema,
   MAX_OCCURRENCE_OVERRIDES,
 } from "../src/index.js";
 
@@ -289,5 +290,57 @@ describe("occurrenceOverrides", () => {
     expect(() =>
       EventContentSchema.parse({ ...series, occurrenceOverrides: many.slice(0, MAX_OCCURRENCE_OVERRIDES) })
     ).not.toThrow();
+  });
+});
+
+// Behaviour that zod 4 changed, or could have, compared with zod 3.
+describe("validation carried over from zod 3", () => {
+  it("accepts UTC times with or without seconds, and nothing looser", () => {
+    const ok = (s: unknown) => IsoDateTimeSchema.safeParse(s).success;
+    for (const good of ["2026-08-01T10:00:00.000Z", "2026-08-01T10:00:00Z", "2026-08-01T10:00Z", "2024-02-29T00:00Z"]) {
+      expect(ok(good), good).toBe(true);
+    }
+    for (const bad of [
+      "2026-08-01",
+      "2026-08-01T10:00:00",
+      "2026-08-01T10:00:00+01:00",
+      "2026-08-01T10:00+01:00",
+      "2026-02-30T00:00Z",
+      "2026-08-01T24:00Z",
+      "",
+      0,
+    ]) {
+      expect(ok(bad), String(bad)).toBe(false);
+    }
+  });
+
+  it("fills in the interval and leaves absent optional fields out", () => {
+    expect(RecurrenceRuleSchema.parse({ freq: "DAILY" })).toStrictEqual({ freq: "DAILY", interval: 1 });
+    const content = { title: "Lunch", startTime: "2026-08-01T10:00:00.000Z" };
+    expect(EventContentSchema.parse(content)).toStrictEqual(content);
+  });
+
+  it("strips unknown fields", () => {
+    const content = { title: "Lunch", startTime: "2026-08-01T10:00:00.000Z" };
+    expect(EventContentSchema.parse({ ...content, surprise: 1 })).toStrictEqual(content);
+  });
+
+  it("names the field in cross-field errors", () => {
+    const paths = (r: ReturnType<typeof RecurrenceRuleSchema.safeParse>) => r.error?.issues.map((i) => i.path);
+    expect(paths(RecurrenceRuleSchema.safeParse({ freq: "DAILY", byMonth: [1] }))).toEqual([["byMonth"]]);
+    expect(paths(RecurrenceRuleSchema.safeParse({ freq: "YEARLY", byMonth: [2], byMonthDay: [1, 30] }))).toEqual([
+      ["byMonthDay", 1],
+    ]);
+  });
+
+  it("rejects whole numbers too large to be exact (new in zod 4)", () => {
+    expect(RecurrenceRuleSchema.safeParse({ freq: "DAILY", interval: 2 ** 53 }).success).toBe(false);
+    expect(RecurrenceRuleSchema.safeParse({ freq: "DAILY", count: 2 ** 53 }).success).toBe(false);
+  });
+
+  it("reports an oversized list once, not once per element (GHSA-mrhx-c7xc-m3w5)", () => {
+    const result = RecurrenceRuleSchema.safeParse({ freq: "WEEKLY", byDay: Array(100_000).fill("XX") });
+    expect(result.error?.issues).toHaveLength(1);
+    expect(result.error?.issues[0]?.path).toEqual(["byDay"]);
   });
 });

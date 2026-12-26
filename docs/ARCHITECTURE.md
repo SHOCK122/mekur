@@ -182,8 +182,20 @@ problem.
   session store or in-process caches. Two instances against one database
   interoperate (tokens and data). Concurrent startup is safe: migrations
   take a Postgres advisory lock (`apps/api/src/db/migrate.ts`).
-- **No background queue.** Everything, including push delivery, happens
-  inline. Nothing is slow enough to justify one yet.
+- **No background queue.** Everything happens inline except push delivery:
+  requests don't wait for it, each attempt has a 5-second limit, and one
+  that fails, or is cut off by a restart, isn't retried. The invitation
+  itself is already in the inbox.
+- **Push sending is limited** (`services/notificationService.ts`). Each user
+  is notified one round at a time, and deliveries during a round share one
+  round after it, so several invitations within moments show as one or two
+  notifications. At most 50 push requests run at once, with 200 waiting;
+  beyond that, pushes are dropped. The limits are held in each process and
+  cover only work in progress, so instances don't need to share them.
+- **Push endpoints** must be `https` on port 443 at a public address,
+  checked when subscribing and when sending. There is no fixed list of push
+  services, so less common browsers and self-hosted services work. Each
+  user keeps their 20 newest subscriptions.
 - **Every list is bounded.** Batch reads take at most 500 capabilities;
   the inbox returns the newest 200.
 - **Behind a proxy**, `TRUST_PROXY` must list the proxy's address or range

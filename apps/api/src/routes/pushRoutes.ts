@@ -1,17 +1,19 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { isPushEndpoint, MAX_KEY_LENGTH } from "../lib/pushEndpoint.js";
 import type { PushSubscriptionRepository } from "../repositories/pushSubscriptionRepository.js";
 
 const SubscribeRequestSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.string().refine(isPushEndpoint, "Invalid push endpoint"),
   keys: z.object({
-    p256dh: z.string().min(1),
-    auth: z.string().min(1),
+    p256dh: z.string().min(1).max(MAX_KEY_LENGTH),
+    auth: z.string().min(1).max(MAX_KEY_LENGTH),
   }),
 });
 
+// Looser than subscribing, so any stored subscription can be removed.
 const UnsubscribeRequestSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.url(),
 });
 
 export function registerPushRoutes(

@@ -1,18 +1,18 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { EncryptedEnvelopeSchema } from "@schedule-app/shared";
+import { EncryptedEnvelopeSchema, IsoDateTimeSchema } from "@schedule-app/shared";
 import { BATCH_READ_LIMIT, type EventRepository } from "../repositories/eventRepository.js";
 import { isValidUuid } from "../lib/params.js";
 
 const EnvelopeBodySchema = z.object({ envelope: EncryptedEnvelopeSchema });
 const BatchReadSchema = z.object({
   events: z
-    .array(z.object({ eventId: z.string().uuid(), token: z.string().min(1).max(128) }))
+    .array(z.object({ eventId: z.guid(), token: z.string().min(1).max(128) }))
     .max(BATCH_READ_LIMIT),
 });
 const MintSchema = z.object({
   level: z.enum(["view", "edit"]),
-  expiresAt: z.string().datetime().nullable().optional(),
+  expiresAt: IsoDateTimeSchema.nullable().optional(),
 });
 
 /**

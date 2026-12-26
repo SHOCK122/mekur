@@ -244,6 +244,10 @@ events need thousands of px of stack space at readable line-height.
   to be (`docs/PRODUCT.md`). Falling below the baseline needs a reason
   written in the PR. Where this repo's existing habits fall short of it,
   say so in the PR or open a proposal, rather than copying the habit.
+  Before writing something substantial ourselves, look for a maintained
+  library or standard with a compatible licence (this repo is
+  AGPL-3.0-or-later). Build our own only where it falls short, and record
+  why in the PR.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
@@ -262,7 +266,8 @@ events need thousands of px of stack space at readable line-height.
   non-trivial changes: test the actual behavior, not just that the code
   compiles.
 - One roadmap item per branch and PR; review fixes go in a follow-up commit
-  on the same branch, and PRs are squash-merged once CI is green. Keep
+  on the same branch, and PRs are squash-merged once they are reviewed and
+  CI is green (`docs/AGENTS.md`, "Who merges", says by whom). Keep
   `docs/ROADMAP.md`, `docs/ARCHITECTURE.md` and `README.md` truthful in the
   same change that would make them wrong.
 - All new UI must be accessible by keyboard and screen reader, with

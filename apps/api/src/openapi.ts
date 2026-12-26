@@ -30,6 +30,13 @@ const usernameParam = { name: "username", in: "path", required: true, schema: { 
 const notFound = {
   "404": { description: "Not found -- also returned for a wrong capability, so existence isn't confirmed" },
 };
+/** For every operation with a request body. */
+const invalidRequest = {
+  "400": {
+    description: "The request body is invalid",
+    content: { "application/json": { schema: ref("ValidationError") } },
+  },
+};
 
 export const openApiSpec = {
   openapi: "3.0.3",
@@ -49,6 +56,18 @@ export const openApiSpec = {
       },
     },
     schemas: {
+      ValidationError: object(["error"], {
+        error: { type: "string" },
+        details: {
+          type: "array",
+          description:
+            "One entry per problem. Rely on `path` only: `message` is for people, and any other fields come from the validation library and can change.",
+          items: object(["path", "message"], {
+            path: { type: "array", items: { oneOf: [{ type: "string" }, { type: "integer" }] } },
+            message: { type: "string" },
+          }),
+        },
+      }),
       EncryptedEnvelope: object(["v", "algo", "keyId", "nonce", "ciphertext"], {
         v: { type: "integer", enum: [1] },
         algo: { type: "string", enum: ["xchacha20poly1305"] },
@@ -98,6 +117,7 @@ export const openApiSpec = {
           })
         ),
         responses: {
+          ...invalidRequest,
           "201": { description: "Created; returns { user, token }" },
           "403": { description: "Sign-ups are closed, or the invite code is missing, invalid or already used" },
           "409": { description: "Username already taken" },
@@ -134,6 +154,7 @@ export const openApiSpec = {
           })
         ),
         responses: {
+          ...invalidRequest,
           "200": { description: "{ user, token }" },
           "401": { description: "Invalid username or password" },
         },
@@ -146,7 +167,7 @@ export const openApiSpec = {
         description: "Returns view and edit tokens exactly once; only their hashes are stored.",
         security: auth,
         requestBody: jsonBody(object(["envelope"], { envelope: ref("EncryptedEnvelope") })),
-        responses: { "201": { description: "{ event, viewToken, editToken }" } },
+        responses: { ...invalidRequest, "201": { description: "{ event, viewToken, editToken }" } },
       },
     },
     "/events/batch-read": {
@@ -166,7 +187,7 @@ export const openApiSpec = {
             },
           })
         ),
-        responses: { "200": { description: "{ events: Event[] }" } },
+        responses: { ...invalidRequest, "200": { description: "{ events: Event[] }" } },
       },
     },
     "/events/{id}": {
@@ -181,7 +202,7 @@ export const openApiSpec = {
         security: auth,
         parameters: [idParam, capability],
         requestBody: jsonBody(object(["envelope"], { envelope: ref("EncryptedEnvelope") })),
-        responses: { "200": { description: "{ event }" }, ...notFound },
+        responses: { ...invalidRequest, "200": { description: "{ event }" }, ...notFound },
       },
       delete: {
         summary: "Delete an event for everyone (edit capability)",
@@ -201,7 +222,7 @@ export const openApiSpec = {
             expiresAt: { type: "string", format: "date-time", nullable: true },
           })
         ),
-        responses: { "201": { description: "{ token }" }, ...notFound },
+        responses: { ...invalidRequest, "201": { description: "{ token }" }, ...notFound },
       },
     },
     "/events/{id}/capabilities/revoke": {
@@ -211,7 +232,7 @@ export const openApiSpec = {
         security: auth,
         parameters: [idParam, capability],
         requestBody: jsonBody(object(["token"], { token: { type: "string" } })),
-        responses: { "204": { description: "Revoked" }, ...notFound },
+        responses: { ...invalidRequest, "204": { description: "Revoked" }, ...notFound },
       },
     },
 
@@ -232,6 +253,7 @@ export const openApiSpec = {
           })
         ),
         responses: {
+          ...invalidRequest,
           "200": { description: "{ version }" },
           "409": { description: "Changed on another device; reload and re-apply" },
         },
@@ -249,7 +271,7 @@ export const openApiSpec = {
             envelope: ref("SealedEnvelope"),
           })
         ),
-        responses: { "204": { description: "Delivered" }, "404": { description: "No such recipient" } },
+        responses: { ...invalidRequest, "204": { description: "Delivered" }, "404": { description: "No such recipient" } },
       },
     },
     "/inbox": {
@@ -290,6 +312,7 @@ export const openApiSpec = {
         security: auth,
         requestBody: jsonBody(object(["tag"], { tag: { type: "string" } })),
         responses: {
+          ...invalidRequest,
           "200": { description: "{ target: { userId, publicKey, displayName, username?, viaCode } }" },
           "404": { description: "Unknown username, or a code that is invalid or spent" },
         },
@@ -303,6 +326,7 @@ export const openApiSpec = {
         security: auth,
         requestBody: jsonBody(object(["name"], { name: { type: "string" } })),
         responses: {
+          ...invalidRequest,
           "201": { description: "{ apiKey, rawKey }" },
           "403": { description: "Called with an API key rather than a session" },
         },
@@ -328,20 +352,26 @@ export const openApiSpec = {
     "/push-subscriptions": {
       post: {
         summary: "Register a Web Push subscription for this device",
+        description:
+          "The endpoint must be an https URL on port 443, without credentials, at a public address. " +
+          "Each user keeps their 20 newest subscriptions; adding another removes the oldest.",
         security: auth,
         requestBody: jsonBody(
           object(["endpoint", "keys"], {
-            endpoint: { type: "string", format: "uri" },
-            keys: object(["p256dh", "auth"], { p256dh: { type: "string" }, auth: { type: "string" } }),
+            endpoint: { type: "string", format: "uri", maxLength: 2048 },
+            keys: object(["p256dh", "auth"], {
+              p256dh: { type: "string", maxLength: 128 },
+              auth: { type: "string", maxLength: 128 },
+            }),
           })
         ),
-        responses: { "204": { description: "Subscribed" } },
+        responses: { ...invalidRequest, "204": { description: "Subscribed" } },
       },
       delete: {
         summary: "Unregister a Web Push subscription",
         security: auth,
         requestBody: jsonBody(object(["endpoint"], { endpoint: { type: "string", format: "uri" } })),
-        responses: { "204": { description: "Unsubscribed" }, "404": { description: "Not found" } },
+        responses: { ...invalidRequest, "204": { description: "Unsubscribed" }, "404": { description: "Not found" } },
       },
     },
   },

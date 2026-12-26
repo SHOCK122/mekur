@@ -4,6 +4,34 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-25: After the MVP, work goes into upgrade branches
+
+**Decision:** Once the MVP is published, PRs go into a branch for each
+major upgrade instead of `main`. The whole branch is then merged into
+`main` as one big upgrade. The details, such as branch names and urgent
+fixes, are settled in the issue "Switch to upgrade branches after the MVP".
+
+**Reason:** From then on `main` is what people use. Collecting changes in
+a branch lets each upgrade be tested as a whole before it reaches them.
+
+## 2026-12-25: Until the MVP, container Claude and the coordinator may merge
+
+**Decision:** Until the MVP is published, container Claude (the owner's
+session in the dev container) and the coordinator may merge PRs into
+`main`, including ones that touch protected paths. This replaces "the
+owner merges protected PRs" in the entries below, "Urgent fixes" included,
+until then. The owner can still merge anything. The builder's own limits
+don't change.
+
+"Always ask the owner first" items (`docs/PRODUCT.md`) still need the
+owner's decision, and releases and deploys stay with the owner. The checks
+before a merge are in `docs/AGENTS.md`, "Who merges".
+
+**Reason:** Reviewed work was waiting for the owner to press a button.
+Before the MVP `main` reaches no real users, so a mistake costs little and
+can usually be reverted. The reviews stay, because they are what catches
+problems.
+
 ## 2026-12-23: Urgent fixes: faster, but no emergency merge
 
 **Decision:** Agents get no extra merge rights in an emergency.
