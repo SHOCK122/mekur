@@ -23,8 +23,9 @@ until #N is closed as completed.
    `claude`
 2. `bug`
 
-Oldest first within each. A broken `main`, critical security updates and
-the builder's own unfinished PRs come before all of these, in every round
+Oldest first within each. A broken `main`, critical and high security
+updates in production dependencies, and the builder's own unfinished PRs
+come before all of these, in every round
 (see "Urgent fixes" and "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
@@ -137,9 +138,10 @@ Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
 |---|---|
 | The builder | Its own PRs and Dependabot's, except protected ones. |
 | Container Claude (the owner's session in the dev container) and the coordinator | Any reviewed PR, protected ones included. |
+| The outside reviewer (Cloud Claude) | PRs it has reviewed itself, once checks pass. Not anything waiting on an owner decision, `packages/crypto`, or changes to the project's rules: those are for the owner. |
 | The owner | Anything. |
 
-**Before container Claude or the coordinator merges:**
+**Before container Claude, the coordinator or the outside reviewer merges:**
 
 - CI is green on the latest commit and there are no conflicts.
 - No blocking finding or owner decision is open. "Always ask the owner
@@ -151,8 +153,9 @@ Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
   the latest commit. These PRs don't get the labels above. Nobody merges
   their own unreviewed work.
 - A comment on the PR says who is merging and what they checked, starting
-  "Merged by container Claude." or "Merged by the coordinator." Everyone
-  shares one GitHub account, so GitHub alone doesn't show who merged.
+  "Merged by container Claude.", "Merged by the coordinator." or "Merged by
+  Cloud Claude." Everyone shares one GitHub account, so GitHub alone
+  doesn't show who merged.
 
 Releases and deploys stay with the owner.
 
@@ -195,7 +198,7 @@ pipeline as builder PRs, triaged by risk:
 
 | Kind | What happens |
 |---|---|
-| Security update | A critical one is handled first, ahead of all issues. Same review. |
+| Security update | A critical or high one in a production dependency is handled first, ahead of all issues. Same review. |
 | Patch or minor, CI green | Guardian and security review; the builder merges once both approve. |
 | Major, CI green | As above, and the security review reads the release notes for breaking changes. |
 | Major, CI failing | The builder fixes the code on the PR (or, if the fix is large, opens an issue and links it), then the same review. |
@@ -273,7 +276,7 @@ When an agent turns exported user feedback into an issue or a comment:
 | Label | Meaning |
 |---|---|
 | `claude` | A task for the builder. Applied by the "Task for the builder" issue form. |
-| `bug` | A bug with a reproduction. Highest priority for the builder. |
+| `bug` | A bug with a reproduction. The builder takes these after the features. |
 | `approved` | The owner has approved it for building. Ahead of plain `claude`. |
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `user-feedback` | Comes from users' in-app feedback, paraphrased (see "User feedback"). |
