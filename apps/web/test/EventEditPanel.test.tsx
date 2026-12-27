@@ -273,7 +273,12 @@ describe("EventEditPanel", () => {
     await user.type(screen.getByLabelText(/repeat interval/i), "3");
     await user.click(screen.getByRole("button", { name: /^save$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "WEEKLY", interval: 3, byDay: ["MO", "WE"] });
+    expect(onSave.mock.calls[0]![0].recurrence).toEqual({
+      freq: "WEEKLY",
+      interval: 3,
+      byDay: ["MO", "WE"],
+      tzid: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
   });
 
   it("lists skipped occurrences and restores one", async () => {
@@ -435,7 +440,7 @@ describe("EventEditPanel", () => {
       expect(screen.getByLabelText(/repeat on/i)).toBeInTheDocument();
     });
 
-    it("drops the pattern when the unit changes away from months", async () => {
+    it("drops the pattern, but not the zone, when the unit changes from months to weeks", async () => {
       const onSave = vi.fn().mockResolvedValue(true);
       const user = userEvent.setup();
       const event = makeEvent({
@@ -447,7 +452,7 @@ describe("EventEditPanel", () => {
       await user.selectOptions(screen.getByLabelText(/repeat unit/i), "WEEKLY");
       await user.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
-      expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "WEEKLY", interval: 1 });
+      expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "WEEKLY", interval: 1, tzid: zone });
     });
 
     it("shows a rule that matches no offered pattern as it is, and keeps it", async () => {

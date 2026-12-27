@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { RecurrenceRule } from "@schedule-app/shared";
-import { describeRecurrence, followStart, patternZone, repeatPatterns, usesPattern, withPattern } from "../lib/recurrence.js";
+import {
+  describeRecurrence,
+  followStart,
+  patternZone,
+  repeatPatterns,
+  usesPattern,
+  withLocalTime,
+  withPattern,
+  withUnit,
+} from "../lib/recurrence.js";
 
 type Unit = RecurrenceRule["freq"];
 
@@ -58,8 +67,6 @@ interface RecurrenceFieldsProps {
   start: Date | null;
 }
 
-const CALENDAR_UNITS: ReadonlySet<Unit> = new Set(["MONTHLY", "YEARLY"]);
-
 /**
  * The repeat editor, shared by the create form and the edit panel so both
  * offer exactly the same options. A single toggle reveals the interval,
@@ -73,6 +80,9 @@ const CALENDAR_UNITS: ReadonlySet<Unit> = new Set(["MONTHLY", "YEARLY"]);
  * from monthly/yearly does reset the pattern: "the third Tuesday" means
  * nothing weekly, and a weekly rule's weekdays would read as "every
  * Tuesday of the month".
+ *
+ * Any edit gives a daily or weekly rule without a time zone this device's,
+ * so that it keeps its local time all year (see withLocalTime).
  */
 export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsProps) {
   const enabled = value !== undefined;
@@ -99,17 +109,9 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startMs]);
 
-  function changeUnit(freq: Unit) {
-    if (!value || freq === value.freq) return;
-    if (!CALENDAR_UNITS.has(freq) && !CALENDAR_UNITS.has(value.freq)) {
-      onChange({ ...value, freq });
-      return;
-    }
-    // A new monthly/yearly rule starts on the same date, read in this
-    // device's zone (the date pattern needs no start to build).
-    const fields = CALENDAR_UNITS.has(freq) ? { tzid: patternZone(undefined) } : {};
-    onChange({ ...withPattern(value, fields), freq });
-  }
+  /** `rule` was edited here. Its weekdays are still those of the last
+   * usable start, which is what previousStart holds. */
+  const edit = (rule: RecurrenceRule) => onChange(withLocalTime(rule, start ?? previousStart.current));
 
   return (
     <div className="recurrence-fields">
@@ -117,7 +119,7 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
         type="button"
         className="repeat-toggle"
         aria-expanded={enabled}
-        onClick={() => onChange(enabled ? undefined : { freq: "DAILY", interval: 1 })}
+        onClick={() => (enabled ? onChange(undefined) : edit({ freq: "DAILY", interval: 1 }))}
       >
         {enabled ? "Repeating ▾" : "Repeat ▸"}
       </button>
@@ -126,11 +128,15 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
         <div className="event-form-row repeat-panel">
           <label className="inline-label">
             Every
-            <IntervalInput value={value.interval} onChange={(interval) => onChange({ ...value, interval })} />
+            <IntervalInput value={value.interval} onChange={(interval) => edit({ ...value, interval })} />
           </label>
           <label className="inline-label">
             Unit
-            <select value={value.freq} onChange={(e) => changeUnit(e.target.value as Unit)} aria-label="Repeat unit">
+            <select
+              value={value.freq}
+              onChange={(e) => onChange(withUnit(value, e.target.value as Unit, start ?? previousStart.current))}
+              aria-label="Repeat unit"
+            >
               {UNITS.map((unit) => (
                 <option key={unit.value} value={unit.value}>
                   {unit.label}
@@ -166,7 +172,7 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
             <input
               type="date"
               value={dateFromUntil(value.until)}
-              onChange={(e) => onChange({ ...value, until: untilFromDate(e.target.value) })}
+              onChange={(e) => edit({ ...value, until: untilFromDate(e.target.value) })}
               aria-label="Repeat until"
             />
           </label>
