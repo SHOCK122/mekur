@@ -9,6 +9,7 @@ import { NewEventForm } from "./NewEventForm.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
+import { UnreadableEvents } from "./UnreadableEvents.js";
 
 interface ScheduleProps {
   session: Session;
@@ -110,7 +111,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         />
       )}
 
-      {!loading && events.length === 0 && (
+      {!loading && events.length === 0 && data.unreadable.length === 0 && (
         <p className="empty-state">No events yet. Add your first one below.</p>
       )}
 
@@ -119,7 +120,13 @@ export function Schedule({ session, data }: ScheduleProps) {
         nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
       />
 
-      {error && !editing && (
+      <UnreadableEvents
+        events={data.unreadable}
+        onRemove={(eventId) => void data.leave(eventId)}
+        focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
+      />
+
+      {error && !editingEvent && (
         <p className="auth-error" role="alert">
           {error}
         </p>

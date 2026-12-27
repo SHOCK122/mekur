@@ -17,7 +17,6 @@ import {
   scrollForStackOffset,
   stackOverflow,
   stackSides,
-  zoomSpan,
   snapToScale,
   type BaseEdge,
   type LabelSize,
@@ -26,6 +25,10 @@ import {
   type Viewport,
 } from "../lib/timeline.js";
 import { expandOccurrences, type Occurrence } from "../lib/recurrence.js";
+import { gridLines, type GridView } from "../lib/timelineGrid.js";
+import { TimelineGrid } from "./TimelineGrid.js";
+import { TimelineLabels } from "./TimelineLabels.js";
+import { useZoom } from "../hooks/useZoom.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import {
   timeDeltaFromDrag,
@@ -58,6 +61,8 @@ const MIN_LANE_SIZE = 28;
  * same lane, so two names never run together even when they'd only
  * touch. */
 const LABEL_GAP_PX = 8;
+/** No gridline's label is longer than this. */
+const LONGEST_LABEL_REM = 10;
 /** Keyboard nudges are saved once the keys go quiet for this long, so
  * holding an arrow down is one encrypted write rather than dozens. */
 const KEYBOARD_COMMIT_DELAY_MS = 500;
@@ -224,7 +229,9 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
     null
   );
   const [orientation, setOrientation] = useState<Orientation>(DEFAULT_ORIENTATION);
-  const [spanSeconds, setSpanSeconds] = useState(TIME_SCALES[DEFAULT_SCALE_INDEX]!.seconds);
+  const { spanSeconds, targetSeconds, zoomBy, zoomSmoothlyBy } = useZoom(
+    TIME_SCALES[DEFAULT_SCALE_INDEX]!.seconds
+  );
   const [centre, setCentre] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const containerRef = useRef<HTMLDivElement>(null);
@@ -437,6 +444,20 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
     return () => observer.disconnect();
   }, [renderedLabels, orientation.axis]);
 
+  const timeAxisPx = orientation.axis === "horizontal" ? viewportSize.width : viewportSize.height;
+  const gridView = useMemo(
+    (): GridView => ({
+      startMs: viewStart.getTime(),
+      endMs: viewEnd.getTime(),
+      lengthPx: timeAxisPx,
+      direction: orientation.direction,
+      timeZone: Temporal.Now.timeZoneId(),
+      beforePx: LONGEST_LABEL_REM * fontPx,
+    }),
+    [viewStart, viewEnd, timeAxisPx, orientation.direction, fontPx]
+  );
+  const grid = useMemo(() => gridLines(gridView), [gridView]);
+
   const eventOrder = useMemo(() => new Map(events.map((e, i) => [e.id, i])), [events]);
 
   const lanes = laneCount(placements);
@@ -552,7 +573,8 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
   }
 
   const nowFraction = timeFraction(new Date(now), viewStart, viewEnd);
-  const currentScale = snapToScale(spanSeconds);
+  // Named after where a zoom is heading, so it is announced once.
+  const currentScale = snapToScale(targetSeconds);
 
   function beginDrag(
     e: React.PointerEvent,
@@ -1024,10 +1046,6 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
     `occurrence later or earlier; with Shift, changes its end; with Alt and Shift, its start. ` +
     `${awayKey} or ${towardKey} raises or lowers the whole series' priority.`;
 
-  function handleZoom(factor: number) {
-    setSpanSeconds((current) => zoomSpan(current, factor));
-  }
-
   /**
    * Continuous zoom on the wheel: scrolling up zooms in, down zooms out.
    * The factor is derived from the scroll magnitude so a trackpad's small
@@ -1044,12 +1062,11 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
     const handleWheel = (e: WheelEvent) => {
       if (e.deltaY === 0) return;
       e.preventDefault();
-      const factor = Math.exp(e.deltaY * 0.002);
-      setSpanSeconds((current) => zoomSpan(current, factor));
+      zoomBy(Math.exp(e.deltaY * 0.002));
     };
     element.addEventListener("wheel", handleWheel, { passive: false });
     return () => element.removeEventListener("wheel", handleWheel);
-  }, []);
+  }, [zoomBy]);
 
   function handlePan(fractionOfSpan: number) {
     setCentre((current) => current + spanSeconds * 1000 * fractionOfSpan);
@@ -1059,13 +1076,13 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
     <section className="timeline" aria-label="Timeline" onKeyDown={handleUndoKey}>
       <div className="timeline-controls">
         <div className="timeline-control-group" role="group" aria-label="Zoom">
-          <button type="button" onClick={() => handleZoom(0.5)} aria-label="Zoom in">
+          <button type="button" onClick={() => zoomSmoothlyBy(2)} aria-label="Zoom out">
             &minus;
           </button>
           <span className="timeline-scale" aria-live="polite">
             {currentScale.label}
           </span>
-          <button type="button" onClick={() => handleZoom(2)} aria-label="Zoom out">
+          <button type="button" onClick={() => zoomSmoothlyBy(0.5)} aria-label="Zoom in">
             +
           </button>
         </div>
@@ -1210,7 +1227,9 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
         </div>
       )}
 
-      <div className="timeline-frame">
+      <div className={`timeline-frame frame-base-${orientation.base}`}>
+        <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
+        <div className="timeline-stack">
         {/* Edge cues: a fade and a chevron on each edge with events hidden
             past it. Decorative; the note above says the same in words. */}
         {(["beyond", "towardBase"] as const).map((side) =>
@@ -1220,8 +1239,8 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
               className={`stack-cue stack-cue-${sides[side]}`}
               style={
                 orientation.axis === "horizontal"
-                  ? { right: 1 + scrollbarGutter }
-                  : { bottom: 1 + scrollbarGutter }
+                  ? { right: scrollbarGutter }
+                  : { bottom: scrollbarGutter }
               }
               aria-hidden="true"
             >
@@ -1253,6 +1272,12 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
               height: orientation.axis === "horizontal" ? viewport.height : undefined,
             }}
           >
+            <TimelineGrid
+              levels={grid}
+              axis={orientation.axis}
+              depth={orientation.axis === "horizontal" ? viewport.height : viewport.width}
+            />
+
             {/* Present indicator */}
             {nowFraction >= 0 && nowFraction <= 1 && (
               <div
@@ -1444,6 +1469,7 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
               );
             })}
           </div>
+        </div>
         </div>
       </div>
     </section>

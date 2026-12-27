@@ -250,3 +250,46 @@ export type SealedEnvelope = z.infer<typeof SealedEnvelopeSchema>;
 export const KeyringEnvelopeSchema = EncryptedEnvelopeSchema.extend({
   ciphertext: z.string().min(1).max(1024 * 1024),
 });
+
+/** The id the server gives an event. */
+export const EventIdSchema = z.guid();
+
+/** Longest capability token the server accepts. Its own are 43 characters. */
+export const MAX_CAPABILITY_TOKEN_LENGTH = 128;
+
+/** A capability token. It travels in a header, so only base64url is allowed. */
+export const CapabilityTokenSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .max(MAX_CAPABILITY_TOKEN_LENGTH);
+
+/** A 256-bit key as this app writes it: base64, with exactly one spelling
+ * for each key, so keys can be compared as strings. */
+export const Base64KeySchema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/);
+
+/** What gives access to one event, as it arrives in an invitation or an
+ * event code. Fields this version doesn't know are ignored: newer versions
+ * may add some. */
+export const SharedCapabilitySchema = z.object({
+  // One spelling per event, as the server writes it.
+  eventId: EventIdSchema.toLowerCase(),
+  viewToken: CapabilityTokenSchema,
+  editToken: CapabilityTokenSchema.optional(),
+  eventKey: Base64KeySchema,
+});
+export type SharedCapability = z.infer<typeof SharedCapabilitySchema>;
+
+/** Longest name shown for a person. Matches the limit at registration. */
+export const MAX_PERSON_NAME_LENGTH = 200;
+const PersonNameSchema = z.string().min(1).max(MAX_PERSON_NAME_LENGTH);
+
+/** An invitation, as it is sealed to the invited person. */
+export const EventInviteSchema = SharedCapabilitySchema.extend({
+  kind: z.literal("event-invite"),
+  /** Self-described name, present only on named invites. Bound to the
+   * sender's verified key, but the *name* is whatever they chose to send. */
+  fromDisplayName: PersonNameSchema.optional(),
+  fromUsername: PersonNameSchema.optional(),
+  viaCode: z.boolean(),
+});
+export type EventInvite = z.infer<typeof EventInviteSchema>;

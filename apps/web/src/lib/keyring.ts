@@ -1,4 +1,5 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
+import { EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
 import type { Session } from "./session.js";
 
@@ -58,10 +59,15 @@ export async function loadKeyring(session: Session): Promise<Keyring> {
   return keyring;
 }
 
+/** The keyring as last loaded, or loaded now if it hasn't been. */
+export async function knownKeyring(session: Session): Promise<Keyring> {
+  return cache?.token === session.token ? cache.keyring : loadKeyring(session);
+}
+
 /** This account's entry for an event, from the cached keyring if one is
  * loaded. */
 export async function findEntry(session: Session, eventId: string): Promise<KeyringEntry | null> {
-  const keyring = cache?.token === session.token ? cache.keyring : await loadKeyring(session);
+  const keyring = await knownKeyring(session);
   return keyring.entries.find((e) => e.eventId === eventId) ?? null;
 }
 
@@ -73,12 +79,12 @@ export async function findEntry(session: Session, eventId: string): Promise<Keyr
  */
 export async function mutateKeyring(
   session: Session,
-  mutate: (entries: KeyringEntry[]) => KeyringEntry[],
+  mutate: (entries: KeyringEntry[]) => KeyringEntry[] | Promise<KeyringEntry[]>,
   attempts = 3
 ): Promise<KeyringEntry[]> {
   for (let attempt = 0; attempt < attempts; attempt++) {
     const current = await loadKeyring(session);
-    const entries = mutate(current.entries);
+    const entries = await mutate(current.entries);
     const envelope = encryptEnvelope({ entries }, session.encryptionKey, "keyring");
     try {
       const body = await apiFetch(session, "/keyring", {
@@ -95,28 +101,57 @@ export async function mutateKeyring(
   throw new Error("Could not save your keyring after several attempts.");
 }
 
+/** Ids are the same whatever their letter case. */
+function isSameId(a: unknown, b: string): boolean {
+  return typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+}
+
+/** Tells whether what an entry already holds still works. */
+export interface EntryChecks {
+  token: (token: string) => Promise<boolean>;
+  key: (eventKey: string) => boolean;
+}
+
+/**
+ * Adds an event. For one already held, what works is never replaced: the
+ * new values fill in what is missing, and replace only what `checks` says
+ * no longer works. Without `checks`, everything held is taken to work.
+ */
 export async function addKeyringEntry(
   session: Session,
-  entry: Omit<KeyringEntry, "addedAt">
+  entry: Omit<KeyringEntry, "addedAt">,
+  checks?: EntryChecks
 ): Promise<void> {
-  await mutateKeyring(session, (entries) => {
-    // Replace rather than duplicate if the same event arrives twice, e.g.
-    // an invite for something already held -- but never downgrade: keep an
-    // edit token we already had.
-    const existing = entries.find((e) => e.eventId === entry.eventId);
-    return [
-      ...entries.filter((e) => e.eventId !== entry.eventId),
-      {
-        ...entry,
-        editToken: entry.editToken ?? existing?.editToken,
-        addedAt: existing?.addedAt ?? new Date().toISOString(),
-      },
-    ];
+  await mutateKeyring(session, async (entries) => {
+    const existing = entries.find((e) => isSameId(e.eventId, entry.eventId));
+    if (!existing) return [...entries, { ...entry, addedAt: new Date().toISOString() }];
+
+    const merged = { ...existing };
+    if (checks) {
+      if (!checks.key(existing.eventKey)) merged.eventKey = entry.eventKey;
+      if (!(await checks.token(existing.viewToken))) merged.viewToken = entry.viewToken;
+    }
+    if (entry.editToken) {
+      const keep = existing.editToken && (!checks || (await checks.token(existing.editToken)));
+      if (!keep) merged.editToken = entry.editToken;
+    }
+    return entries.map((e) => (e === existing ? merged : e));
   });
 }
 
+/** Whether an entry has the form a batch read asks for. */
+export function isPresentable(entry: KeyringEntry): boolean {
+  const { eventId, viewToken } = entry;
+  return (
+    EventIdSchema.safeParse(eventId).success &&
+    typeof viewToken === "string" &&
+    viewToken.length > 0 &&
+    viewToken.length <= MAX_CAPABILITY_TOKEN_LENGTH
+  );
+}
+
 export async function removeKeyringEntry(session: Session, eventId: string): Promise<void> {
-  await mutateKeyring(session, (entries) => entries.filter((e) => e.eventId !== eventId));
+  await mutateKeyring(session, (entries) => entries.filter((e) => !isSameId(e.eventId, eventId)));
 }
 
 export function newEventKey(): string {

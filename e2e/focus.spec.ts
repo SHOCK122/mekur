@@ -120,7 +120,7 @@ test("deleting an event moves focus to the timeline", async ({ page }) => {
 });
 
 test("buttons keep focus while they work", async ({ page }) => {
-  await start(page, "zoe");
+  await start(page, "zara");
   await page.getByLabel("Event title").fill("Lunch");
   const add = page.getByRole("button", { name: "Add event" });
   await add.press("Enter");

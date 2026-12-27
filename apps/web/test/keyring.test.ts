@@ -72,7 +72,7 @@ describe("keyring", () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (u: string, i?: RequestInit) => server.handle(u, i)));
 
     await addKeyringEntry(session, {
-      eventId: "e1",
+      eventId: "00000000-0000-4000-8000-0000000000e1",
       viewToken: "vt",
       editToken: "et",
       eventKey: "ek",
@@ -80,7 +80,7 @@ describe("keyring", () => {
 
     const reloaded = await loadKeyring(session);
     expect(reloaded.entries).toHaveLength(1);
-    expect(reloaded.entries[0]!.eventId).toBe("e1");
+    expect(reloaded.entries[0]!.eventId).toBe("00000000-0000-4000-8000-0000000000e1");
     expect(reloaded.entries[0]!.editToken).toBe("et");
   }, 20_000);
 
@@ -90,7 +90,7 @@ describe("keyring", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await addKeyringEntry(session, {
-      eventId: "e1",
+      eventId: "00000000-0000-4000-8000-0000000000e1",
       viewToken: "SECRET-VIEW-TOKEN",
       eventKey: "SECRET-EVENT-KEY",
     });
@@ -153,7 +153,7 @@ describe("events under the capability model", () => {
         return {
           ok: true,
           status: 201,
-          json: async () => ({ event: { id: "e1" }, viewToken: "vt", editToken: "et" }),
+          json: async () => ({ event: { id: "00000000-0000-4000-8000-0000000000e1" }, viewToken: "vt", editToken: "et" }),
         };
       }
       return server.handle(u, i);
@@ -161,7 +161,7 @@ describe("events under the capability model", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const created = await createEvent(session, content("Dentist"));
-    expect(created.id).toBe("e1");
+    expect(created.id).toBe("00000000-0000-4000-8000-0000000000e1");
     expect(created.canEdit).toBe(true);
 
     // Plaintext must never reach the wire.
@@ -170,7 +170,7 @@ describe("events under the capability model", () => {
 
     // And the capability must be in the keyring, or the event is lost.
     const keyring = await loadKeyring(session);
-    expect(keyring.entries[0]!.eventId).toBe("e1");
+    expect(keyring.entries[0]!.eventId).toBe("00000000-0000-4000-8000-0000000000e1");
     expect(keyring.entries[0]!.editToken).toBe("et");
   }, 20_000);
 
@@ -178,7 +178,7 @@ describe("events under the capability model", () => {
     const eventKey = generateSymmetricKey();
     const envelope = encryptEnvelope(content("Standup"), eventKey, "event");
     const server = keyringServer(
-      [{ eventId: "e1", viewToken: "vt", eventKey, addedAt: "x" }],
+      [{ eventId: "00000000-0000-4000-8000-0000000000e1", viewToken: "vt", eventKey, addedAt: "x" }],
       1
     );
     vi.stubGlobal(
@@ -186,14 +186,14 @@ describe("events under the capability model", () => {
       vi.fn().mockImplementation(async (u: string, i?: RequestInit) => {
         if (u === "/api/events/batch-read") {
           const sent = JSON.parse(i!.body as string);
-          expect(sent.events).toEqual([{ eventId: "e1", token: "vt" }]);
-          return { ok: true, status: 200, json: async () => ({ events: [{ id: "e1", envelope }] }) };
+          expect(sent.events).toEqual([{ eventId: "00000000-0000-4000-8000-0000000000e1", token: "vt" }]);
+          return { ok: true, status: 200, json: async () => ({ events: [{ id: "00000000-0000-4000-8000-0000000000e1", envelope }] }) };
         }
         return server.handle(u, i);
       })
     );
 
-    const events = await listEvents(session);
+    const { events } = await listEvents(session);
     expect(events).toHaveLength(1);
     expect(events[0]!.title).toBe("Standup");
     // No edit token in the keyring, so the UI must not offer editing.
@@ -208,9 +208,9 @@ describe("events under the capability model", () => {
 
     const server = keyringServer(
       [
-        { eventId: "good", viewToken: "v1", eventKey: goodKey, addedAt: "x" },
+        { eventId: "00000000-0000-4000-8000-0000000000aa", viewToken: "v1", eventKey: goodKey, addedAt: "x" },
         // Stale key: this entry can no longer open its event.
-        { eventId: "bad", viewToken: "v2", eventKey: goodKey, addedAt: "x" },
+        { eventId: "00000000-0000-4000-8000-0000000000bb", viewToken: "v2", eventKey: goodKey, addedAt: "x" },
       ],
       1
     );
@@ -223,8 +223,8 @@ describe("events under the capability model", () => {
             status: 200,
             json: async () => ({
               events: [
-                { id: "good", envelope: goodEnvelope },
-                { id: "bad", envelope: badEnvelope },
+                { id: "00000000-0000-4000-8000-0000000000aa", envelope: goodEnvelope },
+                { id: "00000000-0000-4000-8000-0000000000bb", envelope: badEnvelope },
               ],
             }),
           };
@@ -233,13 +233,13 @@ describe("events under the capability model", () => {
       })
     );
 
-    const events = await listEvents(session);
+    const { events } = await listEvents(session);
     expect(events.map((e) => e.title)).toEqual(["Readable"]);
   }, 20_000);
 
   it("refuses to edit an event the keyring holds no edit capability for", async () => {
-    const server = keyringServer([{ eventId: "e1", viewToken: "vt", eventKey: "k", addedAt: "x" }], 1);
+    const server = keyringServer([{ eventId: "00000000-0000-4000-8000-0000000000e1", viewToken: "vt", eventKey: "k", addedAt: "x" }], 1);
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (u: string, i?: RequestInit) => server.handle(u, i)));
-    await expect(updateEvent(session, "e1", content("nope"))).rejects.toThrow(/permission/i);
+    await expect(updateEvent(session, { ...content("Held"), id: "00000000-0000-4000-8000-0000000000e1", canEdit: false }, { title: "nope" })).rejects.toThrow(/permission/i);
   }, 20_000);
 });

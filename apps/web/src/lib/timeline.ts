@@ -76,8 +76,9 @@ export function snapToScale(spanSeconds: number): TimeScale {
   return best;
 }
 
-/** Continuous zoom: multiplies the current span, then snaps. Kept separate
- * from snapToScale so a future free-zoom mode can skip the snapping. */
+/** Continuous zoom: multiplies the current span, limited to the smallest
+ * and largest scale. It never snaps to a scale in between; snapToScale only
+ * picks the label. */
 export function zoomSpan(currentSeconds: number, factor: number): number {
   const smallest = TIME_SCALES[0]!.seconds;
   const largest = TIME_SCALES[TIME_SCALES.length - 1]!.seconds;

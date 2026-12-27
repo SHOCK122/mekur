@@ -64,7 +64,7 @@ describe("Schedule", () => {
     const seriesStart = new Date(Date.now() - 10 * 24 * HOUR - HOUR);
     const events: MockEvent[] = [
       {
-        id: "daily",
+        id: "00000000-0000-4000-8000-0000000000da",
         content: {
           title: "Standup",
           startTime: seriesStart.toISOString(),
@@ -101,7 +101,7 @@ describe("Schedule", () => {
     });
     const events: MockEvent[] = [
       {
-        id: "daily",
+        id: "00000000-0000-4000-8000-0000000000da",
         content: {
           title: "Standup",
           startTime: seriesStart.toISOString(),
@@ -127,7 +127,7 @@ describe("Schedule", () => {
   it("removes a view-only event from this schedule without deleting it for anyone else", async () => {
     const events: MockEvent[] = [
       {
-        id: "shared",
+        id: "00000000-0000-4000-8000-00000000005a",
         canEdit: false,
         content: { title: "Their party", startTime: new Date(Date.now() - HOUR).toISOString() },
       },
@@ -146,7 +146,7 @@ describe("Schedule", () => {
   it("opens sharing from the edit panel", async () => {
     // Sharing used to be reachable only from the hidden list view.
     stubCapabilityServer(session, [
-      { id: "mine", content: { title: "Dinner", startTime: new Date(Date.now() - HOUR).toISOString() } },
+      { id: "00000000-0000-4000-8000-000000000011", content: { title: "Dinner", startTime: new Date(Date.now() - HOUR).toISOString() } },
     ]);
     const user = userEvent.setup();
     render(<Harness />);
@@ -161,9 +161,9 @@ describe("Schedule", () => {
     // Regression (#87): both opened at the bottom of the page without
     // taking focus, so pressing the button seemed to do nothing.
     const start = new Date(Date.now() - HOUR).toISOString();
-    const dinner: MockEvent = { id: "mine", content: { title: "Dinner", startTime: start } };
+    const dinner: MockEvent = { id: "00000000-0000-4000-8000-000000000011", content: { title: "Dinner", startTime: start } };
     const gym: MockEvent = {
-      id: "gym",
+      id: "00000000-0000-4000-8000-000000000022",
       content: { title: "Gym", startTime: start, recurrence: { freq: "DAILY", interval: 1 } },
     };
 
@@ -209,17 +209,21 @@ describe("Schedule", () => {
   describe("focus around the edit panel", () => {
     // Regression (#88): closing the panel left focus on <body>.
     const start = new Date(Date.now() - HOUR).toISOString();
-    const lunch: MockEvent = { id: "mine", content: { title: "Lunch", startTime: start } };
+    const lunch: MockEvent = { id: "00000000-0000-4000-8000-000000000033", content: { title: "Lunch", startTime: start } };
 
     it.each(["Save", "Cancel"])("returns to the event after '%s'", async (choice) => {
-      stubCapabilityServer(session, [lunch]);
+      const fetchMock = stubCapabilityServer(session, [lunch]);
       const user = userEvent.setup();
       render(<Harness />);
       await user.click(await screen.findByRole("button", { name: "Lunch" }));
       expect(screen.getByLabelText("Title")).toHaveFocus();
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Late lunch" } });
       await user.click(screen.getByRole("button", { name: choice }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      // The stub doesn't store updates, so the event keeps its old title.
       expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus();
+      const saved = lastEventUpdate(fetchMock, session.encryptionKey)?.title;
+      expect(saved).toBe(choice === "Save" ? "Late lunch" : undefined);
     });
 
     it.each([

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { RecurrenceFields } from "./RecurrenceFields.js";
+import { validateRepeat } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface NewEventFormProps {
@@ -50,7 +51,7 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
     // and with no end is a moment, or continuous if asked.
     const startTime = fromLocalInput(start) ?? new Date().toISOString();
     const endTime = fromLocalInput(end);
-    const invalid = validateTimes(startTime, endTime);
+    const invalid = validateTimes(startTime, endTime) ?? validateRepeat(startTime, recurrence);
     if (invalid) {
       setError(invalid);
       return;

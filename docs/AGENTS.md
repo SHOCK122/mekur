@@ -235,6 +235,16 @@ See `docs/DECISIONS.md`, "Urgent fixes", for the reasons.
   the full details only in its run output (the run log), and stops.
   Findings about code still in an open PR are reviewed there as usual, and
   so are published advisories for dependencies.
+- **Fixing them until the MVP is published:** the fix is an ordinary PR
+  with neutral wording that doesn't say what was wrong, in the branch,
+  title, description, commits, comments, code comments, test names and
+  screenshots. Agents don't start such a fix unless the owner asks for it.
+  Private security advisories start with the MVP.
+- **Reviewing them:** if a finding or a comment would reveal a
+  weakness in code already on `main`, the reviewer doesn't post it on the
+  PR, whatever the PR says about itself. It prints an `URGENT:` line, puts
+  the details in its run output, and adds `needs-human`. The public comment
+  says only "Sent to the owner."
 - **The coordinator's digest is public**, so it never describes an unfixed
   vulnerability, not even its area or severity. It marks one only as
   "URGENT: see your notification".

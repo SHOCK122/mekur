@@ -17,8 +17,8 @@ interface ModalDialogProps {
   returnFocus: () => void;
   className?: string;
   style?: React.CSSProperties;
-  /** A click that began and ended on the dialog element itself, not on
-   * what's in it. */
+  /** A press that began on the dialog element itself, not on what's in it,
+   * and became a click there. */
   onBackdropClick?: () => void;
   children: React.ReactNode;
 }

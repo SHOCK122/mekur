@@ -196,7 +196,10 @@ docs/
 - **Known limitation:** your keys live in `localStorage` so a refresh
   doesn't sign you out, which means an XSS bug could read them. The page is
   served with a strict CSP to make that harder; proper hardening is tracked
-  in the roadmap.
+  in the roadmap. Your events are kept there too, unencrypted, so you can
+  read them offline: while you're signed in, anyone who can use the browser
+  can read them. Signing out removes the keys and the events. The people
+  you've connected with or blocked stay listed on the device.
 - **Known limitation:** public keys come from the server, so a malicious
   server could substitute its own. Key fingerprint verification is on the
   roadmap.

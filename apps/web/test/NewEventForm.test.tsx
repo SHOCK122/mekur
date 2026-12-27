@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NewEventForm } from "../src/components/NewEventForm.js";
 
@@ -51,5 +51,22 @@ describe("NewEventForm", () => {
 
     finish(true);
     expect(await screen.findByRole("button", { name: "Add event" })).toHaveFocus();
+  });
+
+  it("refuses a repeat that ends before the event starts", async () => {
+    const { onCreate, user } = setup();
+    await user.type(screen.getByLabelText("Event title"), "Water plants");
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "2027-03-10T09:00" } });
+    await user.click(screen.getByRole("button", { name: /repeat/i }));
+    fireEvent.change(screen.getByLabelText("Repeat until"), { target: { value: "2027-03-09" } });
+    await user.click(screen.getByRole("button", { name: "Add event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't end before the event starts/i);
+    expect(onCreate).not.toHaveBeenCalled();
+
+    // Its first day can be its last.
+    fireEvent.change(screen.getByLabelText("Repeat until"), { target: { value: "2027-03-10" } });
+    await user.click(screen.getByRole("button", { name: "Add event" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

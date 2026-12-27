@@ -54,10 +54,9 @@ async function main() {
     vapidPrivateKey: VAPID_PRIVATE,
     vapidSubject: "mailto:e2e@example.com",
     trustProxy: false as const,
-    // Every test registers its own users from one address, faster than the
-    // real limits allow, as in apps/api/test/testHelpers.ts.
-    rateLimitMax: 100_000,
-    authRateLimitMax: 100_000,
+    // Every test signs up from one address, faster than any person would.
+    rateLimitMax: 10_000,
+    authRateLimitMax: 1_000,
   };
   const open = buildApp({ ...common, registrationMode: "open" });
   const invite = buildApp({ ...common, registrationMode: "invite" });

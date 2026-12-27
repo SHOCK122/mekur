@@ -456,7 +456,7 @@ worth of dead code and fixes what the model switch broke.
         at 20:00 in New York (01:00 UTC on the 1st) repeated on every
         month's last day instead of skipping short months. Rules now carry
         an optional **`tzid`** and are evaluated on that zone's wall clock
-        (`lib/zonedTime.ts`, `Intl` only; DST gaps resolve forward,
+        (`lib/zonedTime.ts`, using Temporal; DST gaps resolve forward,
         repeated hours to the earlier one). Every monthly/yearly rule the
         editor writes sets it to the creator's zone, and patterns are read
         in the rule's zone when someone elsewhere edits or drags it, so
@@ -486,8 +486,9 @@ worth of dead code and fixes what the model switch broke.
         walk is paid once, not on every render.
       - Found in review: validation ran on every expansion (every pan
         frame), so it is memoised per rule object; zoned expansion
-        confirms each occurrence's offset with the previous one's instead
-        of a full search, halving the `Intl` work.
+        confirmed each occurrence's offset with the previous one's instead
+        of a full search, halving the `Intl` work. Temporal has since
+        replaced both, and is about twice as fast.
 - [x] **Single-occurrence overrides** (iCalendar `RECURRENCE-ID`): move
       one occurrence without splitting the series by hand. Opening an
       occurrence of a series you can edit offers "Change: every occurrence
@@ -677,6 +678,37 @@ worth of dead code and fixes what the model switch broke.
         the button names. And if the refresh after a save fails, the
         cached copy from before it is shown, so Undo reports "changed
         since"; the screen shows the old times then too.
+- [x] **Bug (#92): signing out left the decrypted events in the browser's
+      storage.** Signing out now removes them, also those of accounts that
+      used the browser before. A refresh still under way at sign-out, here
+      or in another tab, stores nothing afterwards. Whoever signed out
+      before this fix has them removed the next time the app opens signed
+      out. Connections and blocks stay, because they exist only on the
+      device.
+- [x] **Bug (#107): editing an event on one device undid a change made on
+      another.** A save wrote back the whole event as this device last read
+      it. Now the event is read again just before saving, and only what was
+      changed here is applied to it (`lib/mergeChanges.ts`); the edit panel
+      passes only the fields that were changed.
+      - Skipped and moved occurrences are merged one by one. When the start
+        moves, the repeat pattern and the exceptions are worked out again
+        from what is stored.
+      - A change that no longer makes sense (an end before the new start,
+        an occurrence the series no longer has, a deleted event) is not
+        saved. The message says so, and the event is read again.
+      - Not covered: both devices changing the same field, where the last
+        save wins, and two saves at the same moment. #149 is for those, and
+        can run the same merge again after the server refuses a save.
+      - Each save now makes one more request.
+- [x] **Bug (#93): a repeat that ended before it started was saved, and the
+      event couldn't be reached again.** Both forms now refuse a series
+      that never happens (`validateRepeat`): one that ends before the
+      start, also when the start is moved past the end, and one whose
+      settings match no date before the end. The same check stops two
+      devices' changes from adding up to one.
+      - Not covered (#175): events saved this way before the fix, and series that
+        lose their last occurrence on the timeline (see the known
+        limitation about `until` above).
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for
@@ -687,13 +719,45 @@ worth of dead code and fixes what the model switch broke.
 
 From `docs/PRODUCT.md`. Everything new lives inside encrypted event
 content or the encrypted keyring: the server must learn nothing it doesn't
-already (check-off state, missed counts, tags and lists included). Where
-check-offs are stored isn't decided yet (#133).
+already (check-off state, missed counts, tags and lists included).
+Check-offs live in their own encrypted files, described in
+[`plans/checkoffs.md`](plans/checkoffs.md). The MVP isn't published before
+those are saved on a fixed schedule and at a fixed size (#153).
 
 The issues, their order and what they share are in
 [`plans/core-features.md`](plans/core-features.md). The timeline work that
 is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 
+- [x] **Gridlines** (#115): lines at local midnights, and between them every
+      12 hours, 6 hours, hour, 15 minutes or minute, as the zoom allows;
+      zoomed out, at the starts of months, years and decades
+      (`lib/timelineGrid.ts`, drawn by `TimelineGrid.tsx`). Lines of one
+      level are at least 48px apart, and a level fades in up to 72px. Both
+      follow the exact span, never a timer or the scales' steps.
+      - Thickness and shade follow the spacing too, so the finest level is
+        always thin. A fixed thickness per level was tried: zoomed to a
+        year, every month line was heavy.
+      - A skipped hour has no line and a repeated one has two. For steps
+        longer than an hour, a repeated midnight has one line.
+      - Simplification: a day counts as 24 hours when deciding what fits, so
+        around a clock change two lines can be slightly under 48px apart,
+        while they are still faint.
+- [x] **Labels on gridlines** (#116): the time, day, month, year or decade a
+      line marks, in the browser's locale (`lib/timelineLabels.ts`,
+      `TimelineLabels.tsx`). They have their own strip on the edge opposite
+      the base, outside the part that scrolls, so they never cover events or
+      the "more events" cue. When no label says which day it is, the
+      earliest day in view is pinned there; screen readers always get it as
+      text.
+      - Label text follows its line's strength on a steep curve, and never
+        rests half-faded: 150ms after the last zoom it finishes appearing or
+        disappearing. Contrast on the surface is 6.26:1 at 95% strength, the
+        least it rests at, and 7.12:1 at full strength.
+      - Which labels fit is decided by the longest text a level can have, so
+        labels don't come and go while panning.
+      - Simplification: text is always formatted in the Gregorian calendar,
+        because the lines are at the starts of its months and years. On the
+        night clocks go back, the repeated hour's two labels read the same.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

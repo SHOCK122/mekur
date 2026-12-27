@@ -53,7 +53,7 @@ describe("accessibility", () => {
   it("timeline events are reachable as named buttons", async () => {
     const session = testSession();
     stubCapabilityServer(session, [
-      { id: "e1", content: { title: "Dentist", startTime: new Date(Date.now() - 3_600_000).toISOString() } },
+      { id: "00000000-0000-4000-8000-0000000000e1", content: { title: "Dentist", startTime: new Date(Date.now() - 3_600_000).toISOString() } },
     ]);
     render(<Harness session={session} />);
     expect(await screen.findByRole("button", { name: "Dentist" })).toBeInTheDocument();
