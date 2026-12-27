@@ -76,7 +76,7 @@ describe("EventEditPanel", () => {
       await user.click(screen.getByRole("checkbox", { name: /continuous/i }));
       await user.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
-      expect(onSave.mock.calls[0]![0]).toMatchObject({ endTime: undefined, continuous: true });
+      expect(onSave.mock.calls[0]![0]).toEqual({ continuous: true });
     }, 15_000);
 
     it("switches a continuous item back to a moment", async () => {
@@ -100,7 +100,7 @@ describe("EventEditPanel", () => {
       render(
         <EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined, continuous: true })} onSave={onSave} />
       );
-      await user.type(screen.getByLabelText(/ends/i), "2026-08-01T10:00");
+      fireEvent.change(screen.getByLabelText(/ends/i), { target: { value: "2026-08-01T10:00" } });
       await user.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
       const changes = onSave.mock.calls[0]![0];
@@ -121,7 +121,7 @@ describe("EventEditPanel", () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     // Clearing is a legitimate way to make an event a moment, not an error.
-    expect(onSave.mock.calls[0]![0].endTime).toBeUndefined();
+    expect(onSave.mock.calls[0]![0]).toHaveProperty("endTime", undefined);
   }, 15_000);
 
   it("refuses an end before the start rather than saving it", async () => {
@@ -131,8 +131,9 @@ describe("EventEditPanel", () => {
       <EventEditPanel {...handlers()} event={makeEvent()} onSave={onSave} onDelete={vi.fn()} onClose={vi.fn()} />
     );
 
-    await user.clear(screen.getByLabelText(/ends/i));
-    await user.type(screen.getByLabelText(/ends/i), "2026-08-01T08:00");
+    // In one go: focus moves to the title just after opening, which can cut
+    // typing short.
+    fireEvent.change(screen.getByLabelText(/ends/i), { target: { value: "2026-08-01T08:00" } });
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/must be after/i);
@@ -162,6 +163,27 @@ describe("EventEditPanel", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]![0].important).toBe(true);
   }, 15_000);
+
+  it("saves only what was changed, also when the event was read again meanwhile", async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const user = userEvent.setup();
+    const { rerender } = render(<EventEditPanel {...handlers()} event={makeEvent()} onSave={onSave} />);
+    await user.click(screen.getByLabelText(/mark as important/i));
+    const elsewhere = makeEvent({ title: "Stand-up", startTime: "2026-08-01T08:00:00.000Z" });
+    rerender(<EventEditPanel {...handlers()} event={elsewhere} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toEqual({ important: true });
+  });
+
+  it("just closes when nothing was changed", async () => {
+    const h = handlers();
+    const user = userEvent.setup();
+    render(<EventEditPanel {...h} event={makeEvent()} />);
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(h.onClose).toHaveBeenCalled());
+    expect(h.onSave).not.toHaveBeenCalled();
+  });
 
   it("closes on Escape, so it is dismissible from the keyboard", async () => {
     const onClose = vi.fn();
@@ -285,8 +307,8 @@ describe("EventEditPanel", () => {
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(onSave.mock.calls[0]![0].startTime).toBe("2026-08-01T09:00:42.000Z");
-    expect(onSave.mock.calls[0]![0].endTime).toBe("2026-08-01T09:30:42.000Z");
+    // Only the title: untouched times keep what is stored.
+    expect(onSave.mock.calls[0]![0]).toEqual({ title: "Renamed" });
   });
 
   it("still saves a start time the person actually changed", async () => {
@@ -407,9 +429,10 @@ describe("EventEditPanel", () => {
       });
       render(<EventEditPanel {...handlers()} event={event} onSave={onSave} />);
       expect(screen.getByLabelText(/repeat on/i)).toHaveDisplayValue("Repeats every month on day 1 and day 15");
+      fireEvent.change(screen.getByLabelText(/repeat interval/i), { target: { value: "2" } });
       await user.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
-      expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "MONTHLY", interval: 1, byMonthDay: [1, 15] });
+      expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "MONTHLY", interval: 2, byMonthDay: [1, 15] });
     });
   });
 
