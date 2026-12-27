@@ -5,6 +5,7 @@ import {
   clockChangeOnly,
   exceptionsFollowingStart,
   followStart,
+  movedSeries,
   validateRepeat,
   withClockChange,
 } from "./recurrence.js";
@@ -52,6 +53,18 @@ function mergeList<T>(
 /** Whether the series has an occurrence at this instant. */
 function occursAt(event: EventContent, occurrence: string): boolean {
   return activeOverrides({ ...event, occurrenceOverrides: [{ occurrence, startTime: occurrence }] }).length > 0;
+}
+
+/** Whether the end of the repeat in `changes` wasn't chosen, but moved
+ * because the series was moved past it on the timeline (see movedSeries), or
+ * moved back because that was undone. */
+function untilMoved(base: EventContent, changes: Partial<EventContent>): "along" | "back" | null {
+  const { recurrence, startTime = base.startTime } = changes;
+  const [before, after] = [base.recurrence?.until, recurrence?.until];
+  if (!base.recurrence || !recurrence || !before || !after || before === after) return null;
+  if (same(movedSeries(base, startTime, { ...recurrence, until: before }).recurrence, recurrence)) return "along";
+  const undone = movedSeries({ ...base, ...changes }, base.startTime, { ...base.recurrence, until: after });
+  return same(undone.recurrence, base.recurrence) ? "back" : null;
 }
 
 /** `iso`, as much later as `to` is than `from`. */
@@ -104,7 +117,7 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
  *   the stored one gains or loses it too, and keeps the rest.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
- * end before the start or a repeat that never happens.
+ * end before the start or a repeat with no occurrence left.
  */
 export function mergeChanges(
   base: EventContent,
@@ -122,12 +135,14 @@ export function mergeChanges(
     const to = new Date(startTime ?? latest.startTime);
     const baseStart = new Date(base.startTime);
     const newStart = new Date(startTime ?? base.startTime);
-    const clock =
-      base.recurrence && changes.recurrence && clockChangeOnly(base.recurrence, changes.recurrence, baseStart, newStart);
+    // The rule as changed here, apart from an end that only moved.
+    const moved = untilMoved(base, changes);
+    const carried = moved && changes.recurrence ? { ...changes.recurrence, until: base.recurrence?.until } : changes.recurrence;
+    const clock = base.recurrence && carried && clockChangeOnly(base.recurrence, carried, baseStart, newStart);
     const followed = base.recurrence && followStart(base.recurrence, baseStart, newStart);
     // The repeat was changed by hand, not only by following the start or
     // changing its clock.
-    const ownRule = "recurrence" in changes && !clock && !same(changes.recurrence, followed);
+    const ownRule = "recurrence" in changes && !clock && !same(carried, followed);
     if (!ownRule) {
       delete merged.recurrence;
       if (latest.recurrence) {
@@ -140,10 +155,15 @@ export function mergeChanges(
     // following them. Those stored now do so instead.
     delete merged.skippedOccurrences;
     delete merged.occurrenceOverrides;
-    Object.assign(
-      merged,
-      exceptionsFollowingStart(latest, startTime ?? latest.startTime, latest.recurrence && merged.recurrence)
-    );
+    const start = startTime ?? latest.startTime;
+    const rule = latest.recurrence && merged.recurrence;
+    // The end stored now moves too, if it still has to. Moving back only
+    // concerns the end that was moved, not one chosen on the other device.
+    const along = !ownRule && moved === "along";
+    Object.assign(merged, along ? movedSeries(latest, start, rule) : exceptionsFollowingStart(latest, start, rule));
+    if (!ownRule && moved === "back" && rule && rule.until === base.recurrence?.until) {
+      merged.recurrence = { ...rule, until: changes.recurrence?.until };
+    }
   } else if (!seriesAsKnown) {
     const added: string[] = [];
     if ("skippedOccurrences" in changes) {
@@ -171,8 +191,8 @@ export function mergeChanges(
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
   }
   // Each device's change is fine on its own, but not together.
-  if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes)) {
-    if (validateRepeat(result.startTime, result.recurrence)) throw new ChangedElsewhereError();
+  if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes || "skippedOccurrences" in changes)) {
+    if (validateRepeat(result.startTime, result.recurrence, result.skippedOccurrences)) throw new ChangedElsewhereError();
   }
   return merged;
 }

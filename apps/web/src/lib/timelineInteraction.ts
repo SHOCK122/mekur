@@ -3,9 +3,8 @@ import { rankBetween } from "./fractionalRank.js";
 import { occupiedUntil } from "./timeline.js";
 import type { Orientation, Viewport, Placement, Placeable } from "./timeline.js";
 import {
-  exceptionsFollowingStart,
   findOverride,
-  followStart,
+  movedSeries,
   withOverride,
   withoutOverride,
   type SeriesFields,
@@ -385,7 +384,7 @@ const CHANGED_FIELDS = [
  * series and would vanish mid-drag. A daily or weekly series gains its
  * time zone, if it had none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
- * them.
+ * them. Moved past its end, a series keeps one occurrence (movedSeries).
  *
  * With an `occurrence` (its recurrenceId), only that occurrence moves:
  * the times become its override, and an override that lands back exactly
@@ -412,9 +411,7 @@ export function applyTimelineChange<T extends TimelineFields>(
   }
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
   if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;
-  const recurrence =
-    change.recurrence ?? followStart(event.recurrence, new Date(event.startTime), new Date(change.startTime));
-  return { ...moved, ...exceptionsFollowingStart(event, change.startTime, recurrence), recurrence };
+  return { ...moved, ...movedSeries(event, change.startTime, change.recurrence) };
 }
 
 /** The times one occurrence has: where it was moved to, or else where the

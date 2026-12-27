@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
 import type { DecryptedEvent } from "../lib/events.js";
-import { firstOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
+import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
 import { Timeline, type TimelineHandle } from "./Timeline.js";
@@ -11,6 +11,7 @@ import { AddedNote } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
+import { HiddenEvents } from "./HiddenEvents.js";
 import { UnreadableEvents } from "./UnreadableEvents.js";
 
 interface ScheduleProps {
@@ -23,8 +24,9 @@ interface Editing {
   origin: DOMRect | null;
   /** The occurrence that was clicked, by the start the series gives it,
    * so "skip this one" and "only this one" act on that one rather than on
-   * the start of the series. */
-  occurrenceStart: Date;
+   * the start of the series. Absent when it was opened from the list of
+   * events that have none. */
+  occurrenceStart?: Date;
 }
 
 /** An event just added, and when it first happens. */
@@ -44,7 +46,7 @@ export function Schedule({ session, data }: ScheduleProps) {
   const [sharingId, setSharingId] = useState<string | null>(null);
   // Deleting a recurring event is ambiguous -- this occurrence, or all of
   // them? Rather than guess, hold the pending delete until the person says.
-  const [pendingDelete, setPendingDelete] = useState<{ event: DecryptedEvent; occurrenceStart: Date } | null>(
+  const [pendingDelete, setPendingDelete] = useState<{ event: DecryptedEvent; occurrenceStart?: Date } | null>(
     null
   );
 
@@ -76,6 +78,18 @@ export function Schedule({ session, data }: ScheduleProps) {
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
   const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
 
+  const hiddenEvents = useMemo(() => events.filter((e) => !hasOccurrence(e)), [events]);
+  // Skipping the only occurrence left would take the event off the
+  // timeline while it is still stored.
+  const skippable =
+    pendingDelete?.occurrenceStart &&
+    hasOccurrence({
+      ...pendingDelete.event,
+      skippedOccurrences: withSkippedOccurrence(pendingDelete.event.skippedOccurrences, pendingDelete.occurrenceStart),
+    })
+      ? pendingDelete.occurrenceStart
+      : null;
+
   const scheduleRef = useRef<HTMLDivElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const deleteQuestionId = useId();
@@ -101,7 +115,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     setPendingDelete(null);
   }
 
-  function requestDelete(event: DecryptedEvent, occurrenceStart: Date) {
+  function requestDelete(event: DecryptedEvent, occurrenceStart?: Date) {
     setEditing(null);
     if (event.recurrence) {
       setPendingDelete({ event, occurrenceStart });
@@ -162,6 +176,15 @@ export function Schedule({ session, data }: ScheduleProps) {
         />
       </NewEventForm>
 
+      <HiddenEvents
+        events={hiddenEvents}
+        onOpen={(eventId) => {
+          data.clearError();
+          openerRef.current = document.activeElement as HTMLElement | null;
+          setEditing({ eventId, origin: null });
+        }}
+      />
+
       <UnreadableEvents
         events={data.unreadable}
         onRemove={(eventId) => void data.leave(eventId)}
@@ -186,16 +209,17 @@ export function Schedule({ session, data }: ScheduleProps) {
         >
           <div className="delete-choice">
             <p id={deleteQuestionId}>
-              &ldquo;{pendingDelete.event.title}&rdquo; repeats. Skip just this one, or delete the
-              whole series?
+              &ldquo;{pendingDelete.event.title}&rdquo; repeats
+              {skippable
+                ? ". Skip just this one, or delete the whole series?"
+                : `, but has no ${pendingDelete.occurrenceStart ? "other " : ""}occurrences left. Delete the whole series?`}
             </p>
             <div className="delete-choice-actions">
-              <button
-                type="button"
-                onClick={() => skipOccurrence(pendingDelete.event, pendingDelete.occurrenceStart)}
-              >
-                Skip this one
-              </button>
+              {skippable && (
+                <button type="button" onClick={() => skipOccurrence(pendingDelete.event, skippable)}>
+                  Skip this one
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
