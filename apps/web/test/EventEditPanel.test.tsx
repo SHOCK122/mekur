@@ -233,6 +233,19 @@ describe("EventEditPanel", () => {
     expect(new Date(recurrence.until).getFullYear()).toBe(2026);
   });
 
+  it.each([
+    ["an earlier end of the repeat", /repeat until/i, "2026-07-31"],
+    ["a start after the end of the repeat", /starts/i, "2026-08-20T09:00"],
+  ])("refuses %s", async (_name, field, value) => {
+    const onSave = vi.fn();
+    const recurrence = { freq: "DAILY" as const, interval: 1, until: "2026-08-10T12:00:00.000Z" };
+    render(<EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined, recurrence })} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText(field), { target: { value } });
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't end before the event starts/i);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("keeps weekdays it doesn't expose when the interval changes", async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const user = userEvent.setup();

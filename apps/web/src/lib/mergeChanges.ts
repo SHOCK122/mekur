@@ -1,6 +1,6 @@
 import type { EventContent, OccurrenceOverride } from "@schedule-app/shared";
 import { validateTimes } from "./datetime.js";
-import { activeOverrides, exceptionsFollowingStart, followStart } from "./recurrence.js";
+import { activeOverrides, exceptionsFollowingStart, followStart, validateRepeat } from "./recurrence.js";
 
 /** A change that no longer makes sense, because the event was changed on
  * another device meanwhile. Its message is for the person making it. */
@@ -58,7 +58,7 @@ function occursAt(event: EventContent, occurrence: string): boolean {
  *   those are worked out again from what is stored now.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
- * end before the start.
+ * end before the start or a repeat that never happens.
  */
 export function mergeChanges(
   base: EventContent,
@@ -106,9 +106,13 @@ export function mergeChanges(
     if (!added.every((occurrence) => occursAt(result, occurrence))) throw new ChangedElsewhereError();
   }
 
+  const result = { ...latest, ...merged };
   if ("startTime" in changes || "endTime" in changes) {
-    const result = { ...latest, ...merged };
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
+  }
+  // Each device's change is fine on its own, but not together.
+  if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes)) {
+    if (validateRepeat(result.startTime, result.recurrence)) throw new ChangedElsewhereError();
   }
   return merged;
 }

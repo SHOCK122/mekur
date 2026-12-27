@@ -13,6 +13,7 @@ import {
   findOverride,
   activeOverrides,
   exceptionsFollowingStart,
+  validateRepeat,
 } from "../src/lib/recurrence.js";
 
 describe("expandOccurrences", () => {
@@ -1194,5 +1195,24 @@ describe("withOverride / withoutOverride / findOverride", () => {
     expect(findOverride(list, at)).toBe(list[0]);
     expect(withoutOverride(list, at)).toEqual([]);
     expect(findOverride(undefined, at)).toBeUndefined();
+  });
+});
+
+describe("validateRepeat", () => {
+  // A Tuesday.
+  const start = "2026-08-04T09:00:00.000Z";
+  const daily = { freq: "DAILY" as const, interval: 1 };
+
+  it("accepts a series that happens at least once", () => {
+    expect(validateRepeat(start, undefined)).toBeNull();
+    expect(validateRepeat(start, daily)).toBeNull();
+    expect(validateRepeat(start, { ...daily, until: start })).toBeNull();
+    expect(validateRepeat(start, { freq: "WEEKLY", interval: 1, byDay: ["MO"], until: "2026-08-10T23:00:00.000Z" })).toBeNull();
+  });
+
+  it("refuses one that ends before the start, or before its first occurrence", () => {
+    expect(validateRepeat(start, { ...daily, until: "2026-08-04T08:59:59.000Z" })).toMatch(/can't end before/);
+    expect(validateRepeat(start, { freq: "WEEKLY", interval: 1, byDay: ["MO"], until: "2026-08-09T23:00:00.000Z" })).toMatch(/never happens/);
+    expect(validateRepeat(start, { freq: "YEARLY", interval: 1, byMonth: [2], byDay: ["TU"], bySetPos: [5], until: "2027-02-28T00:00:00.000Z" })).toMatch(/never happens/);
   });
 });
