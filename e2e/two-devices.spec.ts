@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { expectSignedIn, register, timelineItem, username } from "./helpers.js";
+import { expectSignedIn, localInput, register, timelineItem, username } from "./helpers.js";
 
 /** An account with one event, open on two devices. The second one has read
  * the event, and doesn't read it again until it saves something. */
@@ -51,6 +51,31 @@ test("a change made on one device survives saving the form on another", async ({
   await page.reload();
   await timelineItem(page, "Important: Dentist, Elm Street").click();
   await expect(page.getByRole("dialog").getByLabel("Mark as important")).toBeChecked();
+});
+
+test("an end changed on one device moves along with an event moved on another", async ({ page, browser }) => {
+  const other = await twoDevices(page, browser, "may");
+  const open = async (on: Page) => {
+    await timelineItem(on, "Dentist").click();
+    return on.getByRole("dialog", { name: "Edit Dentist" });
+  };
+  // The second device has the form open while the first moves the event.
+  const theirs = await open(other);
+  await theirs.getByLabel("Ends").fill(localInput(60));
+  const mine = await open(page);
+  await mine.getByLabel("Starts").fill(localInput(-6 * 60));
+  await mine.getByRole("button", { name: "Save" }).click();
+  await expect(mine).toHaveCount(0);
+
+  await theirs.getByRole("button", { name: "Save" }).click();
+  await expect(theirs).toHaveCount(0);
+  const result = await open(other);
+  await expect(result.getByLabel("Starts")).toHaveValue(/T/);
+  const [start, end] = await Promise.all(["Starts", "Ends"].map((name) => result.getByLabel(name).inputValue()));
+  const hours = (Date.parse(end!) - Date.parse(start!)) / 3_600_000;
+  // About an hour, not seven.
+  expect(hours).toBeGreaterThan(0.9);
+  expect(hours).toBeLessThan(1.1);
 });
 
 test("saving an event deleted on another device says so", async ({ page, browser }) => {

@@ -58,7 +58,7 @@ function occursAt(event: EventContent, occurrence: string): boolean {
 /** Whether the end of the repeat in `changes` wasn't chosen, but moved
  * because the series was moved past it on the timeline (see movedSeries), or
  * moved back because that was undone. */
-function endMoved(base: EventContent, changes: Partial<EventContent>): "along" | "back" | null {
+function untilMoved(base: EventContent, changes: Partial<EventContent>): "along" | "back" | null {
   const { recurrence, startTime = base.startTime } = changes;
   const [before, after] = [base.recurrence?.until, recurrence?.until];
   if (!base.recurrence || !recurrence || !before || !after || before === after) return null;
@@ -67,12 +67,48 @@ function endMoved(base: EventContent, changes: Partial<EventContent>): "along" |
   return same(undone.recurrence, base.recurrence) ? "back" : null;
 }
 
+/** `iso`, as much later as `to` is than `from`. */
+function shifted(iso: string, from: string, to: string): string {
+  return new Date(new Date(iso).getTime() + new Date(to).getTime() - new Date(from).getTime()).toISOString();
+}
+const sameTime = (a?: string, b?: string) =>
+  a === undefined || b === undefined ? a === b : new Date(a).getTime() === new Date(b).getTime();
+
+/**
+ * The end to save when one device changed the start and the other the end.
+ * Each is right on its own, but together they could make an event of an
+ * hour run for a day. Moving an event keeps how long it lasts.
+ */
+function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: EventContent): string | undefined {
+  const startMoved = !sameTime(base.startTime, latest.startTime);
+  const endMoved = !sameTime(base.endTime, latest.endTime);
+  if (changes.startTime === undefined) {
+    // Only the end was changed here.
+    if (!startMoved || changes.endTime === undefined) return changes.endTime;
+    const movedWhole = sameTime(base.endTime && shifted(base.endTime, base.startTime, latest.startTime), latest.endTime);
+    if (movedWhole) return shifted(changes.endTime, base.startTime, latest.startTime);
+    if (!endMoved) return changes.endTime;
+    throw new ChangedElsewhereError();
+  }
+  // Both were changed here, or this device's start is the only change.
+  if ("endTime" in changes) return changes.endTime;
+  if (!endMoved || latest.endTime === undefined) return latest.endTime;
+  // Without an end, changing the start moves the event. Its new end, given
+  // elsewhere, moves along.
+  if (base.endTime === undefined) return shifted(latest.endTime, latest.startTime, changes.startTime);
+  // The start was changed on both devices, and the end only there.
+  if (startMoved) throw new ChangedElsewhereError();
+  return latest.endTime;
+}
+
 /**
  * `changes` were made to `base`, the event as this device last read it.
  * Returns what to change in `latest`, the event as it is stored now, so
  * that what another device changed since then stays.
  *
  * - A field changed on both devices gets this device's value.
+ * - An event moved on one device keeps how long it lasts on the other
+ *   (see mergedEnd).
  * - Skipped and moved occurrences are merged one by one.
  * - A moved start takes the repeat pattern and the exceptions with it, and
  *   so does a repeat that gains or loses its time zone, so those are
@@ -100,7 +136,7 @@ export function mergeChanges(
     const baseStart = new Date(base.startTime);
     const newStart = new Date(startTime ?? base.startTime);
     // The rule as changed here, apart from an end that only moved.
-    const moved = endMoved(base, changes);
+    const moved = untilMoved(base, changes);
     const carried = moved && changes.recurrence ? { ...changes.recurrence, until: base.recurrence?.until } : changes.recurrence;
     const clock = base.recurrence && carried && clockChangeOnly(base.recurrence, carried, baseStart, newStart);
     const followed = base.recurrence && followStart(base.recurrence, baseStart, newStart);
@@ -146,6 +182,10 @@ export function mergeChanges(
     if (!added.every((occurrence) => occursAt(result, occurrence))) throw new ChangedElsewhereError();
   }
 
+  if ("startTime" in changes || "endTime" in changes) {
+    const endTime = mergedEnd(base, changes, latest);
+    if ("endTime" in changes || !sameTime(endTime, latest.endTime)) merged.endTime = endTime;
+  }
   const result = { ...latest, ...merged };
   if ("startTime" in changes || "endTime" in changes) {
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
