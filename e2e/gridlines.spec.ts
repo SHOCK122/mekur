@@ -7,7 +7,7 @@ const viewport = (page: Page) => page.locator(".timeline-viewport");
 const levels = (page: Page) =>
   page.evaluate(() =>
     Object.fromEntries(
-      Array.from(document.querySelectorAll<SVGPathElement>(".timeline-grid path"), (path) => [
+      Array.from(document.querySelectorAll<SVGPathElement>(".timeline-canvas .timeline-grid path"), (path) => [
         path.dataset.level!,
         {
           opacity: Number(path.getAttribute("opacity")),
@@ -37,7 +37,7 @@ test("gridlines follow the zoom, stay behind the events and never take input", a
         element.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, bubbles: true, cancelable: true }));
         await new Promise((r) => requestAnimationFrame(r));
         const now: Record<string, number> = {};
-        document.querySelectorAll<SVGPathElement>(".timeline-grid path").forEach((path) => {
+        document.querySelectorAll<SVGPathElement>(".timeline-canvas .timeline-grid path").forEach((path) => {
           now[path.dataset.level!] = Number(path.getAttribute("opacity"));
         });
         seen.push(now);
@@ -84,10 +84,10 @@ test("gridlines follow the zoom, stay behind the events and never take input", a
           const { width, height } = document.querySelector(selector)!.getBoundingClientRect();
           return [Math.round(width), Math.round(height)];
         };
-        return { grid: size(".timeline-grid"), canvas: size(".timeline-canvas") };
+        return { grid: size(".timeline-canvas .timeline-grid"), canvas: size(".timeline-canvas") };
       });
       expect(sizes.grid, layout).toEqual(sizes.canvas);
-      expect(await page.locator(".timeline-grid path").count(), layout).toBeGreaterThan(1);
+      expect(await page.locator(".timeline-canvas .timeline-grid path").count(), layout).toBeGreaterThan(1);
     }
   });
 });

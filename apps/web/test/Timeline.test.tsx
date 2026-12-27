@@ -69,10 +69,31 @@ describe("Timeline", () => {
 
   it("draws gridlines behind the events, hidden from screen readers", () => {
     render(<Timeline events={[makeEvent()]} onEditEvent={() => {}} />);
-    const grid = screen.getByTestId("timeline-grid");
+    const grid = within(screen.getByRole("group", { name: "Timeline events" })).getByTestId("timeline-grid");
     expect(grid).toHaveAttribute("aria-hidden", "true");
     expect(grid.querySelectorAll("path").length).toBeGreaterThan(1);
     expect(grid.compareDocumentPosition(screen.getByTestId("event-modal-e1"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("gives screen readers the earliest day in view, and hides the gridline labels from them", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 5, 11) });
+    try {
+      render(<Timeline events={[]} onEditEvent={() => {}} />);
+      const strip = screen.getByTestId("timeline-labels");
+      expect(strip).toHaveAttribute("aria-hidden", "true");
+      // Outside the part that scrolls, so it stays put.
+      expect(screen.getByRole("group", { name: "Timeline events" })).not.toContainElement(strip);
+      const day = screen.getByTestId("day-in-view");
+      const full = (date: Date) => date.toLocaleDateString(undefined, { dateStyle: "full" });
+      expect(day).toHaveTextContent(full(new Date(2027, 0, 4)));
+      // Ordinary text: moving the view doesn't announce it.
+      expect(day.closest("[aria-live], [role=status]")).toBeNull();
+      const later = screen.getByRole("button", { name: "Move forward in time" });
+      for (let i = 0; i < 4; i++) await userEvent.setup().click(later);
+      expect(day).toHaveTextContent(full(new Date(2027, 0, 5)));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe("zoom buttons", () => {
