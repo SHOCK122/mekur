@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getFriendCode,
   rotateFriendCode,
@@ -37,7 +37,10 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [busy, setBusy] = useState(false);
   const [joinCode, setJoinCode] = useState("");
-  const [joinStatus, setJoinStatus] = useState<string | null>(null);
+  /** What was just done. An object, so the same words twice still count as
+   * news. */
+  const [status, setStatus] = useState<{ text: string } | null>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshCode() {
@@ -75,6 +78,13 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Answering an invitation removes the button that was pressed, which drops
+  // focus to <body>. The confirmation takes it instead: it is read out, and
+  // Tab goes on to what follows. Focus that is anywhere else stays there.
+  useEffect(() => {
+    if (status && document.activeElement === document.body) statusRef.current?.focus();
+  }, [status]);
+
   async function handleRotate() {
     setBusy(true);
     setError(null);
@@ -88,11 +98,14 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
   }
 
   async function handleAccept(invitation: Invitation) {
+    if (busy) return;
     setBusy(true);
     setError(null);
+    setStatus(null);
     try {
       await acceptInvitation(session, invitation);
       await refreshInvitations();
+      setStatus({ text: "Event added to your schedule." });
       onEventsChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not accept the invitation");
@@ -102,11 +115,14 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
   }
 
   async function handleReject(invitation: Invitation) {
+    if (busy) return;
     setBusy(true);
     setError(null);
+    setStatus(null);
     try {
       await dismissInvitation(session, invitation.messageId);
       await refreshInvitations();
+      setStatus({ text: "Invitation rejected." });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reject the invitation");
     } finally {
@@ -115,7 +131,11 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
   }
 
   async function handleConnect(invitation: Invitation, state: "connected" | "blocked") {
-    if (!invitation.senderPublicKey) return;
+    if (busy || !invitation.senderPublicKey) return;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    const name = senderLabel(session, invitation);
     saveConnection(session.userId, {
       publicKey: invitation.senderPublicKey,
       displayName: invitation.payload.fromDisplayName ?? "Unknown",
@@ -125,6 +145,14 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     // A block also discards what they sent: refreshInvitations deletes
     // messages from blocked senders.
     await refreshInvitations();
+    // saveConnection stays quiet when the browser's storage is full or
+    // turned off, so check before saying that it worked.
+    if (findConnection(session.userId, invitation.senderPublicKey)?.state === state) {
+      setStatus({ text: state === "connected" ? `${name} added to your connections.` : `${name} blocked.` });
+    } else {
+      setError("Could not save that in this browser");
+    }
+    setBusy(false);
   }
 
   async function handleJoin(e: React.FormEvent) {
@@ -132,11 +160,11 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     if (!joinCode.trim()) return;
     setBusy(true);
     setError(null);
-    setJoinStatus(null);
+    setStatus(null);
     try {
       await redeemShareCode(session, joinCode);
       setJoinCode("");
-      setJoinStatus("Event added to your schedule.");
+      setStatus({ text: "Event added to your schedule." });
       onEventsChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not use that code");
@@ -199,9 +227,9 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
           Join event
         </button>
       </form>
-      {joinStatus && (
-        <p className="share-status" role="status">
-          {joinStatus}
+      {status && (
+        <p ref={statusRef} className="share-status" role="status" tabIndex={-1}>
+          {status.text}
         </p>
       )}
 
@@ -214,11 +242,12 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
             {invitations.map((invitation) => (
               <li key={invitation.messageId} className="invitation">
                 <span>{senderLabel(session, invitation)} invited you to an event</span>
+                {/* aria-disabled: a natively disabled button loses focus. */}
                 <div className="invitation-actions">
-                  <button type="button" onClick={() => handleAccept(invitation)} disabled={busy}>
+                  <button type="button" onClick={() => handleAccept(invitation)} aria-disabled={busy}>
                     Accept
                   </button>
-                  <button type="button" onClick={() => handleReject(invitation)} disabled={busy}>
+                  <button type="button" onClick={() => handleReject(invitation)} aria-disabled={busy}>
                     Reject
                   </button>
                   {/* No connect or block option for an anonymous invite: the
@@ -231,14 +260,14 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
                       <button
                         type="button"
                         onClick={() => handleConnect(invitation, "connected")}
-                        disabled={busy}
+                        aria-disabled={busy}
                       >
                         Add connection
                       </button>
                       <button
                         type="button"
                         onClick={() => handleConnect(invitation, "blocked")}
-                        disabled={busy}
+                        aria-disabled={busy}
                       >
                         Block
                       </button>

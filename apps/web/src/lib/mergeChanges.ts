@@ -1,6 +1,13 @@
 import type { EventContent, OccurrenceOverride } from "@schedule-app/shared";
 import { validateTimes } from "./datetime.js";
-import { activeOverrides, exceptionsFollowingStart, followStart, validateRepeat } from "./recurrence.js";
+import {
+  activeOverrides,
+  clockChangeOnly,
+  exceptionsFollowingStart,
+  followStart,
+  validateRepeat,
+  withClockChange,
+} from "./recurrence.js";
 
 /** A change that no longer makes sense, because the event was changed on
  * another device meanwhile. Its message is for the person making it. */
@@ -90,8 +97,11 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
  * - An event moved on one device keeps how long it lasts on the other
  *   (see mergedEnd).
  * - Skipped and moved occurrences are merged one by one.
- * - A moved start takes the repeat pattern and the exceptions with it, so
- *   those are worked out again from what is stored now.
+ * - A moved start takes the repeat pattern and the exceptions with it, and
+ *   so does a repeat that gains or loses its time zone, so those are
+ *   worked out again from what is stored now.
+ * - A repeat that only gained or lost its time zone wasn't chosen here:
+ *   the stored one gains or loses it too, and keeps the rest.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
  * end before the start or a repeat that never happens.
@@ -107,22 +117,32 @@ export function mergeChanges(
     (field) => same(base[field], latest[field])
   );
 
-  if (!seriesAsKnown && startTime !== undefined) {
-    const to = new Date(startTime);
-    const followed = base.recurrence && followStart(base.recurrence, new Date(base.startTime), to);
-    // The repeat was changed by hand, not only by following the start.
-    const ownRule = "recurrence" in changes && !same(changes.recurrence, followed);
+  if (!seriesAsKnown && (startTime !== undefined || "recurrence" in changes)) {
+    const from = new Date(latest.startTime);
+    const to = new Date(startTime ?? latest.startTime);
+    const baseStart = new Date(base.startTime);
+    const newStart = new Date(startTime ?? base.startTime);
+    const clock =
+      base.recurrence && changes.recurrence && clockChangeOnly(base.recurrence, changes.recurrence, baseStart, newStart);
+    const followed = base.recurrence && followStart(base.recurrence, baseStart, newStart);
+    // The repeat was changed by hand, not only by following the start or
+    // changing its clock.
+    const ownRule = "recurrence" in changes && !clock && !same(changes.recurrence, followed);
     if (!ownRule) {
       delete merged.recurrence;
       if (latest.recurrence) {
-        merged.recurrence = followStart(latest.recurrence, new Date(latest.startTime), to);
+        merged.recurrence = clock
+          ? withClockChange(latest.recurrence, clock, from, to)
+          : followStart(latest.recurrence, from, to);
       }
     }
+    // Along with the start or the repeat, exceptions only change by
+    // following them. Those stored now do so instead.
     delete merged.skippedOccurrences;
     delete merged.occurrenceOverrides;
     Object.assign(
       merged,
-      exceptionsFollowingStart(latest, startTime, ownRule ? changes.recurrence : latest.recurrence && merged.recurrence)
+      exceptionsFollowingStart(latest, startTime ?? latest.startTime, latest.recurrence && merged.recurrence)
     );
   } else if (!seriesAsKnown) {
     const added: string[] = [];
