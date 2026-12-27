@@ -19,12 +19,13 @@ until #N is closed as completed.
 
 **In what order:**
 
-1. `bug`
-2. `approved`
-3. `claude`
+1. features, meaning issues without the `bug` label: `approved` first, then
+   `claude`
+2. `bug`
 
-Oldest first within each label. Dependabot security updates come before
-all of these (see "Dependabot PRs" below).
+Oldest first within each. A broken `main`, critical security updates and
+the builder's own unfinished PRs come before all of these, in every round
+(see "Urgent fixes" and "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
 `needs-human` and leaves for others to merge, after review (see
@@ -45,8 +46,13 @@ below), except for anything under "Always ask the owner first" in
 
 ## Nightly rounds
 
-Each night the review pipeline below repeats for up to three rounds, one
-issue per round. The tester then runs once.
+*Planned until version 5 of the rules is on the owner's server: the number
+of rounds, the reserve, and features before bugs.*
+
+Each night the review pipeline below repeats for five rounds, one issue per
+round. More rounds follow while the usage allowance lasts, keeping 30% of
+it in reserve for the owner: at most twelve rounds a night. The tester then
+runs once.
 
 No new round starts, and the tester still runs, if:
 
@@ -192,7 +198,7 @@ pipeline as builder PRs, triaged by risk:
 
 | Kind | What happens |
 |---|---|
-| Security update | Handled first, ahead of `bug`. Same review. |
+| Security update | A critical one is handled first, ahead of all issues. Same review. |
 | Patch or minor, CI green | Guardian and security review; the builder merges once both approve. |
 | Major, CI green | As above, and the security review reads the release notes for breaking changes. |
 | Major, CI failing | The builder fixes the code on the PR (or, if the fix is large, opens an issue and links it), then the same review. |
