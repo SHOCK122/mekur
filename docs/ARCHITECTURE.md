@@ -236,7 +236,8 @@ What exists today:
    network.
 2. **Event data, read-only** -- the last synced, decrypted event list is
    cached in `localStorage`. If loading fails, the cached copy is shown
-   with an offline notice.
+   with an offline notice. If the server refuses the session instead, the
+   page says that it has ended and offers to sign in again.
 
 What does **not** exist: offline *edits*. An earlier version of this
 document described a mutation queue (`mutationQueue.ts`, `sync.ts`); that

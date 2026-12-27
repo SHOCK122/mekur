@@ -111,7 +111,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         />
       )}
 
-      {!loading && events.length === 0 && data.unreadable.length === 0 && (
+      {!loading && !data.sessionEnded && events.length === 0 && data.unreadable.length === 0 && (
         <p className="empty-state">No events yet. Add your first one below.</p>
       )}
 
