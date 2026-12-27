@@ -154,18 +154,20 @@ export function EventEditPanel({
     // rest. Clearing the end makes the event a moment (or continuous, if
     // ticked) rather than being an error; with an end, "continuous" no
     // longer applies and is dropped. Clearing the repeat makes it a
-    // one-off. Skips and moves follow a moved start where the rule allows
-    // it.
+    // one-off. Skips and moves follow a moved start, and a repeat that
+    // gains its time zone, where the rule allows it.
     const changes: Partial<EventContent> = {};
     if (title !== (opened.title ?? "")) changes.title = title.trim();
-    if (startTime && start !== initialStart) {
-      Object.assign(changes, { startTime }, exceptionsFollowingStart(event, startTime, recurrence));
+    const repeatChanged = JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence);
+    if (start !== initialStart) changes.startTime = startTime;
+    if (startTime && (start !== initialStart || repeatChanged)) {
+      Object.assign(changes, exceptionsFollowingStart(event, startTime, recurrence));
     }
     if (end !== initialEnd) changes.endTime = endTime;
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
     if (important !== Boolean(opened.important)) changes.important = important;
-    if (JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence)) changes.recurrence = recurrence;
+    if (repeatChanged) changes.recurrence = recurrence;
     if (Object.keys(changes).length === 0) {
       requestClose();
       return;

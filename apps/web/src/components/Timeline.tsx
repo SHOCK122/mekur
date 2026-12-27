@@ -25,7 +25,7 @@ import {
   type Orientation,
   type Viewport,
 } from "../lib/timeline.js";
-import { expandOccurrences, type Occurrence } from "../lib/recurrence.js";
+import { expandOccurrences, startingUnderPointer, type Occurrence } from "../lib/recurrence.js";
 import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
 import { TimelineLabels } from "./TimelineLabels.js";
@@ -49,6 +49,7 @@ import {
   timelineFields,
   occurrenceTimes,
   type ResizeEdge,
+  type ResizeResult,
   type KeyboardAdjustment,
   type TimelineChange,
 } from "../lib/timelineInteraction.js";
@@ -110,6 +111,10 @@ interface DragState {
   startX: number;
   startY: number;
   original: { startTime: string; endTime?: string };
+  /** The series as it was when picked up, and which of its occurrences was,
+   * which is the one that stays under the pointer. Null when the drag
+   * changes one occurrence. */
+  picked: { series: DecryptedEvent; occurrence: Date } | null;
   /** Preview of the change, applied visually before it is saved so the
    * drag feels immediate rather than waiting on a round trip. */
   preview: TimelineChange | null;
@@ -618,13 +623,15 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     e: React.PointerEvent,
     event: DecryptedEvent,
     mode: DragMode,
-    occurrence: Date | null
+    { recurrenceId, moved }: Occurrence
   ) {
     if (!event.canEdit) return;
     e.preventDefault();
     e.stopPropagation();
     commitNudge();
     (e.target as Element).setPointerCapture?.(e.pointerId);
+    // A moved occurrence is changed on its own.
+    const occurrence = moved ? recurrenceId : null;
     // Build on any change still being saved, not the stale stored copy.
     const current = latestTimes(event, occurrence);
     setDrag({
@@ -634,6 +641,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
       startX: e.clientX,
       startY: e.clientY,
       original: current,
+      picked: moved ? null : { series: withInFlight(event, savingRef.current), occurrence: recurrenceId },
       preview: null,
     });
   }
@@ -670,16 +678,20 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
       spanSeconds * 1000
     );
 
+    const { picked } = drag;
+    const underPointer = (next: ResizeResult): ResizeResult & Pick<TimelineChange, "recurrence"> =>
+      picked ? startingUnderPointer(picked.series, picked.occurrence, next) : next;
+
     if (drag.mode.kind === "resize") {
-      const next = resizeEvent(drag.original, drag.mode.edge, deltaMs);
+      const next = underPointer(resizeEvent(drag.original, drag.mode.edge, deltaMs));
       setDrag({
         ...drag,
-        preview: { startTime: next.startTime, endTime: next.endTime ?? undefined },
+        preview: { ...next, endTime: next.endTime ?? undefined },
       });
       return;
     }
 
-    const moved = moveEvent(drag.original, deltaMs);
+    const moved = underPointer(moveEvent(drag.original, deltaMs));
     // Moving also re-ranks if the pointer crossed into another lane:
     // dragging away from the base means higher priority.
     // Measured against the canvas, not the viewport: when the stack is
@@ -697,7 +709,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     }
     setDrag({
       ...drag,
-      preview: { startTime: moved.startTime, endTime: moved.endTime ?? undefined, ...(rank ? { rank } : {}) },
+      preview: { ...moved, endTime: moved.endTime ?? undefined, ...(rank ? { rank } : {}) },
     });
   }
 
@@ -714,7 +726,8 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     if (
       preview.startTime === drag.original.startTime &&
       preview.endTime === drag.original.endTime &&
-      !preview.rank
+      !preview.rank &&
+      !preview.recurrence
     ) {
       return;
     }
@@ -840,7 +853,8 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     const unchanged =
       preview.startTime === original.startTime &&
       preview.endTime === original.endTime &&
-      !preview.rank;
+      !preview.rank &&
+      !preview.recurrence;
     if (!onChangeRef.current || unchanged) return;
     void enqueueSave(pending.eventId, preview, pending.occurrence, pending.name);
   }
@@ -938,11 +952,19 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     const current: TimelineChange = pending?.preview ?? { ...original };
     const name = targetName(event, occurrence);
 
-    const next = applyAdjustment(adjustment, event, name, targetName(event, null), current);
-    if (!next) return;
-    if (adjustment.kind !== "rank") keepInView(event.id, occurrence, adjustment, current, next);
+    // Of a series, the occurrence on screen moves by exactly one step.
+    const latest = withInFlight(event, savingRef.current);
+    const shown = occurrence ? undefined : placed?.occurrences.find((o) => !o.moved)?.recurrenceId;
+    const settle = (asked: TimelineChange): TimelineChange =>
+      shown
+        ? startingUnderPointer(pending ? applyTimelineChange(latest, pending.preview, null) : latest, shown, asked)
+        : asked;
 
-    updateNudge({ eventId: event.id, occurrence, original, preview: next, name });
+    const next = applyAdjustment(adjustment, event, name, targetName(event, null), current, settle);
+    if (!next) return;
+    if (adjustment.kind !== "rank") keepInView(event.id, occurrence, adjustment, current, next.asked);
+
+    updateNudge({ eventId: event.id, occurrence, original, preview: next.change, name });
     if (commitTimer.current) clearTimeout(commitTimer.current);
     commitTimer.current = setTimeout(commitNudge, KEYBOARD_COMMIT_DELAY_MS);
   }
@@ -1002,15 +1024,17 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     if (pan !== 0) setCentre((c) => c + pan);
   }
 
-  /** The preview after one key press, announcing the result. Null when
-   * there was nothing to do. */
+  /** The preview after one key press, announcing the result: `asked` is one
+   * step from `current`, and `change` is what `settle` makes of it for the
+   * series. Null when there was nothing to do. */
   function applyAdjustment(
     adjustment: KeyboardAdjustment,
     event: DecryptedEvent,
     name: string,
     seriesName: string,
-    current: TimelineChange
-  ): TimelineChange | null {
+    current: TimelineChange,
+    settle: (asked: TimelineChange) => TimelineChange
+  ): { asked: TimelineChange; change: TimelineChange } | null {
     const stepMs = keyboardStepMs(spanSeconds * 1000);
     const format = (iso: string) =>
       new Date(iso).toLocaleString(undefined, {
@@ -1041,18 +1065,21 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
       // Priority belongs to the series, which shares one row.
       const other = step.past.event.title?.trim() || "untitled event";
       setAnnouncement(`${capitalise(seriesName)} ${raising ? "raised above" : "lowered below"} ${other}.`);
-      return { ...current, rank: step.rank };
+      const change = { ...current, rank: step.rank };
+      return { asked: change, change };
     }
 
     const delta = adjustment.direction * stepMs;
     if (adjustment.kind === "move") {
-      const moved = moveEvent(current, delta);
+      const stepped = moveEvent(current, delta);
+      const asked = { ...current, startTime: stepped.startTime, endTime: stepped.endTime ?? undefined };
+      const moved = settle(asked);
       setAnnouncement(
         `${capitalise(name)} moved to ${format(moved.startTime)}${
           moved.endTime ? ` until ${format(moved.endTime)}` : ""
         }.`
       );
-      return { ...current, startTime: moved.startTime, endTime: moved.endTime ?? undefined };
+      return { asked, change: moved };
     }
 
     // A moment has no end to move, as it has no end handle to drag. Its
@@ -1061,13 +1088,15 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
       setAnnouncement(`${capitalise(name)} is a moment and has no end.`);
       return null;
     }
-    const resized = resizeEvent(current, adjustment.edge, delta);
+    const stepped = resizeEvent(current, adjustment.edge, delta);
+    const asked = { ...current, startTime: stepped.startTime, endTime: stepped.endTime ?? undefined };
+    const resized = settle(asked);
     setAnnouncement(
       adjustment.edge === "start"
         ? `${capitalise(name)} starts ${format(resized.startTime)}.`
         : `${capitalise(name)} ends ${format(resized.endTime!)}.`
     );
-    return { ...current, startTime: resized.startTime, endTime: resized.endTime ?? undefined };
+    return { asked, change: resized };
   }
 
   const undoEvent = undo && events.find((e) => e.id === undo.eventId);
@@ -1428,7 +1457,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
                               role="separator"
                               aria-label={`Adjust start of ${what}`}
                               onPointerDown={(e) =>
-                                beginDrag(e, event, { kind: "resize", edge: "start" }, target)
+                                beginDrag(e, event, { kind: "resize", edge: "start" }, occurrence)
                               }
                             />
                             <span
@@ -1436,7 +1465,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
                               role="separator"
                               aria-label={`Adjust end of ${what}`}
                               onPointerDown={(e) =>
-                                beginDrag(e, event, { kind: "resize", edge: "end" }, target)
+                                beginDrag(e, event, { kind: "resize", edge: "end" }, occurrence)
                               }
                             />
                           </>
@@ -1460,7 +1489,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
                                 .filter(Boolean)
                                 .join(" ") || undefined
                             }
-                            onPointerDown={(e) => beginDrag(e, event, { kind: "move" }, target)}
+                            onPointerDown={(e) => beginDrag(e, event, { kind: "move" }, occurrence)}
                             onKeyDown={(e) => handleEventKeyDown(e, event, occurrence)}
                             // Each focus starts afresh from the occurrence the
                             // label is on (a label unmounted while focused

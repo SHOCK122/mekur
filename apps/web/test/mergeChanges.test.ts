@@ -70,7 +70,7 @@ describe("mergeChanges", () => {
     const result = both(monthly, { recurrence: { ...monthly.recurrence!, until } }, mine);
     expect(result.recurrence).toEqual({ ...mine.recurrence, until });
     expect(both(monthly, { recurrence: undefined }, mine).recurrence).toBeUndefined();
-    expect(both(monthly, { recurrence: { freq: "WEEKLY", interval: 1 } }, mine).recurrence).toEqual({ freq: "WEEKLY", interval: 1 });
+    expect(both(monthly, { recurrence: { freq: "WEEKLY", interval: 1 } }, mine).recurrence).toMatchObject({ freq: "WEEKLY", interval: 1 });
   });
 
   it("uses a repeat chosen here together with a new start", () => {

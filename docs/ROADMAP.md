@@ -463,8 +463,8 @@ worth of dead code and fixes what the model switch broke.
         everyone sharing the event sees the same instants. Rules without
         one run in UTC exactly as before -- adding a zone to existing
         series would move their post-DST occurrences by an hour and orphan
-        their skipped dates. DST drift for plain daily/weekly repeats
-        remains, under "Timezone edge cases" in the backlog. Privacy note:
+        their skipped dates. (Daily and weekly repeats have a zone too
+        since #96, below.) Privacy note:
         the zone travels inside the encrypted content, so the server
         learns nothing, but everyone the event is shared with learns the
         time zone it was set in -- inherent in "09:00 on the first Monday,
@@ -594,6 +594,30 @@ worth of dead code and fixes what the model switch broke.
       - Known limitation: a daily, hourly or minutely series with chosen
         weekdays that repeats every few units leaves its exceptions where
         they are, since its phase doesn't follow weeks.
+- [x] **Daily and weekly repeats keep their local time** (#96). They store
+      `tzid` too, so "every day at 07:00" stays at 07:00 when the clocks
+      change. Hourly and minutely repeats have no zone: on a wall clock
+      they would lose an hour on the night clocks go back.
+      - A series saved without a zone gains this device's when its repeat
+        or start is edited, in the panel or on the timeline
+        (`withLocalTime`, `followStart`). Until then it stays as it was.
+      - Its skips and moves go along with their occurrences, also when the
+        start stays or something else about the repeat changes. Moved
+        occurrences stay at the times they were moved to.
+      - Chosen weekdays were read in UTC, and are renamed to the local days
+        they fell on. Exception: every few weeks, on days that end up in
+        different weeks than they were in together, can't be said in local
+        days, so such a rule stays without a zone. The editor never wrote
+        one.
+      - On the timeline the occurrence that was picked up stays under the
+        pointer, or moves one step per key press, and the start is worked
+        out from it (`startingUnderPointer`). Moving the start by the same
+        amount put it an hour off when the clocks change between the two.
+      - A local time the clocks skip moves forward (02:30 becomes 03:30),
+        as for monthly repeats. RFC 5545 says both that and to leave it
+        out; a daily reminder shouldn't vanish for a day.
+      - Expansion is compared with plain `rrule` for 1,500 random rules
+        (`recurrenceComparison.test.ts`).
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on
@@ -919,7 +943,7 @@ re-decrypted.
 ## Backlog (optional, deliberately deferred)
 
 - CalDAV import/export; Google/Microsoft sync (off by default)
-- Timezone edge cases (DST transitions), i18n
+- i18n
 - Native push (with the mobile apps, above)
 - Background job queue -- nothing is slow enough to need one yet
 - Advertising, the last priority: opt-in, shopping lists only, users

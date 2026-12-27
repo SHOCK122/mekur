@@ -54,8 +54,9 @@ function occursAt(event: EventContent, occurrence: string): boolean {
  *
  * - A field changed on both devices gets this device's value.
  * - Skipped and moved occurrences are merged one by one.
- * - A moved start takes the repeat pattern and the exceptions with it, so
- *   those are worked out again from what is stored now.
+ * - A moved start takes the repeat pattern and the exceptions with it, and
+ *   so does a repeat that gains its time zone, so those are worked out
+ *   again from what is stored now.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
  * end before the start or a repeat that never happens.
@@ -88,6 +89,12 @@ export function mergeChanges(
       merged,
       exceptionsFollowingStart(latest, startTime, ownRule ? changes.recurrence : latest.recurrence && merged.recurrence)
     );
+  } else if (!seriesAsKnown && "recurrence" in changes) {
+    // Exceptions only change along with the repeat when it gains its time
+    // zone. Those stored now go along instead.
+    delete merged.skippedOccurrences;
+    delete merged.occurrenceOverrides;
+    Object.assign(merged, exceptionsFollowingStart(latest, latest.startTime, changes.recurrence));
   } else if (!seriesAsKnown) {
     const added: string[] = [];
     if ("skippedOccurrences" in changes) {

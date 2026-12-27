@@ -634,8 +634,11 @@ describe("followStart", () => {
   it("leaves alone rules it can't place, and other frequencies", () => {
     const custom = { freq: "MONTHLY" as const, interval: 1, byMonthDay: [1, 15] };
     expect(followStart(custom, at("2026-01-01T09:00Z"), at("2026-01-02T09:00Z"))).toBe(custom);
-    const weekly = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const] };
+    // Daily and weekly rules only gain a time zone (localTime.test.ts).
+    const weekly = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const], tzid: "UTC" };
     expect(followStart(weekly, at("2026-01-05T09:00Z"), at("2026-01-06T09:00Z"))).toBe(weekly);
+    const hourly = { freq: "HOURLY" as const, interval: 1 };
+    expect(followStart(hourly, at("2026-01-05T09:00Z"), at("2026-01-06T09:00Z"))).toBe(hourly);
   });
 });
 
