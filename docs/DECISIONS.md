@@ -4,6 +4,23 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-27: Until the MVP, weaknesses are fixed in ordinary PRs
+
+**Decision:** Until the MVP is published, a weakness in mekur's own code is
+fixed in an ordinary PR with neutral wording that doesn't say what was
+wrong. This replaces, until then, the step in "Urgent fixes" where the fix
+is prepared in a private GitHub security advisory. Advisories start with
+the MVP.
+
+- Agents still report a weakness only to the owner.
+- Neutral wording covers everything public: branch, title, description,
+  commits, comments, code comments, test names and screenshots.
+- Reviewers keep to it too, and send the details to the owner.
+
+**Reason:** Before the MVP, nobody outside the owner's network relies on
+mekur, so there is nobody to warn with an advisory. An ordinary PR gets the
+usual checks and review.
+
 ## 2026-12-25: After the MVP, work goes into upgrade branches
 
 **Decision:** Once the MVP is published, PRs go into a branch for each
