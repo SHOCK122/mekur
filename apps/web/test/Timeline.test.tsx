@@ -67,6 +67,35 @@ describe("Timeline", () => {
     expect(screen.getByText("1 day")).toBeInTheDocument();
   });
 
+  describe("zoom buttons", () => {
+    const press = {
+      click: (user: ReturnType<typeof userEvent.setup>) => user.click(document.activeElement!),
+      Enter: (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Enter}"),
+      Space: (user: ReturnType<typeof userEvent.setup>) => user.keyboard(" "),
+    };
+
+    it.each(Object.keys(press) as (keyof typeof press)[])("− zooms out and + zooms in, by %s", async (how) => {
+      const user = userEvent.setup();
+      render(<Timeline events={[]} onEditEvent={() => {}} />);
+      // Tab order follows the screen: − on the left, + on the right.
+      await user.tab();
+      expect(document.activeElement).toHaveTextContent("−");
+      expect(document.activeElement).toHaveAccessibleName("Zoom out");
+      await press[how](user);
+      expect(screen.getByText("3 days")).toBeInTheDocument();
+      await press[how](user);
+      expect(screen.getByText("3 days")).toBeInTheDocument();
+      await user.tab();
+      expect(document.activeElement).toHaveTextContent("+");
+      expect(document.activeElement).toHaveAccessibleName("Zoom in");
+      await press[how](user);
+      await press[how](user);
+      expect(screen.getByText("1 day")).toBeInTheDocument();
+      await press[how](user);
+      expect(screen.getByText("12 hours")).toBeInTheDocument();
+    });
+  });
+
   it("clicking the event name opens editing", async () => {
     const onEdit = vi.fn();
     const user = userEvent.setup();
