@@ -456,7 +456,7 @@ worth of dead code and fixes what the model switch broke.
         at 20:00 in New York (01:00 UTC on the 1st) repeated on every
         month's last day instead of skipping short months. Rules now carry
         an optional **`tzid`** and are evaluated on that zone's wall clock
-        (`lib/zonedTime.ts`, `Intl` only; DST gaps resolve forward,
+        (`lib/zonedTime.ts`, using Temporal; DST gaps resolve forward,
         repeated hours to the earlier one). Every monthly/yearly rule the
         editor writes sets it to the creator's zone, and patterns are read
         in the rule's zone when someone elsewhere edits or drags it, so
@@ -486,8 +486,9 @@ worth of dead code and fixes what the model switch broke.
         walk is paid once, not on every render.
       - Found in review: validation ran on every expansion (every pan
         frame), so it is memoised per rule object; zoned expansion
-        confirms each occurrence's offset with the previous one's instead
-        of a full search, halving the `Intl` work.
+        confirmed each occurrence's offset with the previous one's instead
+        of a full search, halving the `Intl` work. Temporal has since
+        replaced both, and is about twice as fast.
 - [x] **Single-occurrence overrides** (iCalendar `RECURRENCE-ID`): move
       one occurrence without splitting the series by hand. Opening an
       occurrence of a series you can edit offers "Change: every occurrence
