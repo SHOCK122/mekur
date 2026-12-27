@@ -20,6 +20,7 @@ export function isPushSupported(): boolean {
 
 export async function getExistingSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
+  await releasing;
   const registration = await navigator.serviceWorker.ready;
   return registration.pushManager.getSubscription();
 }
@@ -38,6 +39,7 @@ export async function enablePushNotifications(session: Session): Promise<void> {
   if (permission !== "granted") {
     throw new Error("Notification permission was not granted.");
   }
+  await releasing;
 
   const { publicKey: vapidPublicKey } = await apiFetch(null, "/push/vapid-public-key");
   const registration = await navigator.serviceWorker.ready;
@@ -64,4 +66,46 @@ export async function disablePushNotifications(session: Session): Promise<void> 
   // (e.g. the push service reported it as gone), which isn't an error from
   // the person's point of view -- they wanted it off, and it's off.
   await apiFetch(session, "/push-subscriptions", { method: "DELETE", body: { endpoint }, allow: [404] });
+}
+
+/** The release in progress, if any. Reading or making a subscription waits
+ * for it, so the next person to sign in here starts without one. */
+let releasing: Promise<void> = Promise.resolve();
+/** Longest that wait may take. The browser may be unable to reach its push
+ * service. */
+const RELEASE_WAIT_MS = 5000;
+
+/**
+ * Ends this browser's subscription when nobody is signed in any more. Runs
+ * in the background and never fails: the caller doesn't wait for it.
+ *
+ * The browser's side works without a session, and is enough by itself: the
+ * server drops a subscription once the push service says it is gone. With a
+ * session whose token still works, the server's row goes at once too.
+ */
+export function releaseSubscription(session: Session | null): void {
+  if (!isPushSupported()) return;
+  const previous = releasing;
+  const release = previous.then(() => endSubscription(session)).catch(() => {});
+  releasing = Promise.race([release, new Promise<void>((resolve) => setTimeout(resolve, RELEASE_WAIT_MS))]);
+}
+
+async function endSubscription(session: Session | null): Promise<void> {
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription && session) {
+    // Not waited for: the server's answer changes nothing here.
+    apiFetch(session, "/push-subscriptions", {
+      method: "DELETE",
+      body: { endpoint: subscription.endpoint },
+      allow: [404],
+      keepalive: true,
+    }).catch(() => {});
+  }
+  // One failing doesn't stop the other.
+  await Promise.allSettled([subscription?.unsubscribe(), closeShownNotifications(registration)]);
+}
+
+async function closeShownNotifications(registration: ServiceWorkerRegistration): Promise<void> {
+  for (const notification of await registration.getNotifications()) notification.close();
 }

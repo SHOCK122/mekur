@@ -1,9 +1,17 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { urlBase64ToUint8Array, isPushSupported } from "../src/lib/push.js";
+import { App } from "../src/App.js";
+import {
+  enablePushNotifications,
+  getExistingSubscription,
+  isPushSupported,
+  urlBase64ToUint8Array,
+} from "../src/lib/push.js";
 import { NotificationToggle } from "../src/components/NotificationToggle.js";
 import type { Session } from "../src/lib/session.js";
+import { stubCapabilityServer } from "./mockServer.js";
+import { testSession } from "./testSession.js";
 
 const session: Session = {
   userId: "u1",
@@ -20,6 +28,7 @@ const session: Session = {
 function stubPushEnvironment(options: {
   existingSubscription?: { endpoint: string; unsubscribe: () => Promise<boolean> } | null;
   permission?: NotificationPermission;
+  shown?: { close: () => void }[];
 } = {}) {
   const subscribeMock = vi.fn().mockResolvedValue({
     endpoint: "https://push.example.com/new-device",
@@ -36,6 +45,7 @@ function stubPushEnvironment(options: {
     serviceWorker: {
       ready: Promise.resolve({
         pushManager: { subscribe: subscribeMock, getSubscription: getSubscriptionMock },
+        getNotifications: async () => options.shown ?? [],
       }),
     },
   });
@@ -154,5 +164,116 @@ describe("NotificationToggle", () => {
     const deleteCall = fetchMock.mock.calls.find((c) => c[1]?.method === "DELETE");
     expect(deleteCall).toBeDefined();
     expect(JSON.parse(deleteCall![1].body).endpoint).toBe("https://push.example.com/old-device");
+  });
+});
+
+describe("signing out", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  const endpoint = "https://push.example.com/this-device";
+
+  /** The app, signed in, on a browser that holds a subscription until it is
+   * unsubscribed. `answer` is the server's to removing it. */
+  function signedIn(
+    unsubscribe: () => Promise<boolean> = async () => true,
+    answer: () => Promise<unknown> = async () => ({ ok: true, status: 204, json: async () => ({}) })
+  ) {
+    const account = testSession();
+    localStorage.setItem("schedule-app:session", JSON.stringify(account));
+    const held = {
+      endpoint,
+      unsubscribe: vi.fn(async () => {
+        const done = await unsubscribe();
+        push.getSubscriptionMock.mockResolvedValue(null);
+        return done;
+      }),
+    };
+    const shown = { close: vi.fn() };
+    const push = stubPushEnvironment({ existingSubscription: held, shown: [shown] });
+    const server = stubCapabilityServer(account);
+    const other = server.getMockImplementation()!;
+    server.mockImplementation((url: string, init?: RequestInit) =>
+      url === "/api/push-subscriptions" ? answer() : other(url, init)
+    );
+    const removals = () => server.mock.calls.filter((c) => c[0] === "/api/push-subscriptions");
+    return { account, held, shown, push, removals };
+  }
+
+  async function signOut() {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /sign out/i }));
+    // At once, whatever happens in the background.
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
+    expect(localStorage.getItem("schedule-app:session")).toBeNull();
+  }
+
+  it("tidies up the browser and the server", async () => {
+    const { account, held, shown, removals } = signedIn();
+    render(<App />);
+    await signOut();
+    await waitFor(() => expect(shown.close).toHaveBeenCalled());
+    expect(held.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(removals()).toHaveLength(1);
+    const init = removals()[0]![1] as RequestInit;
+    expect(init).toMatchObject({ method: "DELETE", keepalive: true });
+    expect(init.headers).toMatchObject({ authorization: `Bearer ${account.token}` });
+    expect(JSON.parse(init.body as string)).toEqual({ endpoint });
+  });
+
+  it.each([
+    ["refuses", async () => ({ ok: false, status: 401, json: async () => ({ error: "Unauthorized" }) })],
+    ["can't be reached", async () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["never answers", () => new Promise<never>(() => {})],
+  ])("tidies up the browser when the server %s", async (_what, answer) => {
+    const { held, shown } = signedIn(undefined, answer);
+    render(<App />);
+    await signOut();
+    await waitFor(() => expect(held.unsubscribe).toHaveBeenCalled());
+    await waitFor(() => expect(shown.close).toHaveBeenCalled());
+  });
+
+  it("tidies up the server when the browser can't", async () => {
+    const { removals } = signedIn(async () => Promise.reject(new Error("no push service")));
+    render(<App />);
+    await signOut();
+    await waitFor(() => expect(removals()).toHaveLength(1));
+  });
+
+  it("tidies up when the app opens with nobody signed in", async () => {
+    const { held, removals } = signedIn();
+    localStorage.clear();
+    render(<App />);
+    await waitFor(() => expect(held.unsubscribe).toHaveBeenCalled());
+    expect(removals()).toEqual([]);
+  });
+
+  it("leaves everything as it is while someone is signed in", async () => {
+    const { held } = signedIn();
+    render(<App />);
+    expect(await screen.findByRole("button", { name: /turn off notifications/i })).toBeInTheDocument();
+    expect(held.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("is finished before the next person's choice is read or made", async () => {
+    let finish = () => {};
+    const { account, push } = signedIn(() => new Promise((resolve) => (finish = () => resolve(true))));
+    render(<App />);
+    await signOut();
+    const read = getExistingSubscription();
+    const made = enablePushNotifications({ ...account, userId: "u2" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(push.subscribeMock).not.toHaveBeenCalled();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ publicKey: "qUFT" }) }))
+    );
+    finish();
+    expect(await read).toBeNull();
+    await made;
+    expect(push.subscribeMock).toHaveBeenCalled();
   });
 });

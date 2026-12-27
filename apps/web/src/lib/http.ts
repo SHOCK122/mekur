@@ -55,6 +55,8 @@ export interface ApiRequest {
   /** Statuses that count as success despite being errors, e.g. a 404 on
    * an unsubscribe that the server already pruned. */
   allow?: number[];
+  /** Lets the request finish after the page is closed. */
+  keepalive?: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ export interface ApiRequest {
 export async function apiFetch(
   session: Session | null,
   path: string,
-  { method = "GET", body, capability, allow = [] }: ApiRequest = {}
+  { method = "GET", body, capability, allow = [], keepalive }: ApiRequest = {}
 ): Promise<any> {
   const headers: Record<string, string> = {};
   if (session) headers.authorization = `Bearer ${session.token}`;
@@ -76,6 +78,7 @@ export async function apiFetch(
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    ...(keepalive ? { keepalive } : {}),
   });
   if (response.status === 204 || allow.includes(response.status)) return {};
   return parseJsonOrThrow(response);
