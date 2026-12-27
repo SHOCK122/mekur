@@ -711,6 +711,22 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Simplification: a day counts as 24 hours when deciding what fits, so
         around a clock change two lines can be slightly under 48px apart,
         while they are still faint.
+- [x] **Labels on gridlines** (#116): the time, day, month, year or decade a
+      line marks, in the browser's locale (`lib/timelineLabels.ts`,
+      `TimelineLabels.tsx`). They have their own strip on the edge opposite
+      the base, outside the part that scrolls, so they never cover events or
+      the "more events" cue. When no label says which day it is, the
+      earliest day in view is pinned there; screen readers always get it as
+      text.
+      - Label text follows its line's strength on a steep curve, and never
+        rests half-faded: 150ms after the last zoom it finishes appearing or
+        disappearing. Contrast on the surface is 6.26:1 at 95% strength, the
+        least it rests at, and 7.12:1 at full strength.
+      - Which labels fit is decided by the longest text a level can have, so
+        labels don't come and go while panning.
+      - Simplification: text is always formatted in the Gregorian calendar,
+        because the lines are at the starts of its months and years. On the
+        night clocks go back, the repeated hour's two labels read the same.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

@@ -25,8 +25,9 @@ import {
   type Viewport,
 } from "../lib/timeline.js";
 import { expandOccurrences, type Occurrence } from "../lib/recurrence.js";
-import { gridLines } from "../lib/timelineGrid.js";
+import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
+import { TimelineLabels } from "./TimelineLabels.js";
 import { useZoom } from "../hooks/useZoom.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import {
@@ -60,6 +61,8 @@ const MIN_LANE_SIZE = 28;
  * same lane, so two names never run together even when they'd only
  * touch. */
 const LABEL_GAP_PX = 8;
+/** No gridline's label is longer than this. */
+const LONGEST_LABEL_REM = 10;
 /** Keyboard nudges are saved once the keys go quiet for this long, so
  * holding an arrow down is one encrypted write rather than dozens. */
 const KEYBOARD_COMMIT_DELAY_MS = 500;
@@ -442,17 +445,18 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
   }, [renderedLabels, orientation.axis]);
 
   const timeAxisPx = orientation.axis === "horizontal" ? viewportSize.width : viewportSize.height;
-  const grid = useMemo(
-    () =>
-      gridLines({
-        startMs: viewStart.getTime(),
-        endMs: viewEnd.getTime(),
-        lengthPx: timeAxisPx,
-        direction: orientation.direction,
-        timeZone: Temporal.Now.timeZoneId(),
-      }),
-    [viewStart, viewEnd, timeAxisPx, orientation.direction]
+  const gridView = useMemo(
+    (): GridView => ({
+      startMs: viewStart.getTime(),
+      endMs: viewEnd.getTime(),
+      lengthPx: timeAxisPx,
+      direction: orientation.direction,
+      timeZone: Temporal.Now.timeZoneId(),
+      beforePx: LONGEST_LABEL_REM * fontPx,
+    }),
+    [viewStart, viewEnd, timeAxisPx, orientation.direction, fontPx]
   );
+  const grid = useMemo(() => gridLines(gridView), [gridView]);
 
   const eventOrder = useMemo(() => new Map(events.map((e, i) => [e.id, i])), [events]);
 
@@ -1223,7 +1227,9 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
         </div>
       )}
 
-      <div className="timeline-frame">
+      <div className={`timeline-frame frame-base-${orientation.base}`}>
+        <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
+        <div className="timeline-stack">
         {/* Edge cues: a fade and a chevron on each edge with events hidden
             past it. Decorative; the note above says the same in words. */}
         {(["beyond", "towardBase"] as const).map((side) =>
@@ -1233,8 +1239,8 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
               className={`stack-cue stack-cue-${sides[side]}`}
               style={
                 orientation.axis === "horizontal"
-                  ? { right: 1 + scrollbarGutter }
-                  : { bottom: 1 + scrollbarGutter }
+                  ? { right: scrollbarGutter }
+                  : { bottom: scrollbarGutter }
               }
               aria-hidden="true"
             >
@@ -1463,6 +1469,7 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
               );
             })}
           </div>
+        </div>
         </div>
       </div>
     </section>

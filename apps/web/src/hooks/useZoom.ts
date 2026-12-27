@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motionAllowed } from "../lib/motion.js";
 import { zoomSpan } from "../lib/timeline.js";
 
 /** How long a button press takes to zoom. */
 const ZOOM_MS = 200;
-
-/** Whether to animate. Without a way to ask, don't. */
-function motionAllowed(): boolean {
-  return typeof window.matchMedia === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 /**
  * The timeline's span. `spanSeconds` is what is drawn; `targetSeconds` is

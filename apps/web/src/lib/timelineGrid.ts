@@ -162,6 +162,8 @@ export interface GridLine {
 
 export interface GridLevelLines {
   level: (typeof GRID_LEVELS)[number];
+  /** The distance between its lines, in px. */
+  spacing: number;
   /** 0 to 1: how far it has faded in. */
   strength: number;
   /** Thickness in px. */
@@ -178,6 +180,9 @@ export interface GridView {
   lengthPx: number;
   direction: Orientation["direction"];
   timeZone: string;
+  /** Also include lines up to this far before the view, whose labels may
+   * still reach into it. */
+  beforePx?: number;
 }
 
 /** The distance between a level's lines, in px. */
@@ -192,6 +197,7 @@ export function levelSpacing(level: GridLevelBase, view: Pick<GridView, "startMs
 export function gridLines(view: GridView): GridLevelLines[] {
   const { startMs, endMs, lengthPx, direction, timeZone } = view;
   if (!(endMs > startMs) || lengthPx <= 0) return [];
+  const fromMs = startMs - ((view.beforePx ?? 0) / lengthPx) * (endMs - startMs);
   const taken = new Set<number>();
   const result: GridLevelLines[] = [];
   for (const level of [...GRID_LEVELS].reverse()) {
@@ -199,8 +205,8 @@ export function gridLines(view: GridView): GridLevelLines[] {
     const strength = fadeStrength(spacing);
     if (strength === 0) break;
     const times = level.clock
-      ? clockTimes(level.ms, startMs, endMs, timeZone)
-      : calendarUnits(level.unit, startMs, endMs, timeZone);
+      ? clockTimes(level.ms, fromMs, endMs, timeZone)
+      : calendarUnits(level.unit, fromMs, endMs, timeZone);
     const lines: GridLine[] = [];
     for (const ms of times) {
       if (taken.has(ms)) continue;
@@ -208,7 +214,7 @@ export function gridLines(view: GridView): GridLevelLines[] {
       const fraction = (ms - startMs) / (endMs - startMs);
       lines.push({ ms, position: (direction === "forward" ? fraction : 1 - fraction) * lengthPx });
     }
-    result.unshift({ level, strength, ...lineLook(spacing), lines });
+    result.unshift({ level, strength, spacing, ...lineLook(spacing), lines });
   }
   return result;
 }
