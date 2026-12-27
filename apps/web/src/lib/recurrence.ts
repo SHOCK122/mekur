@@ -366,6 +366,27 @@ function everOccurs(options: Partial<ConstructorParameters<typeof RRule>[0]>, dt
   return occurs;
 }
 
+/**
+ * Checks the repeat of an event starting at `startTime`. Returns an error
+ * message, or null if it happens at least once. A series that never does
+ * would be saved and then be nowhere on the timeline, so it couldn't be
+ * opened again.
+ */
+export function validateRepeat(startTime: string, recurrence: RecurrenceRule | undefined): string | null {
+  if (!recurrence) return null;
+  const start = new Date(startTime);
+  if (recurrence.until && new Date(recurrence.until) < start) return "The repeat can't end before the event starts.";
+  const series = seriesRule(recurrence, start);
+  let occurs = false;
+  if (series) {
+    new RRule({ ...series.ruleOptions, dtstart: series.dtstart }).all(() => {
+      occurs = true;
+      return false;
+    });
+  }
+  return occurs ? null : "With these settings the event never happens. Change how it repeats, or when that ends.";
+}
+
 /** Adds an occurrence to a series' skip list, without duplicating it. */
 export function withSkippedOccurrence(
   skippedOccurrences: string[] | undefined,

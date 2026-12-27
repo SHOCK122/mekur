@@ -685,6 +685,30 @@ worth of dead code and fixes what the model switch broke.
       before this fix has them removed the next time the app opens signed
       out. Connections and blocks stay, because they exist only on the
       device.
+- [x] **Bug (#107): editing an event on one device undid a change made on
+      another.** A save wrote back the whole event as this device last read
+      it. Now the event is read again just before saving, and only what was
+      changed here is applied to it (`lib/mergeChanges.ts`); the edit panel
+      passes only the fields that were changed.
+      - Skipped and moved occurrences are merged one by one. When the start
+        moves, the repeat pattern and the exceptions are worked out again
+        from what is stored.
+      - A change that no longer makes sense (an end before the new start,
+        an occurrence the series no longer has, a deleted event) is not
+        saved. The message says so, and the event is read again.
+      - Not covered: both devices changing the same field, where the last
+        save wins, and two saves at the same moment. #149 is for those, and
+        can run the same merge again after the server refuses a save.
+      - Each save now makes one more request.
+- [x] **Bug (#93): a repeat that ended before it started was saved, and the
+      event couldn't be reached again.** Both forms now refuse a series
+      that never happens (`validateRepeat`): one that ends before the
+      start, also when the start is moved past the end, and one whose
+      settings match no date before the end. The same check stops two
+      devices' changes from adding up to one.
+      - Not covered (#175): events saved this way before the fix, and series that
+        lose their last occurrence on the timeline (see the known
+        limitation about `until` above).
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for
