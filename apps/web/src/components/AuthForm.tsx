@@ -9,11 +9,13 @@ import type { Session } from "../lib/session.js";
 
 interface AuthFormProps {
   onAuthenticated: (session: Session) => void;
+  /** Who is signing in again, so only the password is left to type. */
+  returningUsername?: string;
 }
 
-export function AuthForm({ onAuthenticated }: AuthFormProps) {
+export function AuthForm({ onAuthenticated, returningUsername }: AuthFormProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(returningUsername ?? "");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -111,6 +113,7 @@ export function AuthForm({ onAuthenticated }: AuthFormProps) {
               autoComplete={
                 mode === "login" ? "current-password" : "new-password"
               }
+              autoFocus={returningUsername !== undefined}
               required
               minLength={8}
             />

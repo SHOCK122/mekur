@@ -717,6 +717,11 @@ worth of dead code and fixes what the model switch broke.
       before this fix has them removed the next time the app opens signed
       out. Connections and blocks stay, because they exist only on the
       device.
+- [x] **Bug (#94): an ended session was reported as being offline.** A 401
+      for a signed-in request now shows "Your session has ended." with a
+      **Sign in again** button, whichever request finds out. The events
+      loaded before stay in view. Other server errors (429, 500) still show
+      the offline notice.
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was

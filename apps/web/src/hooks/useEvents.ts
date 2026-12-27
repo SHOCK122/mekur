@@ -10,6 +10,7 @@ import {
   type UnreadableEvent,
 } from "../lib/events.js";
 import { ChangedElsewhereError } from "../lib/mergeChanges.js";
+import { onSessionEnded, SessionEndedError } from "../lib/http.js";
 import { loadEventCache, saveEventCache } from "../lib/eventCache.js";
 import type { Session } from "../lib/session.js";
 
@@ -20,6 +21,9 @@ export interface EventsState {
   loading: boolean;
   /** True when showing the last synced copy because the network failed. */
   offline: boolean;
+  /** True once the server has refused this session. What was loaded before
+   * stays, but nothing more can be loaded or saved. */
+  sessionEnded: boolean;
   error: string | null;
   clearError: () => void;
   refresh: () => Promise<void>;
@@ -47,7 +51,13 @@ export function useEvents(session: Session): EventsState {
   const [unreadable, setUnreadable] = useState<UnreadableEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(
+    () => onSessionEnded((token) => token === session.token && setSessionEnded(true)),
+    [session]
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -58,6 +68,11 @@ export function useEvents(session: Session): EventsState {
       saveEventCache(session.userId, list.events);
       setOffline(false);
     } catch (err) {
+      // `sessionEnded` says what is wrong. The network works.
+      if (err instanceof SessionEndedError) {
+        setOffline(false);
+        return;
+      }
       // A cached copy keeps the schedule usable offline; that's a status
       // note, not a blocking error.
       const cached = loadEventCache(session.userId);
@@ -100,6 +115,7 @@ export function useEvents(session: Session): EventsState {
     unreadable,
     loading,
     offline,
+    sessionEnded,
     error,
     clearError: () => setError(null),
     refresh,
