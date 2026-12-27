@@ -57,10 +57,14 @@ export function Schedule({ session, data }: ScheduleProps) {
     else scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus();
   }
 
-  /** Closes the delete question to act on it. The opened label is about to
-   * go, so focus shouldn't return to it. */
-  function resolvePendingDelete() {
+  /** The opened label is about to go, so focus shouldn't return to it. */
+  function openerIsGoing() {
     openerRef.current = null;
+  }
+
+  /** Closes the delete question to act on it. */
+  function resolvePendingDelete() {
+    openerIsGoing();
     setPendingDelete(null);
   }
 
@@ -69,6 +73,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     if (event.recurrence) {
       setPendingDelete({ event, occurrenceStart });
     } else {
+      openerIsGoing();
       void data.remove(event.id);
     }
   }
@@ -172,7 +177,11 @@ export function Schedule({ session, data }: ScheduleProps) {
       )}
 
       {sharingEvent && (
-        <ModalDialog label="Share" onClose={() => setSharingId(null)} returnFocus={returnFocus}>
+        <ModalDialog
+          label={`Share ${sharingEvent.title || "untitled event"}`}
+          onClose={() => setSharingId(null)}
+          returnFocus={returnFocus}
+        >
           <ShareEvent session={session} event={sharingEvent} onClose={() => setSharingId(null)} />
         </ModalDialog>
       )}
@@ -187,6 +196,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           onSave={(changes) => data.change(editingEvent.id, changes)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {
+            openerIsGoing();
             setEditing(null);
             void data.leave(editingEvent.id);
           }}
@@ -198,6 +208,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             setEditing(null);
             data.clearError();
           }}
+          returnFocus={returnFocus}
         />
       )}
     </div>

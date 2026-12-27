@@ -144,6 +144,7 @@ describe("showing what was read", () => {
           onLeave={() => {}}
           onShare={() => {}}
           onClose={() => {}}
+          returnFocus={() => {}}
         />
       );
       expect(screen.getByRole("dialog")).toBeInTheDocument();
