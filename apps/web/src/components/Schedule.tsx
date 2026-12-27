@@ -1,11 +1,13 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
 import type { DecryptedEvent } from "../lib/events.js";
-import { hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
+import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
-import { Timeline } from "./Timeline.js";
+import { Timeline, type TimelineHandle } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
+import { AddedNote } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
@@ -27,6 +29,12 @@ interface Editing {
   occurrenceStart?: Date;
 }
 
+/** An event just added, and when it first happens. */
+interface Added {
+  eventId: string;
+  at: Date;
+}
+
 /**
  * The signed-in view: the timeline, the create form, and the dialogs that
  * act on a single event. Data and persistence come from useEvents; this
@@ -41,6 +49,31 @@ export function Schedule({ session, data }: ScheduleProps) {
   const [pendingDelete, setPendingDelete] = useState<{ event: DecryptedEvent; occurrenceStart?: Date } | null>(
     null
   );
+
+  /** Set after every add; becomes `outOfView` if it can't be seen. */
+  const [added, setAdded] = useState<Added | null>(null);
+  const [outOfView, setOutOfView] = useState<Added | null>(null);
+  const timelineRef = useRef<TimelineHandle>(null);
+
+  // Once the timeline has drawn the new event. Only then: the note doesn't
+  // come and go as the view moves.
+  useEffect(() => {
+    if (added && timelineRef.current && !timelineRef.current.isInView(added.eventId)) setOutOfView(added);
+  }, [added]);
+
+  // Gone once it is no longer true: the event was deleted, or moved.
+  const outOfViewEvent = outOfView && events.find((e) => e.id === outOfView.eventId);
+  const noted =
+    outOfViewEvent && firstOccurrence(outOfViewEvent)?.getTime() === outOfView.at.getTime() ? outOfView : null;
+
+  async function create(content: EventContent): Promise<boolean> {
+    setAdded(null);
+    setOutOfView(null);
+    const event = await data.create(content);
+    const at = event && firstOccurrence(event);
+    if (at) setAdded({ eventId: event.id, at });
+    return event !== null;
+  }
 
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
   const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
@@ -71,10 +104,14 @@ export function Schedule({ session, data }: ScheduleProps) {
     else scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus();
   }
 
-  /** Closes the delete question to act on it. The opened label is about to
-   * go, so focus shouldn't return to it. */
-  function resolvePendingDelete() {
+  /** The opened label is about to go, so focus shouldn't return to it. */
+  function openerIsGoing() {
     openerRef.current = null;
+  }
+
+  /** Closes the delete question to act on it. */
+  function resolvePendingDelete() {
+    openerIsGoing();
     setPendingDelete(null);
   }
 
@@ -83,6 +120,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     if (event.recurrence) {
       setPendingDelete({ event, occurrenceStart });
     } else {
+      openerIsGoing();
       void data.remove(event.id);
     }
   }
@@ -110,6 +148,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         </p>
       ) : (
         <Timeline
+          ref={timelineRef}
           events={events}
           onEditEvent={(eventId, origin, occurrenceStart) => {
             data.clearError();
@@ -120,14 +159,22 @@ export function Schedule({ session, data }: ScheduleProps) {
         />
       )}
 
-      {!loading && events.length === 0 && data.unreadable.length === 0 && (
+      {!loading && !data.sessionEnded && events.length === 0 && data.unreadable.length === 0 && (
         <p className="empty-state">No events yet. Add your first one below.</p>
       )}
 
       <NewEventForm
-        onCreate={data.create}
+        onCreate={create}
         nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
-      />
+      >
+        <AddedNote
+          at={noted?.at ?? null}
+          onShow={() => {
+            if (noted) timelineRef.current?.show(noted.eventId, noted.at);
+            setOutOfView(null);
+          }}
+        />
+      </NewEventForm>
 
       <HiddenEvents
         events={hiddenEvents}
@@ -196,7 +243,11 @@ export function Schedule({ session, data }: ScheduleProps) {
       )}
 
       {sharingEvent && (
-        <ModalDialog label="Share" onClose={() => setSharingId(null)} returnFocus={returnFocus}>
+        <ModalDialog
+          label={`Share ${sharingEvent.title || "untitled event"}`}
+          onClose={() => setSharingId(null)}
+          returnFocus={returnFocus}
+        >
           <ShareEvent session={session} event={sharingEvent} onClose={() => setSharingId(null)} />
         </ModalDialog>
       )}
@@ -211,6 +262,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           onSave={(changes) => data.change(editingEvent.id, changes)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {
+            openerIsGoing();
             setEditing(null);
             void data.leave(editingEvent.id);
           }}
@@ -222,6 +274,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             setEditing(null);
             data.clearError();
           }}
+          returnFocus={returnFocus}
         />
       )}
     </div>

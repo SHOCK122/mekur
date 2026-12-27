@@ -5,6 +5,7 @@ import { decryptEnvelope } from "@schedule-app/crypto";
 import type { EventContent } from "@schedule-app/shared";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
+import { toLocalInput } from "../src/lib/datetime.js";
 import type { Session } from "../src/lib/session.js";
 import { stubCapabilityServer, lastKeyringWrite, lastEventUpdate, type MockEvent } from "./mockServer.js";
 import { testSession } from "./testSession.js";
@@ -153,7 +154,7 @@ describe("Schedule", () => {
 
     await user.click(await screen.findByRole("button", { name: "Dinner" }));
     await user.click(await screen.findByRole("button", { name: /^share$/i }));
-    expect(await screen.findByRole("region", { name: /share dinner/i })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Share Dinner" })).toBeInTheDocument();
     expect(screen.getByLabelText(/username or one-time code/i)).toBeInTheDocument();
   });
 
@@ -201,6 +202,39 @@ describe("Schedule", () => {
       render(<Harness />);
       await user.click(await screen.findByRole("button", { name: "Gym" }));
       await user.click(screen.getByRole("button", { name: /^delete$/i }));
+      await user.click(screen.getByRole("button", { name: choice }));
+      expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
+    });
+  });
+
+  describe("focus around the edit panel", () => {
+    // Regression (#88): closing the panel left focus on <body>.
+    const start = new Date(Date.now() - HOUR).toISOString();
+    const lunch: MockEvent = { id: "00000000-0000-4000-8000-000000000033", content: { title: "Lunch", startTime: start } };
+
+    it.each(["Save", "Cancel"])("returns to the event after '%s'", async (choice) => {
+      const fetchMock = stubCapabilityServer(session, [lunch]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Lunch" }));
+      expect(screen.getByLabelText("Title")).toHaveFocus();
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Late lunch" } });
+      await user.click(screen.getByRole("button", { name: choice }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      // The stub doesn't store updates, so the event keeps its old title.
+      expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus();
+      const saved = lastEventUpdate(fetchMock, session.encryptionKey)?.title;
+      expect(saved).toBe(choice === "Save" ? "Late lunch" : undefined);
+    });
+
+    it.each([
+      { choice: "Delete", canEdit: true },
+      { choice: "Remove from my schedule", canEdit: false },
+    ])("goes to the timeline after '$choice'", async ({ choice, canEdit }) => {
+      stubCapabilityServer(session, [{ ...lunch, canEdit }]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(await screen.findByRole("button", { name: "Lunch" }));
       await user.click(screen.getByRole("button", { name: choice }));
       expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
     });
@@ -264,5 +298,111 @@ describe("Schedule", () => {
     render(<Harness />);
     await screen.findByRole("button", { name: "Standup" });
     expect(screen.queryByRole("region", { name: /on the timeline/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("adding an event outside the visible part of the timeline", () => {
+  const DAY = 24 * HOUR;
+
+  async function setup(events: MockEvent[] = []) {
+    const fetchMock = stubCapabilityServer(session, events);
+    const user = userEvent.setup();
+    render(<Harness />);
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
+    return { fetchMock, user };
+  }
+
+  const form = () => within(screen.getByRole("form", { name: "New event" }));
+  const note = () => form().getByRole("status");
+  const show = () => form().queryByRole("button", { name: "Show" });
+
+  async function add(user: ReturnType<typeof userEvent.setup>, title: string, start: Date) {
+    await user.type(form().getByLabelText("Event title"), title);
+    fireEvent.change(form().getByLabelText("Start time"), { target: { value: toLocalInput(start) } });
+    await user.click(form().getByRole("button", { name: "Add event" }));
+    await waitFor(() => expect(form().getByLabelText("Event title")).toHaveValue(""));
+  }
+
+  it("says when it is, without moving the view or focus", async () => {
+    const { user } = await setup();
+    const region = note();
+    expect(region).toBeEmptyDOMElement();
+    const start = new Date(Date.now() + 3 * DAY);
+    await add(user, "Birthday card", start);
+
+    await waitFor(() => expect(note()).toHaveTextContent(/^Added for /));
+    // The same element, so screen readers announce it.
+    expect(note()).toBe(region);
+    expect(note()).toHaveTextContent(start.toLocaleDateString(undefined, { weekday: "short" }));
+    expect(note()).toHaveTextContent(start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+    expect(form().getByRole("button", { name: "Add event" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Birthday card" })).toBeNull();
+  });
+
+  it("Show moves the timeline to it and focuses it", async () => {
+    const { user } = await setup();
+    await add(user, "Birthday card", new Date(Date.now() + 3 * DAY));
+    await user.click(await form().findByRole("button", { name: "Show" }));
+    expect(screen.getByRole("button", { name: "Birthday card" })).toHaveFocus();
+    expect(note()).toBeEmptyDOMElement();
+    expect(show()).toBeNull();
+  });
+
+  it("says nothing when it is on screen, and clears what it said before", async () => {
+    const { user } = await setup();
+    await add(user, "Birthday card", new Date(Date.now() + 3 * DAY));
+    await form().findByRole("button", { name: "Show" });
+    await add(user, "Lunch", new Date(Date.now() + HOUR));
+    expect(await screen.findByRole("button", { name: "Lunch" })).toBeInTheDocument();
+    expect(note()).toBeEmptyDOMElement();
+    expect(show()).toBeNull();
+  });
+
+  it("gives a repeating event's first occurrence, and nothing when one is on screen", async () => {
+    const { user } = await setup();
+    const start = new Date(Date.now() + 3 * DAY);
+    await user.click(form().getByRole("button", { name: /repeat/i }));
+    await add(user, "Take vitamins", start);
+    await waitFor(() =>
+      expect(note()).toHaveTextContent(start.toLocaleDateString(undefined, { weekday: "short" }))
+    );
+
+    // Began three days ago, so its first occurrence is off screen, but
+    // today's isn't.
+    await user.click(form().getByRole("button", { name: /repeat/i }));
+    await add(user, "Stretch", new Date(Date.now() - 3 * DAY + HOUR));
+    expect(await screen.findByRole("button", { name: "Stretch" })).toBeInTheDocument();
+    expect(note()).toBeEmptyDOMElement();
+  });
+
+  it("goes away when the event is deleted", async () => {
+    const { user } = await setup();
+    await add(user, "Birthday card", new Date(Date.now() + 3 * DAY));
+    await form().findByRole("button", { name: "Show" });
+    // Go there by hand, then delete it.
+    for (let i = 0; i < 12; i++) await user.click(screen.getByRole("button", { name: "Move forward in time" }));
+    expect(show()).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Birthday card" }));
+    await user.click(await screen.findByRole("button", { name: /^delete$/i }));
+    await waitFor(() => expect(note()).toBeEmptyDOMElement());
+  });
+
+  it("says so when it is hidden in a crowded stack", async () => {
+    // Added events go on top, furthest from the base, where the stack runs
+    // off the view.
+    const crowd: MockEvent[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`,
+      content: {
+        title: `Busy ${i}`,
+        startTime: new Date(Date.now() - HOUR).toISOString(),
+        endTime: new Date(Date.now() + 3 * HOUR).toISOString(),
+        rank: `b${String.fromCharCode(98 + i)}`,
+      },
+    }));
+    const { user } = await setup(crowd);
+    await screen.findByRole("button", { name: "Busy 0" });
+    await add(user, "Lunch", new Date(Date.now() + HOUR));
+    await user.click(await form().findByRole("button", { name: "Show" }));
+    expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus();
   });
 });

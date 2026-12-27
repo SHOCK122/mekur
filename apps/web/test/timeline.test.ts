@@ -17,6 +17,7 @@ import {
   stackOffsetFromScroll,
   scrollForStackOffset,
   stackOverflow,
+  nameInView,
   stackSides,
   validBases,
   isValidOrientation,
@@ -463,5 +464,26 @@ describe("occurrence shapes", () => {
     expect(seriesEndMs(moments, true)).toBeNull();
     // A moved occurrence with an end of its own still counts.
     expect(seriesEndMs([...moments, { start: at(8), end: at(11) }], undefined)).toBe(at(11).getTime());
+  });
+});
+
+describe("nameInView", () => {
+  // 1 ms per px, a view of 1000 ms, and room for three lanes.
+  const stack = { laneSize: 30, visibleSize: 90, offset: 0 };
+  const inView = (startMs: number, lane = 0, offset = 0, labelMs = 200) =>
+    nameInView({ startMs, labelMs, lane }, 1000, 1, { ...stack, offset });
+
+  it("needs a few letters before the end of the view, not the whole name", () => {
+    expect(inView(500)).toBe(true);
+    expect(inView(950)).toBe(true);
+    expect(inView(995)).toBe(false);
+    expect(inView(985, 0, 0, 10)).toBe(true);
+  });
+
+  it("needs its lane inside the visible part of the stack", () => {
+    expect(inView(500, 2)).toBe(true);
+    expect(inView(500, 3)).toBe(false);
+    expect(inView(500, 3, 30)).toBe(true);
+    expect(inView(500, 0, 30)).toBe(false);
   });
 });

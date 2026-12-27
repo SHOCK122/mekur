@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import type { RecurrenceRule } from "@schedule-app/shared";
 import {
   expandOccurrences,
   describeRecurrence,
@@ -16,6 +17,7 @@ import {
   validateRepeat,
   hasOccurrence,
   movedSeries,
+  firstOccurrence,
 } from "../src/lib/recurrence.js";
 
 describe("expandOccurrences", () => {
@@ -635,8 +637,11 @@ describe("followStart", () => {
   it("leaves alone rules it can't place, and other frequencies", () => {
     const custom = { freq: "MONTHLY" as const, interval: 1, byMonthDay: [1, 15] };
     expect(followStart(custom, at("2026-01-01T09:00Z"), at("2026-01-02T09:00Z"))).toBe(custom);
-    const weekly = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const] };
+    // Daily and weekly rules only gain a time zone (localTime.test.ts).
+    const weekly = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const], tzid: "UTC" };
     expect(followStart(weekly, at("2026-01-05T09:00Z"), at("2026-01-06T09:00Z"))).toBe(weekly);
+    const hourly = { freq: "HOURLY" as const, interval: 1 };
+    expect(followStart(hourly, at("2026-01-05T09:00Z"), at("2026-01-06T09:00Z"))).toBe(hourly);
   });
 });
 
@@ -1252,7 +1257,7 @@ describe("series with no occurrence left", () => {
   });
 
   it("moves the end only when the series is moved past it, and only as far as needed", () => {
-    expect(movedSeries(three, day(6)).recurrence).toBe(three.recurrence);
+    expect(movedSeries(three, day(6)).recurrence!.until).toBe(three.recurrence.until);
     const { recurrence } = movedSeries(three, day(9));
     const end = new Date(recurrence!.until!);
     expect([end.getHours(), end.getMinutes(), end.toDateString()]).toEqual([23, 59, new Date(day(9)).toDateString()]);
@@ -1266,5 +1271,25 @@ describe("series with no occurrence left", () => {
     const next = { ...skipped, startTime: day(6), ...movedSeries(skipped, day(6)) };
     expect(next.skippedOccurrences).toEqual([day(6)]);
     expect(expandOccurrences(next, new Date(day(1)), new Date(day(28))).map((o) => o.start.toISOString())).toEqual([day(7)]);
+  });
+});
+
+describe("firstOccurrence", () => {
+  const startTime = "2027-03-10T09:00:00.000Z"; // A Wednesday.
+
+  it("is the start of an event that doesn't repeat", () => {
+    expect(firstOccurrence({ startTime })?.toISOString()).toBe(startTime);
+  });
+
+  it("is where the rule first falls, which can be after the start", () => {
+    const recurrence: RecurrenceRule = { freq: "WEEKLY", interval: 1, byDay: ["FR"] };
+    expect(firstOccurrence({ startTime, recurrence })?.toISOString()).toBe("2027-03-12T09:00:00.000Z");
+  });
+
+  it("passes over skipped occurrences, and is null when none is left", () => {
+    const recurrence: RecurrenceRule = { freq: "DAILY", interval: 1, count: 2 };
+    const second = "2027-03-11T09:00:00.000Z";
+    expect(firstOccurrence({ startTime, recurrence, skippedOccurrences: [startTime] })?.toISOString()).toBe(second);
+    expect(firstOccurrence({ startTime, recurrence, skippedOccurrences: [startTime, second] })).toBeNull();
   });
 });

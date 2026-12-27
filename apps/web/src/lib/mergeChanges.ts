@@ -1,6 +1,14 @@
 import type { EventContent, OccurrenceOverride } from "@schedule-app/shared";
 import { validateTimes } from "./datetime.js";
-import { activeOverrides, exceptionsFollowingStart, followStart, movedSeries, validateRepeat } from "./recurrence.js";
+import {
+  activeOverrides,
+  clockChangeOnly,
+  exceptionsFollowingStart,
+  followStart,
+  movedSeries,
+  validateRepeat,
+  withClockChange,
+} from "./recurrence.js";
 
 /** A change that no longer makes sense, because the event was changed on
  * another device meanwhile. Its message is for the person making it. */
@@ -47,6 +55,18 @@ function occursAt(event: EventContent, occurrence: string): boolean {
   return activeOverrides({ ...event, occurrenceOverrides: [{ occurrence, startTime: occurrence }] }).length > 0;
 }
 
+/** Whether the end of the repeat in `changes` wasn't chosen, but moved
+ * because the series was moved past it on the timeline (see movedSeries), or
+ * moved back because that was undone. */
+function endMoved(base: EventContent, changes: Partial<EventContent>): "along" | "back" | null {
+  const { recurrence, startTime = base.startTime } = changes;
+  const [before, after] = [base.recurrence?.until, recurrence?.until];
+  if (!base.recurrence || !recurrence || !before || !after || before === after) return null;
+  if (same(movedSeries(base, startTime, { ...recurrence, until: before }).recurrence, recurrence)) return "along";
+  const undone = movedSeries({ ...base, ...changes }, base.startTime, { ...base.recurrence, until: after });
+  return same(undone.recurrence, base.recurrence) ? "back" : null;
+}
+
 /**
  * `changes` were made to `base`, the event as this device last read it.
  * Returns what to change in `latest`, the event as it is stored now, so
@@ -54,12 +74,14 @@ function occursAt(event: EventContent, occurrence: string): boolean {
  *
  * - A field changed on both devices gets this device's value.
  * - Skipped and moved occurrences are merged one by one.
- * - A moved start takes the repeat pattern and the exceptions with it, so
- *   those are worked out again from what is stored now.
+ * - A moved start takes the repeat pattern and the exceptions with it, and
+ *   so does a repeat that gains or loses its time zone, so those are
+ *   worked out again from what is stored now.
+ * - A repeat that only gained or lost its time zone wasn't chosen here:
+ *   the stored one gains or loses it too, and keeps the rest.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
- * end before the start or a repeat with no
- * occurrence left.
+ * end before the start or a repeat with no occurrence left.
  */
 export function mergeChanges(
   base: EventContent,
@@ -72,26 +94,40 @@ export function mergeChanges(
     (field) => same(base[field], latest[field])
   );
 
-  if (!seriesAsKnown && startTime !== undefined) {
-    const to = new Date(startTime);
-    const followed = base.recurrence && followStart(base.recurrence, new Date(base.startTime), to);
-    // The repeat was changed by hand, not only by moving the series.
-    const ownRule =
-      "recurrence" in changes &&
-      !same(changes.recurrence, followed) &&
-      !same(changes.recurrence, movedSeries(base, startTime).recurrence);
+  if (!seriesAsKnown && (startTime !== undefined || "recurrence" in changes)) {
+    const from = new Date(latest.startTime);
+    const to = new Date(startTime ?? latest.startTime);
+    const baseStart = new Date(base.startTime);
+    const newStart = new Date(startTime ?? base.startTime);
+    // The rule as changed here, apart from an end that only moved.
+    const moved = endMoved(base, changes);
+    const carried = moved && changes.recurrence ? { ...changes.recurrence, until: base.recurrence?.until } : changes.recurrence;
+    const clock = base.recurrence && carried && clockChangeOnly(base.recurrence, carried, baseStart, newStart);
+    const followed = base.recurrence && followStart(base.recurrence, baseStart, newStart);
+    // The repeat was changed by hand, not only by following the start or
+    // changing its clock.
+    const ownRule = "recurrence" in changes && !clock && !same(carried, followed);
     if (!ownRule) {
       delete merged.recurrence;
       if (latest.recurrence) {
-        merged.recurrence = followStart(latest.recurrence, new Date(latest.startTime), to);
+        merged.recurrence = clock
+          ? withClockChange(latest.recurrence, clock, from, to)
+          : followStart(latest.recurrence, from, to);
       }
     }
+    // Along with the start or the repeat, exceptions only change by
+    // following them. Those stored now do so instead.
     delete merged.skippedOccurrences;
     delete merged.occurrenceOverrides;
-    Object.assign(
-      merged,
-      exceptionsFollowingStart(latest, startTime, ownRule ? changes.recurrence : latest.recurrence && merged.recurrence)
-    );
+    const start = startTime ?? latest.startTime;
+    const rule = latest.recurrence && merged.recurrence;
+    // The end stored now moves too, if it still has to. Moving back only
+    // concerns the end that was moved, not one chosen on the other device.
+    const along = !ownRule && moved === "along";
+    Object.assign(merged, along ? movedSeries(latest, start, rule) : exceptionsFollowingStart(latest, start, rule));
+    if (!ownRule && moved === "back" && rule && rule.until === base.recurrence?.until) {
+      merged.recurrence = { ...rule, until: changes.recurrence?.until };
+    }
   } else if (!seriesAsKnown) {
     const added: string[] = [];
     if ("skippedOccurrences" in changes) {

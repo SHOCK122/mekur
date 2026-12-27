@@ -23,6 +23,7 @@ function handlers() {
     onLeave: vi.fn(),
     onShare: vi.fn(),
     onClose: vi.fn(),
+    returnFocus: vi.fn(),
   };
 }
 
@@ -187,14 +188,31 @@ describe("EventEditPanel", () => {
 
   it("closes on Escape, so it is dismissible from the keyboard", async () => {
     const onClose = vi.fn();
-    const user = userEvent.setup();
     render(
       <EventEditPanel {...handlers()} event={makeEvent()} onSave={vi.fn().mockResolvedValue(true)} onDelete={vi.fn()} onClose={onClose} />
     );
-    await user.keyboard("{Escape}");
+    // jsdom doesn't turn Escape into a cancel, as browsers do (see e2e/).
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
     // Closing waits for the collapse animation before unmounting.
     await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 2000 });
   }, 15_000);
+
+  it("saves once while a save is in progress, and Save keeps focus if it fails", async () => {
+    // Regression (#88): Save was natively disabled meanwhile, which drops focus.
+    let finish!: (saved: boolean) => void;
+    const onSave = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    const user = userEvent.setup();
+    render(<EventEditPanel {...handlers()} event={makeEvent()} onSave={onSave} />);
+    await user.click(screen.getByLabelText(/mark as important/i));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const saving = screen.getByRole("button", { name: "Saving…" });
+    expect(saving).toHaveAttribute("aria-disabled", "true");
+    await user.click(saving);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    finish(false);
+    expect(await screen.findByRole("button", { name: "Save" })).toHaveFocus();
+  });
 
   it("animates outward from the event that was clicked", () => {
     render(
@@ -255,7 +273,12 @@ describe("EventEditPanel", () => {
     await user.type(screen.getByLabelText(/repeat interval/i), "3");
     await user.click(screen.getByRole("button", { name: /^save$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "WEEKLY", interval: 3, byDay: ["MO", "WE"] });
+    expect(onSave.mock.calls[0]![0].recurrence).toEqual({
+      freq: "WEEKLY",
+      interval: 3,
+      byDay: ["MO", "WE"],
+      tzid: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
   });
 
   it("lists skipped occurrences and restores one", async () => {
@@ -434,7 +457,7 @@ describe("EventEditPanel", () => {
       expect(screen.getByLabelText(/repeat on/i)).toBeInTheDocument();
     });
 
-    it("drops the pattern when the unit changes away from months", async () => {
+    it("drops the pattern, but not the zone, when the unit changes from months to weeks", async () => {
       const onSave = vi.fn().mockResolvedValue(true);
       const user = userEvent.setup();
       const event = makeEvent({
@@ -446,7 +469,7 @@ describe("EventEditPanel", () => {
       await user.selectOptions(screen.getByLabelText(/repeat unit/i), "WEEKLY");
       await user.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
-      expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "WEEKLY", interval: 1 });
+      expect(onSave.mock.calls[0]![0].recurrence).toEqual({ freq: "WEEKLY", interval: 1, tzid: zone });
     });
 
     it("shows a rule that matches no offered pattern as it is, and keeps it", async () => {
