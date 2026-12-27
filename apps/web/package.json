@@ -16,6 +16,7 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "rrule": "^2.8.1",
+    "temporal-polyfill": "^1.0.9",
     "workbox-core": "^7.4.1",
     "workbox-precaching": "^7.4.1"
   },

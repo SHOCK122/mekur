@@ -41,14 +41,30 @@ describe("wallClockAsUtc / instantFromWallClock", () => {
   });
 });
 
-describe("wallClockConverter", () => {
-  it("agrees with instantFromWallClock across a year of hourly readings, DST changes included", () => {
-    for (const tz of ["America/New_York", "Australia/Lord_Howe", "Europe/London"]) {
-      const convert = wallClockConverter(tz);
-      for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 30 * 60_000) {
-        const wall = new Date(t);
-        expect(convert(wall).getTime()).toBe(instantFromWallClock(wall, tz).getTime());
-      }
-    }
+describe("fixed results around clock changes", () => {
+  it.each([
+    // Zones more than 12 hours from UTC, on the night clocks change.
+    ["Pacific/Auckland", "2027-09-26T02:00", "2027-09-25T14:00:00.000Z", "skipped, so 03:00"],
+    ["Pacific/Auckland", "2027-09-26T01:59", "2027-09-25T13:59:00.000Z", "just before the skip"],
+    ["Pacific/Auckland", "2027-09-26T03:00", "2027-09-25T14:00:00.000Z", "just after the skip"],
+    ["Pacific/Auckland", "2027-04-04T02:30", "2027-04-03T13:30:00.000Z", "twice, so the earlier"],
+    ["Pacific/Chatham", "2027-09-26T03:00", "2027-09-25T14:15:00.000Z", "skipped, so 04:00"],
+    ["Antarctica/McMurdo", "2027-09-26T02:00", "2027-09-25T14:00:00.000Z", "as Auckland"],
+    ["America/New_York", "2027-03-14T02:30", "2027-03-14T07:30:00.000Z", "skipped, so 03:30"],
+    ["America/New_York", "2027-11-07T01:30", "2027-11-07T05:30:00.000Z", "twice, so the earlier"],
+    ["America/New_York", "2027-11-07T02:00", "2027-11-07T07:00:00.000Z", "just after the repeat"],
+    // Part-hour offsets, and a change of half an hour.
+    ["Asia/Kathmandu", "2027-06-01T09:00", "2027-06-01T03:15:00.000Z", "UTC+5:45"],
+    ["Australia/Lord_Howe", "2027-10-03T02:15", "2027-10-02T15:45:00.000Z", "skipped, so 02:45"],
+  ])("%s %s is %s (%s)", (timeZone, wall, instant) => {
+    const reading = new Date(`${wall}:00Z`);
+    expect(instantFromWallClock(reading, timeZone).toISOString()).toBe(instant);
+    expect(wallClockConverter(timeZone)(reading).toISOString()).toBe(instant);
+  });
+
+  it("passes an invalid date through", () => {
+    const invalid = new Date(NaN);
+    expect(instantFromWallClock(invalid, "UTC").getTime()).toBeNaN();
+    expect(wallClockAsUtc(invalid, "UTC").getTime()).toBeNaN();
   });
 });
