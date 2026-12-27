@@ -815,7 +815,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [x] **A timeline as wide as the window** (#119), in every layout, with a
       margin of 12 to 64px. The header, forms and messages stay at most
       35rem wide, along the same left edge. On phones the margins and the
-      card's padding are smaller, which gives the timeline 340px instead of
+      card's padding are smaller, which gives the timeline about 330px instead of
       284px at 390px.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
