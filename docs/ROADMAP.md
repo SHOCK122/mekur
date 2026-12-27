@@ -697,6 +697,20 @@ The issues, their order and what they share are in
 [`plans/core-features.md`](plans/core-features.md). The timeline work that
 is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 
+- [x] **Gridlines** (#115): lines at local midnights, and between them every
+      12 hours, 6 hours, hour, 15 minutes or minute, as the zoom allows;
+      zoomed out, at the starts of months, years and decades
+      (`lib/timelineGrid.ts`, drawn by `TimelineGrid.tsx`). Lines of one
+      level are at least 48px apart, and a level fades in up to 72px. Both
+      follow the exact span, never a timer or the scales' steps.
+      - Thickness and shade follow the spacing too, so the finest level is
+        always thin. A fixed thickness per level was tried: zoomed to a
+        year, every month line was heavy.
+      - A skipped hour has no line and a repeated one has two. For steps
+        longer than an hour, a repeated midnight has one line.
+      - Simplification: a day counts as 24 hours when deciding what fits, so
+        around a clock change two lines can be slightly under 48px apart,
+        while they are still faint.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

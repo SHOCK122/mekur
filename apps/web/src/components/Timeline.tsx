@@ -25,6 +25,8 @@ import {
   type Viewport,
 } from "../lib/timeline.js";
 import { expandOccurrences, type Occurrence } from "../lib/recurrence.js";
+import { gridLines } from "../lib/timelineGrid.js";
+import { TimelineGrid } from "./TimelineGrid.js";
 import { useZoom } from "../hooks/useZoom.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import {
@@ -438,6 +440,19 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
     for (const label of labels) observer.observe(label);
     return () => observer.disconnect();
   }, [renderedLabels, orientation.axis]);
+
+  const timeAxisPx = orientation.axis === "horizontal" ? viewportSize.width : viewportSize.height;
+  const grid = useMemo(
+    () =>
+      gridLines({
+        startMs: viewStart.getTime(),
+        endMs: viewEnd.getTime(),
+        lengthPx: timeAxisPx,
+        direction: orientation.direction,
+        timeZone: Temporal.Now.timeZoneId(),
+      }),
+    [viewStart, viewEnd, timeAxisPx, orientation.direction]
+  );
 
   const eventOrder = useMemo(() => new Map(events.map((e, i) => [e.id, i])), [events]);
 
@@ -1251,6 +1266,12 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
               height: orientation.axis === "horizontal" ? viewport.height : undefined,
             }}
           >
+            <TimelineGrid
+              levels={grid}
+              axis={orientation.axis}
+              depth={orientation.axis === "horizontal" ? viewport.height : viewport.width}
+            />
+
             {/* Present indicator */}
             {nowFraction >= 0 && nowFraction <= 1 && (
               <div
