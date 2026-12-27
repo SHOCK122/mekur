@@ -104,7 +104,8 @@ button:hover {
   background: var(--accent-hover);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"]:not(.header-link) {
   opacity: 0.6;
   cursor: default;
 }
@@ -153,6 +154,21 @@ button:disabled {
   padding-bottom: 1.5rem;
   margin-bottom: 1.5rem;
   border-bottom: 1px solid var(--border);
+}
+
+.added-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  /* Always there, so the page doesn't move when it is filled. */
+  min-height: 1.75rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.added-note p {
+  margin: 0;
 }
 
 .repeat-toggle {
@@ -222,7 +238,8 @@ button:disabled {
   margin-top: 0.15rem;
 }
 
-.offline-banner {
+.offline-banner,
+.session-ended {
   background: #fff7e6;
   color: #8a5a00;
   border: 1px solid #f0dca3;
@@ -230,6 +247,14 @@ button:disabled {
   padding: 0.5rem 0.75rem;
   font-size: 0.85rem;
   margin: 0 0 1rem;
+}
+
+.session-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .empty-state {
@@ -486,8 +511,6 @@ button:disabled {
 
 .timeline-viewport {
   position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   height: 320px;
   overflow: hidden;
@@ -518,10 +541,76 @@ button:disabled {
   text-decoration: none;
 }
 
+/* The labels' strip and the events, side by side: the strip is always on
+   the edge opposite the base. */
+.timeline-frame {
+  display: flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.frame-base-bottom {
+  flex-direction: column;
+}
+
+.frame-base-top {
+  flex-direction: column-reverse;
+}
+
+.frame-base-left {
+  flex-direction: row-reverse;
+}
+
 /* Positions the cues over the viewport's edges without being inside the
    scrolling box, so they stay put while it scrolls. */
-.timeline-frame {
+.timeline-stack {
   position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline-labels {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  /* 6.26:1 on the surface at 95% strength, the least that text rests at. */
+  color: #55585f;
+  pointer-events: none;
+  user-select: none;
+}
+
+.frame-base-bottom .timeline-labels,
+.frame-base-top .timeline-labels {
+  height: 1.3rem;
+}
+
+.timeline-label {
+  position: absolute;
+  white-space: nowrap;
+  /* A finer line may run behind the text. */
+  background: var(--surface);
+}
+
+.timeline-label-pinned > span {
+  display: block;
+}
+
+.frame-base-bottom .timeline-label,
+.frame-base-top .timeline-label {
+  top: 0.15rem;
+}
+
+.frame-base-left .timeline-label,
+.frame-base-right .timeline-label {
+  left: 4px;
+}
+
+.timeline-label-sample {
+  position: absolute;
+  visibility: hidden;
 }
 
 .stack-cue {
@@ -533,44 +622,43 @@ button:disabled {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  /* Inside the viewport's 1px border. */
   --cue-depth: 28px;
 }
 
 .stack-cue-top,
 .stack-cue-bottom {
-  left: 1px;
-  right: 1px;
+  left: 0;
+  right: 0;
   height: var(--cue-depth);
 }
 
 .stack-cue-left,
 .stack-cue-right {
-  top: 1px;
-  bottom: 1px;
+  top: 0;
+  bottom: 0;
   width: var(--cue-depth);
 }
 
 .stack-cue-top {
-  top: 1px;
+  top: 0;
   border-radius: var(--radius) var(--radius) 0 0;
   background: linear-gradient(to bottom, var(--surface) 30%, transparent);
 }
 
 .stack-cue-bottom {
-  bottom: 1px;
+  bottom: 0;
   border-radius: 0 0 var(--radius) var(--radius);
   background: linear-gradient(to top, var(--surface) 30%, transparent);
 }
 
 .stack-cue-left {
-  left: 1px;
+  left: 0;
   border-radius: var(--radius) 0 0 var(--radius);
   background: linear-gradient(to right, var(--surface) 30%, transparent);
 }
 
 .stack-cue-right {
-  right: 1px;
+  right: 0;
   border-radius: 0 var(--radius) var(--radius) 0;
   background: linear-gradient(to left, var(--surface) 30%, transparent);
 }
@@ -617,6 +705,28 @@ button:disabled {
   width: 100%;
   height: 100%;
   min-height: 100%;
+}
+
+/* Behind the events: they are positioned later in the same stacking
+   context. */
+.timeline-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.grid-line {
+  fill: none;
+  stroke: #8b9099;
+}
+
+@media (forced-colors: active) {
+  .grid-line {
+    stroke: CanvasText;
+  }
 }
 
 .present-indicator {
@@ -799,15 +909,28 @@ button:disabled {
 
 /* ---- Edit panel ---- */
 
+/* A modal <dialog> filling the window, which does its own dimming so that
+   it can fade, and scrolls when the panel is taller than the window. */
 .edit-overlay {
-  position: fixed;
-  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
   background: rgba(0, 0, 0, 0);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 50;
+  color: inherit;
+  overflow: auto;
   transition: background 180ms ease;
+}
+
+.edit-overlay[open] {
+  display: flex;
+}
+
+.edit-overlay::backdrop {
+  background: none;
 }
 
 .edit-overlay-open {
@@ -815,6 +938,8 @@ button:disabled {
 }
 
 .edit-panel {
+  /* Centred, but never cut off at the top, as align-items would. */
+  margin: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

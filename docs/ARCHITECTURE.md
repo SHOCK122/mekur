@@ -236,7 +236,8 @@ What exists today:
    network.
 2. **Event data, read-only** -- the last synced, decrypted event list is
    cached in `localStorage`. If loading fails, the cached copy is shown
-   with an offline notice.
+   with an offline notice. If the server refuses the session instead, the
+   page says that it has ended and offers to sign in again.
 
 What does **not** exist: offline *edits*. An earlier version of this
 document described a mutation queue (`mutationQueue.ts`, `sync.ts`); that
@@ -253,9 +254,21 @@ roadmap Phase 9, to this design:
 - Not a CRDT: an event has one logical writer at a time, so there is no
   concurrent multi-writer merge to perform.
 
+Online edits follow the same rule as far as they can without the server's
+help: a save reads the event again first and applies only what was changed
+here (`lib/mergeChanges.ts`). Two saves at the same moment can still
+overwrite each other (#149).
+
 Note that the offline cache holds **decrypted** content. Encrypting it
 would add nothing while the encryption key sits beside it in the same
-storage; that is fixed together with key storage in Phase 11.
+storage; that is fixed together with key storage in Phase 11. So while
+someone is signed in, anyone who can use that browser can read their events
+without a password.
+
+Signing out removes the keys and the cached events of every account from
+the device, and a refresh that is still under way stores nothing afterwards.
+Connections and blocks stay, in readable form: they exist only on the
+device, so removing them would lose them.
 
 ## Client
 

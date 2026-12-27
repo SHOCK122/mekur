@@ -1,3 +1,4 @@
+import type { RecurrenceRule } from "@schedule-app/shared";
 import { rankBetween } from "./fractionalRank.js";
 import { occupiedUntil } from "./timeline.js";
 import type { Orientation, Viewport, Placement, Placeable } from "./timeline.js";
@@ -356,6 +357,10 @@ export interface TimelineChange {
   /** Absent for open-ended. */
   endTime?: string;
   rank?: string;
+  /** The series' rule, when these times were worked out for one that has
+   * gained its time zone (startingUnderPointer). Otherwise it follows the
+   * start. */
+  recurrence?: RecurrenceRule;
 }
 
 /** The fields a timeline change can touch. */
@@ -377,7 +382,8 @@ const CHANGED_FIELDS = [
  * monthly/yearly pattern follows a moved start ("the third Tuesday",
  * dragged a day later, becomes "the third Wednesday"), exactly as in the
  * editor; otherwise the moved start wouldn't be an occurrence of its own
- * series and would vanish mid-drag. Skips and moves follow too
+ * series and would vanish mid-drag. A daily or weekly series gains its
+ * time zone, if it had none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
  * them.
  *
@@ -405,8 +411,9 @@ export function applyTimelineChange<T extends TimelineFields>(
     return { ...ranked, occurrenceOverrides };
   }
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
-  if (!event.recurrence || change.startTime === event.startTime) return moved;
-  const recurrence = followStart(event.recurrence, new Date(event.startTime), new Date(change.startTime));
+  if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;
+  const recurrence =
+    change.recurrence ?? followStart(event.recurrence, new Date(event.startTime), new Date(change.startTime));
   return { ...moved, ...exceptionsFollowingStart(event, change.startTime, recurrence), recurrence };
 }
 

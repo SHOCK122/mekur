@@ -59,10 +59,15 @@ export async function loadKeyring(session: Session): Promise<Keyring> {
   return keyring;
 }
 
+/** The keyring as last loaded, or loaded now if it hasn't been. */
+export async function knownKeyring(session: Session): Promise<Keyring> {
+  return cache?.token === session.token ? cache.keyring : loadKeyring(session);
+}
+
 /** This account's entry for an event, from the cached keyring if one is
  * loaded. */
 export async function findEntry(session: Session, eventId: string): Promise<KeyringEntry | null> {
-  const keyring = cache?.token === session.token ? cache.keyring : await loadKeyring(session);
+  const keyring = await knownKeyring(session);
   return keyring.entries.find((e) => e.eventId === eventId) ?? null;
 }
 

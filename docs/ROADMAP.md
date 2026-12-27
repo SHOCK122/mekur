@@ -456,15 +456,15 @@ worth of dead code and fixes what the model switch broke.
         at 20:00 in New York (01:00 UTC on the 1st) repeated on every
         month's last day instead of skipping short months. Rules now carry
         an optional **`tzid`** and are evaluated on that zone's wall clock
-        (`lib/zonedTime.ts`, `Intl` only; DST gaps resolve forward,
+        (`lib/zonedTime.ts`, using Temporal; DST gaps resolve forward,
         repeated hours to the earlier one). Every monthly/yearly rule the
         editor writes sets it to the creator's zone, and patterns are read
         in the rule's zone when someone elsewhere edits or drags it, so
         everyone sharing the event sees the same instants. Rules without
         one run in UTC exactly as before -- adding a zone to existing
         series would move their post-DST occurrences by an hour and orphan
-        their skipped dates. DST drift for plain daily/weekly repeats
-        remains, under "Timezone edge cases" in the backlog. Privacy note:
+        their skipped dates. (Daily and weekly repeats have a zone too
+        since #96, below.) Privacy note:
         the zone travels inside the encrypted content, so the server
         learns nothing, but everyone the event is shared with learns the
         time zone it was set in -- inherent in "09:00 on the first Monday,
@@ -486,8 +486,9 @@ worth of dead code and fixes what the model switch broke.
         walk is paid once, not on every render.
       - Found in review: validation ran on every expansion (every pan
         frame), so it is memoised per rule object; zoned expansion
-        confirms each occurrence's offset with the previous one's instead
-        of a full search, halving the `Intl` work.
+        confirmed each occurrence's offset with the previous one's instead
+        of a full search, halving the `Intl` work. Temporal has since
+        replaced both, and is about twice as fast.
 - [x] **Single-occurrence overrides** (iCalendar `RECURRENCE-ID`): move
       one occurrence without splitting the series by hand. Opening an
       occurrence of a series you can edit offers "Change: every occurrence
@@ -593,6 +594,38 @@ worth of dead code and fixes what the model switch broke.
       - Known limitation: a daily, hourly or minutely series with chosen
         weekdays that repeats every few units leaves its exceptions where
         they are, since its phase doesn't follow weeks.
+- [x] **Daily and weekly repeats keep their local time** (#96). They store
+      `tzid` too, so "every day at 07:00" stays at 07:00 when the clocks
+      change. Hourly and minutely repeats have no zone: on a wall clock
+      they would lose an hour on the night clocks go back.
+      - A series saved without a zone gains this device's when its repeat
+        or start is edited, in the panel or on the timeline
+        (`withLocalTime`, `followStart`). Until then it stays as it was.
+      - Its skips and moves go along with their occurrences, also when the
+        start stays or something else about the repeat changes. Moved
+        occurrences stay at the times they were moved to.
+      - Chosen weekdays were read in UTC, and are renamed to the local days
+        they fell on. Exception: every few weeks, on days that end up in
+        different weeks than they were in together, can't be said in local
+        days, so such a rule stays without a zone. The editor never wrote
+        one.
+      - On the timeline the occurrence that was picked up stays under the
+        pointer, or moves one step per key press, and the start is worked
+        out from it (`startingUnderPointer`). Moving the start by the same
+        amount put it an hour off when the clocks change between the two.
+      - Known limitation: a monthly or yearly series still moves by the
+        pointer's distance, so an occurrence dragged across a change of
+        clocks can land an hour from where it was dropped.
+      - Known limitation: when a series starting in the hour the clocks skip
+        is moved, a skip on that one night doesn't go along.
+      - When another device changed the repeat meanwhile, only the zone is
+        added to it, or taken away by an undo; the rest of it stays
+        (`mergeChanges`).
+      - A local time the clocks skip moves forward (02:30 becomes 03:30),
+        as for monthly repeats. RFC 5545 says both that and to leave it
+        out; a daily reminder shouldn't vanish for a day.
+      - Expansion is compared with plain `rrule` for 1,500 random rules
+        (`recurrenceComparison.test.ts`).
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on
@@ -677,6 +710,53 @@ worth of dead code and fixes what the model switch broke.
         the button names. And if the refresh after a save fails, the
         cached copy from before it is shown, so Undo reports "changed
         since"; the screen shows the old times then too.
+- [x] **Bug (#92): signing out left the decrypted events in the browser's
+      storage.** Signing out now removes them, also those of accounts that
+      used the browser before. A refresh still under way at sign-out, here
+      or in another tab, stores nothing afterwards. Whoever signed out
+      before this fix has them removed the next time the app opens signed
+      out. Connections and blocks stay, because they exist only on the
+      device.
+- [x] **Bug (#94): an ended session was reported as being offline.** A 401
+      for a signed-in request now shows "Your session has ended." with a
+      **Sign in again** button, whichever request finds out. The events
+      loaded before stay in view. Other server errors (429, 500) still show
+      the offline notice.
+- [x] **Bug (#107): editing an event on one device undid a change made on
+      another.** A save wrote back the whole event as this device last read
+      it. Now the event is read again just before saving, and only what was
+      changed here is applied to it (`lib/mergeChanges.ts`); the edit panel
+      passes only the fields that were changed.
+      - Skipped and moved occurrences are merged one by one. When the start
+        moves, the repeat pattern and the exceptions are worked out again
+        from what is stored.
+      - A change that no longer makes sense (an end before the new start,
+        an occurrence the series no longer has, a deleted event) is not
+        saved. The message says so, and the event is read again.
+      - Not covered: both devices changing the same field, where the last
+        save wins, and two saves at the same moment. #149 is for those, and
+        can run the same merge again after the server refuses a save.
+      - Each save now makes one more request.
+- [x] **Bug (#93): a repeat that ended before it started was saved, and the
+      event couldn't be reached again.** Both forms now refuse a series
+      that never happens (`validateRepeat`): one that ends before the
+      start, also when the start is moved past the end, and one whose
+      settings match no date before the end. The same check stops two
+      devices' changes from adding up to one.
+      - Not covered (#175): events saved this way before the fix, and series that
+        lose their last occurrence on the timeline (see the known
+        limitation about `until` above).
+- [x] **Say when an added event is out of view** (#89). When its name can't
+      be seen on the timeline, a line under the form says when it is
+      ("Added for Wed 30 Dec, 09:00"), with a **Show** button that moves the
+      timeline there and focuses it. The timeline never moves by itself, so
+      someone adding several events keeps their place.
+      - Out of view also means hidden in a crowded stack, which is where a
+        new event starts: on top, furthest from the base.
+      - A repeating event counts as in view when any occurrence is.
+        Otherwise the line gives the first one.
+      - It is decided once, when the event is added. The line goes with the
+        next add, with Show, or when the event is moved or deleted.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for
@@ -696,6 +776,36 @@ The issues, their order and what they share are in
 [`plans/core-features.md`](plans/core-features.md). The timeline work that
 is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 
+- [x] **Gridlines** (#115): lines at local midnights, and between them every
+      12 hours, 6 hours, hour, 15 minutes or minute, as the zoom allows;
+      zoomed out, at the starts of months, years and decades
+      (`lib/timelineGrid.ts`, drawn by `TimelineGrid.tsx`). Lines of one
+      level are at least 48px apart, and a level fades in up to 72px. Both
+      follow the exact span, never a timer or the scales' steps.
+      - Thickness and shade follow the spacing too, so the finest level is
+        always thin. A fixed thickness per level was tried: zoomed to a
+        year, every month line was heavy.
+      - A skipped hour has no line and a repeated one has two. For steps
+        longer than an hour, a repeated midnight has one line.
+      - Simplification: a day counts as 24 hours when deciding what fits, so
+        around a clock change two lines can be slightly under 48px apart,
+        while they are still faint.
+- [x] **Labels on gridlines** (#116): the time, day, month, year or decade a
+      line marks, in the browser's locale (`lib/timelineLabels.ts`,
+      `TimelineLabels.tsx`). They have their own strip on the edge opposite
+      the base, outside the part that scrolls, so they never cover events or
+      the "more events" cue. When no label says which day it is, the
+      earliest day in view is pinned there; screen readers always get it as
+      text.
+      - Label text follows its line's strength on a steep curve, and never
+        rests half-faded: 150ms after the last zoom it finishes appearing or
+        disappearing. Contrast on the surface is 6.26:1 at 95% strength, the
+        least it rests at, and 7.12:1 at full strength.
+      - Which labels fit is decided by the longest text a level can have, so
+        labels don't come and go while panning.
+      - Simplification: text is always formatted in the Gregorian calendar,
+        because the lines are at the starts of its months and years. On the
+        night clocks go back, the repeated hour's two labels read the same.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to
@@ -839,14 +949,19 @@ re-decrypted.
       - Validation issues have different codes, extra fields and wording.
         `path` and `message`, all the web client reads, are unchanged in
         shape and now documented in `openapi.ts`.
-- [ ] `vite-plugin-pwa` 1 -> 2 (moderate, in its `workbox-build` /
-      `glob` / `minimatch` dependencies). Build-time only; nothing from it
-      ships to users. Major upgrade.
+- [x] `vite-plugin-pwa` 1 -> 2. The built app is byte-for-byte the same,
+      and the app shell still loads offline.
+      - **The moderate advisories it was meant to clear remain**, in its
+        `workbox-build` / `glob` / `minimatch` dependencies: 2.0.0 still
+        uses `workbox-build` 7.4.1, the newest release, which needs `glob`
+        11. They go away once `workbox-build` moves to a fixed `glob`.
+        Build-time only: `glob` and `minimatch` don't ship to users, and
+        `npm audit --omit=dev` doesn't list them.
 
 ## Backlog (optional, deliberately deferred)
 
 - CalDAV import/export; Google/Microsoft sync (off by default)
-- Timezone edge cases (DST transitions), i18n
+- i18n
 - Native push (with the mobile apps, above)
 - Background job queue -- nothing is slow enough to need one yet
 - Advertising, the last priority: opt-in, shopping lists only, users

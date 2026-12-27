@@ -8,8 +8,10 @@ import {
 } from "@schedule-app/shared";
 import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
+import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
+  knownKeyring,
   loadKeyring,
   findEntry,
   addKeyringEntry,
@@ -43,18 +45,24 @@ export function toContent(event: DecryptedEvent, changes: Partial<EventContent> 
   return storedContent(content, changes);
 }
 
+interface EventList {
+  events: DecryptedEvent[];
+  unreadable: UnreadableEvent[];
+}
+
 /**
  * Events under the capability model. Note there is no "list my events"
  * call: the server cannot answer that. The keyring supplies which events
  * exist and the tokens to read them, and this batch-reads them.
  */
-export async function listEvents(
-  session: Session
-): Promise<{ events: DecryptedEvent[]; unreadable: UnreadableEvent[] }> {
-  const keyring = await loadKeyring(session);
+export async function listEvents(session: Session): Promise<EventList> {
+  return readEntries(session, (await loadKeyring(session)).entries);
+}
+
+async function readEntries(session: Session, held: KeyringEntry[]): Promise<EventList> {
   const events: DecryptedEvent[] = [];
   const unreadable: UnreadableEvent[] = [];
-  const entries = keyring.entries.filter(isPresentable);
+  const entries = held.filter(isPresentable);
   if (entries.length === 0) return { events, unreadable };
 
   const body = await apiFetch(session, "/events/batch-read", {
@@ -70,14 +78,14 @@ export async function listEvents(
     byId.set(id, [...(byId.get(id) ?? []), entry]);
   }
   for (const record of body.events as { id: string; envelope: EncryptedEnvelope; updatedAt?: string }[]) {
-    const held = byId.get(record.id);
-    if (!held?.[0]) continue;
+    const matches = byId.get(record.id);
+    if (!matches?.[0]) continue;
     const { updatedAt } = record;
-    const working = held.filter((e) => opens(record.envelope, e.eventKey));
+    const working = matches.filter((e) => opens(record.envelope, e.eventKey));
     const entry = working.find((e) => e.editToken) ?? working[0];
     // One event that can't be read must not blank the whole calendar.
     if (!entry) {
-      unreadable.push({ id: held[0].eventId, updatedAt });
+      unreadable.push({ id: matches[0].eventId, updatedAt });
       continue;
     }
     const { eventId: id } = entry;
@@ -116,8 +124,36 @@ async function editableEntry(session: Session, eventId: string, action: string):
   return entry;
 }
 
-export async function updateEvent(session: Session, eventId: string, content: EventContent): Promise<void> {
+/** An event as it is stored now. */
+async function readEvent(session: Session, eventId: string): Promise<DecryptedEvent> {
+  const { entries } = await knownKeyring(session);
+  const id = eventId.toLowerCase();
+  const { events, unreadable } = await readEntries(
+    session,
+    entries.filter((e) => e.eventId.toLowerCase() === id)
+  );
+  if (events[0]) return events[0];
+  throw new ChangedElsewhereError(
+    unreadable.length > 0
+      ? "This event was changed on another device and can't be read any more, so your change wasn't saved."
+      : "This event has been deleted, so your change wasn't saved."
+  );
+}
+
+/**
+ * Saves `changes`, made to `base`: the event as this device last read it.
+ * They are applied to the event as it is stored now, so what another device
+ * changed meanwhile stays (see mergeChanges).
+ */
+export async function updateEvent(
+  session: Session,
+  base: DecryptedEvent,
+  changes: Partial<EventContent>
+): Promise<void> {
+  const eventId = base.id;
   const entry = await editableEntry(session, eventId, "edit");
+  const latest = await readEvent(session, eventId);
+  const content = toContent(latest, mergeChanges(base, changes, latest));
   await apiFetch(session, `/events/${eventId}`, {
     method: "PUT",
     capability: entry.editToken,

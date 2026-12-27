@@ -240,6 +240,6 @@ describe("events under the capability model", () => {
   it("refuses to edit an event the keyring holds no edit capability for", async () => {
     const server = keyringServer([{ eventId: "00000000-0000-4000-8000-0000000000e1", viewToken: "vt", eventKey: "k", addedAt: "x" }], 1);
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (u: string, i?: RequestInit) => server.handle(u, i)));
-    await expect(updateEvent(session, "00000000-0000-4000-8000-0000000000e1", content("nope"))).rejects.toThrow(/permission/i);
+    await expect(updateEvent(session, { ...content("Held"), id: "00000000-0000-4000-8000-0000000000e1", canEdit: false }, { title: "nope" })).rejects.toThrow(/permission/i);
   }, 20_000);
 });

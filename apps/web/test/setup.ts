@@ -1,4 +1,8 @@
 import "@testing-library/jest-dom/vitest";
+import { ensureTemporal } from "../src/lib/temporal.js";
+
+// Node 22 has no Temporal.
+await ensureTemporal();
 
 // jsdom has no PointerEvent, so `fireEvent.pointerMove(el, { clientX })`
 // dispatched a plain Event and the coordinates were silently dropped:

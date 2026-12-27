@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import type { EventContent } from "@schedule-app/shared";
+import { ChangedElsewhereError, mergeChanges } from "../src/lib/mergeChanges.js";
+import { applyTimelineChange, changedFields } from "../src/lib/timelineInteraction.js";
+import { exceptionsFollowingStart, withOverride, withSkippedOccurrence, withoutSkippedOccurrence } from "../src/lib/recurrence.js";
+
+const day = (d: number, h = 9) => `2026-08-0${d}T${String(h).padStart(2, "0")}:00:00.000Z`;
+const dentist: EventContent = { title: "Dentist", startTime: day(1), endTime: day(1, 10) };
+const standup: EventContent = { ...dentist, title: "Standup", recurrence: { freq: "DAILY", interval: 1 } };
+
+/** The event after both devices saved, the one with `mine` last. */
+const both = (base: EventContent, theirs: Partial<EventContent>, mine: Partial<EventContent>): EventContent => {
+  const latest = { ...base, ...theirs };
+  return { ...latest, ...mergeChanges(base, mine, latest) };
+};
+const drag = (base: EventContent, startTime: string, endTime: string) =>
+  changedFields(base, applyTimelineChange(base, { startTime, endTime }, null));
+
+describe("mergeChanges", () => {
+  it("changes nothing about a save when no other device did", () => {
+    const base = { ...standup, skippedOccurrences: [day(3)] };
+    const mine = drag(base, day(1, 11), day(1, 12));
+    expect(mergeChanges(base, mine, base)).toEqual(mine);
+  });
+
+  it("keeps fields only the other device changed", () => {
+    expect(both(dentist, { title: "Dentist, Elm Street", important: true }, { startTime: day(1, 8) })).toEqual({
+      title: "Dentist, Elm Street", important: true, startTime: day(1, 8), endTime: day(1, 10),
+    });
+    expect(both(dentist, { endTime: undefined }, { important: true }).endTime).toBeUndefined();
+  });
+
+  it("keeps skips made on both devices, and restores only the one restored here", () => {
+    const base = { ...standup, skippedOccurrences: [day(2), day(3)] };
+    const skip = { skippedOccurrences: withSkippedOccurrence(base.skippedOccurrences, new Date(day(4))) };
+    const theirs = { skippedOccurrences: withSkippedOccurrence(base.skippedOccurrences, new Date(day(5))) };
+    expect(both(base, theirs, skip).skippedOccurrences).toEqual([day(2), day(3), day(5), day(4)]);
+    const restore = { skippedOccurrences: withoutSkippedOccurrence(base.skippedOccurrences, new Date(day(2))) };
+    expect(both(base, theirs, restore).skippedOccurrences).toEqual([day(3), day(5)]);
+    expect(both(base, { skippedOccurrences: [day(3)] }, skip).skippedOccurrences).toEqual([day(3), day(4)]);
+  });
+
+  it("keeps occurrences moved on both devices; the same one goes where it was moved here", () => {
+    const move = (d: number, h: number) => ({
+      occurrenceOverrides: withOverride(undefined, new Date(day(d)), { startTime: day(d, h) }),
+    });
+    expect(both(standup, move(2, 14), move(3, 15)).occurrenceOverrides).toEqual([
+      { occurrence: day(2), startTime: day(2, 14) },
+      { occurrence: day(3), startTime: day(3, 15) },
+    ]);
+    expect(both(standup, move(2, 14), move(2, 15)).occurrenceOverrides).toEqual([{ occurrence: day(2), startTime: day(2, 15) }]);
+  });
+
+  it("takes along an occurrence skipped elsewhere when the series moves here", () => {
+    const base = { ...standup, skippedOccurrences: [day(3)] };
+    const result = both(base, { skippedOccurrences: [day(3), day(5)] }, drag(base, day(1, 11), day(1, 12)));
+    expect(result.skippedOccurrences).toEqual([day(3, 11), day(5, 11)]);
+  });
+
+  it("keeps a repeat changed elsewhere when the start moves here", () => {
+    // Monthly on the first Saturday; dragged a day later it becomes the
+    // first Sunday. Meanwhile the other device made it end.
+    const monthly: EventContent = {
+      ...dentist,
+      recurrence: { freq: "MONTHLY", interval: 1, byDay: ["SA"], bySetPos: [1], tzid: "UTC" },
+    };
+    const until = "2027-01-01T00:00:00.000Z";
+    const mine = drag(monthly, day(2), day(2, 10));
+    expect(mine.recurrence).toMatchObject({ byDay: ["SU"] });
+    const result = both(monthly, { recurrence: { ...monthly.recurrence!, until } }, mine);
+    expect(result.recurrence).toEqual({ ...mine.recurrence, until });
+    expect(both(monthly, { recurrence: undefined }, mine).recurrence).toBeUndefined();
+    expect(both(monthly, { recurrence: { freq: "WEEKLY", interval: 1 } }, mine).recurrence).toMatchObject({ freq: "WEEKLY", interval: 1 });
+  });
+
+  it("uses a repeat chosen here together with a new start", () => {
+    const recurrence = { freq: "WEEKLY" as const, interval: 2 };
+    const mine = { startTime: day(2), endTime: day(2, 10), recurrence, ...exceptionsFollowingStart(standup, day(2), recurrence) };
+    expect(both(standup, { recurrence: { freq: "DAILY", interval: 3 } }, mine).recurrence).toEqual(recurrence);
+  });
+
+  it("refuses what no longer makes sense", () => {
+    // The end set here is before the start set there.
+    expect(() => both(dentist, { startTime: day(1, 12), endTime: day(1, 13) }, { endTime: day(1, 11) })).toThrow(ChangedElsewhereError);
+    // The repeat was made to end there, before the start set here.
+    const ends = { recurrence: { ...standup.recurrence!, until: day(3, 23) } };
+    const later = { startTime: day(5), endTime: day(5, 10) };
+    expect(() => both(standup, ends, later)).toThrow(ChangedElsewhereError);
+    expect(() => both(standup, later, ends)).toThrow(ChangedElsewhereError);
+    // The occurrence skipped or moved here is at another time now, or gone.
+    const skip = { skippedOccurrences: [day(4)] };
+    const move = { occurrenceOverrides: [{ occurrence: day(4), startTime: day(4, 15) }] };
+    for (const mine of [skip, move]) {
+      expect(() => both(standup, { startTime: day(1, 8) }, mine)).toThrow(ChangedElsewhereError);
+      expect(() => both(standup, { recurrence: undefined }, mine)).toThrow(ChangedElsewhereError);
+      expect(both(standup, { recurrence: { freq: "DAILY", interval: 3 } }, mine)).toMatchObject(mine);
+    }
+  });
+});
