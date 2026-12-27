@@ -46,9 +46,6 @@ below), except for anything under "Always ask the owner first" in
 
 ## Nightly rounds
 
-*Planned until version 5 of the rules is on the owner's server: the number
-of rounds, the reserve, and features before bugs.*
-
 Each night the review pipeline below repeats for five rounds, one issue per
 round. More rounds follow while the usage allowance lasts, keeping 30% of
 it in reserve for the owner: at most twelve rounds a night. The tester then
