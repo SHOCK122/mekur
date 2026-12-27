@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { decryptEnvelope } from "@schedule-app/crypto";
 import type { EventContent } from "@schedule-app/shared";
@@ -217,5 +217,52 @@ describe("Schedule", () => {
     render(<Harness />);
     expect(await screen.findByText(/you.re offline/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cached meeting" })).toBeInTheDocument();
+  });
+
+  const SERIES = "00000000-0000-4000-8000-0000000000da";
+  /** Repeats daily and ends today; `extra` can take away what is left. */
+  const lastDay = (extra: Partial<EventContent> = {}): MockEvent => {
+    const start = new Date(Date.now() - HOUR);
+    const until = new Date(start.getTime() + HOUR / 2).toISOString();
+    const content = { title: "Standup", startTime: start.toISOString(), recurrence: { freq: "DAILY" as const, interval: 1, until }, ...extra };
+    return { id: SERIES, content };
+  };
+
+  it("offers only to delete the series when its last occurrence is deleted", async () => {
+    stubCapabilityServer(session, [lastDay()]);
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(await screen.findByRole("button", { name: "Standup" }));
+    await user.click(await screen.findByRole("button", { name: /^delete$/i }));
+    const question = await screen.findByRole("dialog", { name: /delete recurring event/i });
+    expect(question).toHaveTextContent(/no other occurrences left/i);
+    expect(screen.queryByRole("button", { name: /skip this one/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete whole series/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ends before it starts", { recurrence: { freq: "DAILY" as const, interval: 1, until: "2020-01-01T00:00:00.000Z" } }],
+    ["has every occurrence skipped", "skipped"],
+  ])("lists a stored series that %s, to open and delete it", async (_name, extra) => {
+    const event = lastDay(typeof extra === "string" ? {} : extra);
+    if (extra === "skipped") event.content.skippedOccurrences = [event.content.startTime];
+    const fetchMock = stubCapabilityServer(session, [event]);
+    const user = userEvent.setup();
+    render(<Harness />);
+    const list = await screen.findByRole("region", { name: /1 event isn’t on the timeline/i });
+    await user.click(within(list).getByRole("button", { name: "Open Standup" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Edit Standup" })).getByRole("button", { name: /^delete$/i }));
+    expect(await screen.findByRole("dialog", { name: /delete recurring event/i })).toHaveTextContent(/has no occurrences left/i);
+    await user.click(screen.getByRole("button", { name: /delete whole series/i }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some((c) => c[0] === `/api/events/${SERIES}` && c[1]?.method === "DELETE")).toBe(true)
+    );
+  });
+
+  it("doesn't list events that are on the timeline", async () => {
+    stubCapabilityServer(session, [lastDay()]);
+    render(<Harness />);
+    await screen.findByRole("button", { name: "Standup" });
+    expect(screen.queryByRole("region", { name: /on the timeline/i })).not.toBeInTheDocument();
   });
 });

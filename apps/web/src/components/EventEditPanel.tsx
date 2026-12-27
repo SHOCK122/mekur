@@ -150,7 +150,12 @@ export function EventEditPanel({
     }
     const startTime = start === initialStart ? event.startTime : fromLocalInput(start);
     const endTime = end === initialEnd ? event.endTime : fromLocalInput(end);
-    const invalid = validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence) : null);
+    // Skips and moves follow a moved start where the rule allows it.
+    const exceptions =
+      startTime && start !== initialStart ? exceptionsFollowingStart(event, startTime, recurrence) : {};
+    const skips = exceptions.skippedOccurrences ?? event.skippedOccurrences;
+    const invalid =
+      validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence, skips) : null);
     if (invalid) {
       setError(invalid);
       return;
@@ -159,12 +164,11 @@ export function EventEditPanel({
     // rest. Clearing the end makes the event a moment (or continuous, if
     // ticked) rather than being an error; with an end, "continuous" no
     // longer applies and is dropped. Clearing the repeat makes it a
-    // one-off. Skips and moves follow a moved start where the rule allows
-    // it.
+    // one-off.
     const changes: Partial<EventContent> = {};
     if (title !== (opened.title ?? "")) changes.title = title.trim();
     if (startTime && start !== initialStart) {
-      Object.assign(changes, { startTime }, exceptionsFollowingStart(event, startTime, recurrence));
+      Object.assign(changes, { startTime }, exceptions);
     }
     if (end !== initialEnd) changes.endTime = endTime;
     const runsOn = !endTime && continuous;
@@ -205,7 +209,8 @@ export function EventEditPanel({
     await save({ occurrenceOverrides }, true);
   }
 
-  const skipped = event.skippedOccurrences ?? [];
+  // Without a repeat, a skip left from before means nothing.
+  const skipped = event.recurrence ? (event.skippedOccurrences ?? []) : [];
 
   // Animate outward from where the event sits, so it's obvious which one
   // is being edited without pinning the panel to the timeline.

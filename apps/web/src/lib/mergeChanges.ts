@@ -1,6 +1,6 @@
 import type { EventContent, OccurrenceOverride } from "@schedule-app/shared";
 import { validateTimes } from "./datetime.js";
-import { activeOverrides, exceptionsFollowingStart, followStart, validateRepeat } from "./recurrence.js";
+import { activeOverrides, exceptionsFollowingStart, followStart, movedSeries, validateRepeat } from "./recurrence.js";
 
 /** A change that no longer makes sense, because the event was changed on
  * another device meanwhile. Its message is for the person making it. */
@@ -58,7 +58,8 @@ function occursAt(event: EventContent, occurrence: string): boolean {
  *   those are worked out again from what is stored now.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
- * end before the start or a repeat that never happens.
+ * end before the start or a repeat with no
+ * occurrence left.
  */
 export function mergeChanges(
   base: EventContent,
@@ -74,8 +75,11 @@ export function mergeChanges(
   if (!seriesAsKnown && startTime !== undefined) {
     const to = new Date(startTime);
     const followed = base.recurrence && followStart(base.recurrence, new Date(base.startTime), to);
-    // The repeat was changed by hand, not only by following the start.
-    const ownRule = "recurrence" in changes && !same(changes.recurrence, followed);
+    // The repeat was changed by hand, not only by moving the series.
+    const ownRule =
+      "recurrence" in changes &&
+      !same(changes.recurrence, followed) &&
+      !same(changes.recurrence, movedSeries(base, startTime).recurrence);
     if (!ownRule) {
       delete merged.recurrence;
       if (latest.recurrence) {
@@ -111,8 +115,8 @@ export function mergeChanges(
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
   }
   // Each device's change is fine on its own, but not together.
-  if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes)) {
-    if (validateRepeat(result.startTime, result.recurrence)) throw new ChangedElsewhereError();
+  if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes || "skippedOccurrences" in changes)) {
+    if (validateRepeat(result.startTime, result.recurrence, result.skippedOccurrences)) throw new ChangedElsewhereError();
   }
   return merged;
 }

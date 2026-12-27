@@ -699,9 +699,19 @@ worth of dead code and fixes what the model switch broke.
       start, also when the start is moved past the end, and one whose
       settings match no date before the end. The same check stops two
       devices' changes from adding up to one.
-      - Not covered (#175): events saved this way before the fix, and series that
-        lose their last occurrence on the timeline (see the known
-        limitation about `until` above).
+- [x] **Bug (#175): other ways to lose an event the same way.**
+      - A series moved past its end on the timeline keeps one occurrence:
+        its end moves to the end of that day (`movedSeries`), which is
+        announced, and Undo puts it back. The edit form refuses this
+        instead, because there both values are in view.
+      - The last occurrence can't be skipped, only the series deleted. If
+        two devices skip the last two, the second one is told.
+      - A skip left from before **Repeat** was turned off no longer hides
+        the event.
+      - Series that already had no occurrence are listed under the timeline
+        with an **Open** button (`HiddenEvents.tsx`), so they can be
+        corrected or deleted. They are found on the device; nothing stored
+        is changed.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for

@@ -273,6 +273,23 @@ describe("EventEditPanel", () => {
     expect(onSave.mock.calls[0]![0]).toEqual({ skippedOccurrences: [skipped[1]] });
   });
 
+  it("refuses to save a series with every occurrence skipped", async () => {
+    const onSave = vi.fn();
+    const recurrence = { freq: "DAILY" as const, interval: 1, until: "2026-08-02T23:00:00.000Z" };
+    const event = makeEvent({ recurrence, skippedOccurrences: ["2026-08-01T09:00:00.000Z"] });
+    render(<EventEditPanel {...handlers()} event={event} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText(/repeat until/i), { target: { value: "2026-08-01" } });
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/every occurrence is skipped/i);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("doesn't list leftover skips of an event that no longer repeats", () => {
+    const event = makeEvent({ skippedOccurrences: ["2026-08-01T09:00:00.000Z"] });
+    render(<EventEditPanel {...handlers()} event={event} />);
+    expect(screen.queryByRole("region", { name: /skipped occurrences/i })).not.toBeInTheDocument();
+  });
+
   it("offers sharing for an editable event", async () => {
     const h = handlers();
     const user = userEvent.setup();
