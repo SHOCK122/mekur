@@ -253,6 +253,11 @@ roadmap Phase 9, to this design:
 - Not a CRDT: an event has one logical writer at a time, so there is no
   concurrent multi-writer merge to perform.
 
+Online edits follow the same rule as far as they can without the server's
+help: a save reads the event again first and applies only what was changed
+here (`lib/mergeChanges.ts`). Two saves at the same moment can still
+overwrite each other (#149).
+
 Note that the offline cache holds **decrypted** content. Encrypting it
 would add nothing while the encryption key sits beside it in the same
 storage; that is fixed together with key storage in Phase 11.

@@ -678,6 +678,21 @@ worth of dead code and fixes what the model switch broke.
         the button names. And if the refresh after a save fails, the
         cached copy from before it is shown, so Undo reports "changed
         since"; the screen shows the old times then too.
+- [x] **Bug (#107): editing an event on one device undid a change made on
+      another.** A save wrote back the whole event as this device last read
+      it. Now the event is read again just before saving, and only what was
+      changed here is applied to it (`lib/mergeChanges.ts`); the edit panel
+      passes only the fields that were changed.
+      - Skipped and moved occurrences are merged one by one. When the start
+        moves, the repeat pattern and the exceptions are worked out again
+        from what is stored.
+      - A change that no longer makes sense (an end before the new start,
+        an occurrence the series no longer has, a deleted event) is not
+        saved. The message says so, and the event is read again.
+      - Not covered: both devices changing the same field, where the last
+        save wins, and two saves at the same moment. #149 is for those, and
+        can run the same merge again after the server refuses a save.
+      - Each save now makes one more request.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for

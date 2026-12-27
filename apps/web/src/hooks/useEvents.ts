@@ -6,10 +6,10 @@ import {
   updateEvent,
   deleteEvent,
   leaveEvent,
-  toContent,
   type DecryptedEvent,
   type UnreadableEvent,
 } from "../lib/events.js";
+import { ChangedElsewhereError } from "../lib/mergeChanges.js";
 import { loadEventCache, saveEventCache } from "../lib/eventCache.js";
 import type { Session } from "../lib/session.js";
 
@@ -24,8 +24,10 @@ export interface EventsState {
   clearError: () => void;
   refresh: () => Promise<void>;
   create: (content: EventContent) => Promise<boolean>;
-  /** Merges changes into an event and saves it. Resolves false (with
-   * `error` set) rather than throwing, so callers can stay simple. */
+  /** Applies changes to an event and saves it. Pass only the fields that
+   * were changed: the others keep what is stored, which another device may
+   * have changed. Resolves false (with `error` set) rather than throwing,
+   * so callers can stay simple. */
   change: (eventId: string, changes: Partial<EventContent>) => Promise<boolean>;
   /** Deletes for everyone (edit capability required). */
   remove: (eventId: string) => Promise<boolean>;
@@ -83,6 +85,8 @@ export function useEvents(session: Session): EventsState {
         await refresh();
         return true;
       } catch (err) {
+        // Shows what the message is about.
+        if (err instanceof ChangedElsewhereError) await refresh();
         setError(err instanceof Error ? err.message : failure);
         return false;
       }
@@ -102,10 +106,7 @@ export function useEvents(session: Session): EventsState {
     change: (eventId, changes) => {
       const target = events.find((e) => e.id === eventId);
       if (!target) return Promise.resolve(false);
-      return run(
-        () => updateEvent(session, eventId, toContent(target, changes)),
-        "Could not save the change"
-      );
+      return run(() => updateEvent(session, target, changes), "Could not save the change");
     },
     remove: (eventId) => run(() => deleteEvent(session, eventId), "Could not delete the event"),
     leave: (eventId) => run(() => leaveEvent(session, eventId), "Could not remove the event"),

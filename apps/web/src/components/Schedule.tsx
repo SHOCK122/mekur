@@ -121,7 +121,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editing && (
+      {error && !editingEvent && (
         <p className="auth-error" role="alert">
           {error}
         </p>

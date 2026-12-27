@@ -21,7 +21,7 @@ interface EventEditPanelProps {
   /** The occurrence that was opened, by the start the series gives it.
    * With it, a repeating event offers to change just that occurrence. */
   occurrence?: Date;
-  /** Resolves true once saved. */
+  /** Given only what was changed. Resolves true once saved. */
   onSave: (changes: Partial<EventContent>) => Promise<boolean>;
   /** Delete for everyone. Only offered with an edit capability. */
   onDelete: () => void;
@@ -49,6 +49,9 @@ export function EventEditPanel({
   saveError,
 }: EventEditPanelProps) {
   const readOnly = !event.canEdit;
+  // What the fields started from. `event` can be read again while the panel
+  // is open; what counts as changed here is what differs from this.
+  const [opened] = useState(event);
   const [title, setTitle] = useState(event.title ?? "");
   // The inputs show minutes, but stored times can carry seconds (new events
   // default to "now" to the second). Remember what the fields started as so
@@ -151,23 +154,27 @@ export function EventEditPanel({
       setError(invalid);
       return;
     }
-    // Clearing the end makes the event a moment (or continuous, if
+    // Only what was changed is saved: another device may have changed the
+    // rest. Clearing the end makes the event a moment (or continuous, if
     // ticked) rather than being an error; with an end, "continuous" no
     // longer applies and is dropped. Clearing the repeat makes it a
     // one-off. Skips and moves follow a moved start where the rule allows
     // it.
-    await save(
-      {
-        title: title.trim(),
-        startTime,
-        endTime,
-        continuous: !endTime && continuous ? true : undefined,
-        important,
-        recurrence,
-        ...(startTime ? exceptionsFollowingStart(event, startTime, recurrence) : {}),
-      },
-      true
-    );
+    const changes: Partial<EventContent> = {};
+    if (title !== (opened.title ?? "")) changes.title = title.trim();
+    if (startTime && start !== initialStart) {
+      Object.assign(changes, { startTime }, exceptionsFollowingStart(event, startTime, recurrence));
+    }
+    if (end !== initialEnd) changes.endTime = endTime;
+    const runsOn = !endTime && continuous;
+    if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
+    if (important !== Boolean(opened.important)) changes.important = important;
+    if (JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence)) changes.recurrence = recurrence;
+    if (Object.keys(changes).length === 0) {
+      requestClose();
+      return;
+    }
+    await save(changes, true);
   }
 
   async function saveOccurrence(
