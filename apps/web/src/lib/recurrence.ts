@@ -470,6 +470,15 @@ export function exceptionsFollowingStart(
   recurrence: RecurrenceRule | undefined = event.recurrence
 ): Exceptions {
   if (!event.recurrence || !recurrence) return {};
+  const zone = zoneOf(event.recurrence);
+  if (zone && losesZone(event.recurrence, recurrence) && !Number.isNaN(new Date(startTime).getTime())) {
+    // The other way round from gaining one: moved first, on the clock the
+    // series still has, as the rule without it is written for the new start.
+    const zoned = onClock(recurrence, new Date(startTime), zone) ?? recurrence;
+    const moved = exceptionsMovingStart(event, startTime, zoned);
+    const next = { ...event, ...moved, startTime, recurrence: zoned };
+    return { ...moved, ...exceptionsChangingClock(next, recurrence)?.exceptions };
+  }
   const onNewClock = exceptionsChangingClock(event, recurrence);
   if (!onNewClock) return exceptionsMovingStart(event, startTime, recurrence);
   const { rule, exceptions } = onNewClock;
@@ -583,7 +592,7 @@ function exceptionsMovingStart(event: SeriesFields, startTime: string, recurrenc
  * start one edit at a time (its fallbacks depend on the route), agrees; a
  * pattern deliberately changed to another kind is not carried over. */
 function followsStart(before: RecurrenceRule, from: Date, after: RecurrenceRule, to: Date): boolean {
-  if (JSON.stringify(before) === JSON.stringify(after)) return true;
+  if (sameRule(before, after)) return true;
   if (JSON.stringify(followStart(before, from, to)) === JSON.stringify(after)) return true;
   if (after.freq !== "MONTHLY" && after.freq !== "YEARLY") return false;
   const rest = (rule: RecurrenceRule) => {
@@ -1101,6 +1110,48 @@ function onClock(rule: RecurrenceRule, start: Date, zone: string | undefined): R
   }
   next.byDay = weekdays.map((weekday) => WEEKDAYS_FROM_MONDAY[(shifted(weekday) + 7) % 7]!);
   return next;
+}
+
+/** Whether two rules say the same, whatever order their fields are in. */
+function sameRule(a: RecurrenceRule, b: RecurrenceRule): boolean {
+  const fields = (rule: RecurrenceRule) =>
+    JSON.stringify(Object.entries(rule).filter(([, value]) => value !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return fields(a) === fields(b);
+}
+
+/** Whether a daily or weekly rule has a zone before and none after. */
+function losesZone(before: RecurrenceRule, after: RecurrenceRule): boolean {
+  return keepsLocalTime(before) && keepsLocalTime(after) && zoneOf(before) !== undefined && zoneOf(after) === undefined;
+}
+
+/** A daily or weekly rule gaining its time zone, or losing it when that is
+ * undone. Undefined is no zone. */
+export interface ClockChange {
+  from: string | undefined;
+  to: string | undefined;
+}
+
+/**
+ * The change of clock from `before` to `after`, the rules of a series that
+ * starts at `from` before and at `to` after, when nothing else about the
+ * rule changed (its weekdays may be renamed along with it, see onClock).
+ * Null otherwise: the rule was then chosen, not carried along.
+ */
+export function clockChangeOnly(before: RecurrenceRule, after: RecurrenceRule, from: Date, to: Date): ClockChange | null {
+  const change = { from: zoneOf(before), to: zoneOf(after) };
+  if (!keepsLocalTime(before) || (change.from === undefined) === (change.to === undefined)) return null;
+  // The weekdays without a zone are those of the start without one.
+  const expected = onClock(before, change.to ? from : to, change.to);
+  return expected && sameRule(expected, after) ? change : null;
+}
+
+/** `rule` with a clock change made to another version of it, for a series
+ * whose start goes from `from` to `to`. A rule that isn't on the clock the
+ * change was made from keeps its own. */
+export function withClockChange(rule: RecurrenceRule, change: ClockChange, from: Date, to: Date): RecurrenceRule {
+  if (!keepsLocalTime(rule)) return from.getTime() === to.getTime() ? rule : followStart(rule, from, to);
+  if (zoneOf(rule) !== change.from) return rule;
+  return onClock(rule, change.to ? from : to, change.to) ?? rule;
 }
 
 /**

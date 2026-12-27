@@ -613,6 +613,14 @@ worth of dead code and fixes what the model switch broke.
         pointer, or moves one step per key press, and the start is worked
         out from it (`startingUnderPointer`). Moving the start by the same
         amount put it an hour off when the clocks change between the two.
+      - Known limitation: a monthly or yearly series still moves by the
+        pointer's distance, so an occurrence dragged across a change of
+        clocks can land an hour from where it was dropped.
+      - Known limitation: when a series starting in the hour the clocks skip
+        is moved, a skip on that one night doesn't go along.
+      - When another device changed the repeat meanwhile, only the zone is
+        added to it, or taken away by an undo; the rest of it stays
+        (`mergeChanges`).
       - A local time the clocks skip moves forward (02:30 becomes 03:30),
         as for monthly repeats. RFC 5545 says both that and to leave it
         out; a daily reminder shouldn't vanish for a day.

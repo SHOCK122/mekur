@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RecurrenceRule } from "@schedule-app/shared";
+import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import {
   exceptionsFollowingStart,
   expandOccurrences,
@@ -9,7 +9,7 @@ import {
   withUnit,
   type SeriesFields,
 } from "../src/lib/recurrence.js";
-import { applyTimelineChange, moveEvent, resizeEvent } from "../src/lib/timelineInteraction.js";
+import { applyTimelineChange, changedFields, moveEvent, resizeEvent } from "../src/lib/timelineInteraction.js";
 import { mergeChanges } from "../src/lib/mergeChanges.js";
 
 /** Daily and weekly repeats on a device in New York, where the clocks go
@@ -180,6 +180,89 @@ describe("skips and moves of a series that gains its time zone", () => {
     const mine = { recurrence: zoned, ...exceptionsFollowingStart(base, start, zoned) };
     const result = { ...latest, ...mergeChanges(base, mine, latest) };
     expect(exceptions(result).skipped).toEqual(["2027-03-10T07:00", "2027-03-20T07:00", "2027-05-01T07:00", "2027-12-01T07:00"]);
+  });
+});
+
+describe("a zone gained or lost here, and a repeat changed on another device", () => {
+  const HOUR = 3_600_000;
+  const zoned = { ...daily, tzid: NEW_YORK };
+  const until = ny("2027-12-20T23:59");
+  const pills: EventContent = {
+    title: "Pills",
+    startTime: ny("2027-01-04T07:00"),
+    endTime: ny("2027-01-04T07:30"),
+    recurrence: daily,
+    skippedOccurrences: [ny("2027-07-07T08:00")],
+  };
+  /** The event after the other device saved `theirs`, then this one `mine`. */
+  const both = (base: EventContent, theirs: Partial<EventContent>, mine: Partial<EventContent>): EventContent => {
+    const latest = { ...base, ...theirs };
+    return { ...latest, ...mergeChanges(base, mine, latest) };
+  };
+  /** What dragging the 5 July occurrence by `delta` changes. */
+  const drag = (delta: number) => {
+    const next = startingUnderPointer(pills, new Date(ny("2027-07-05T08:00")), moveEvent({ startTime: pills.startTime, endTime: pills.endTime! }, delta));
+    return changedFields(pills, applyTimelineChange(pills, { ...next, endTime: next.endTime ?? undefined }, null));
+  };
+  const undoing = (before: EventContent, after: EventContent) => changedFields(after, before);
+
+  it("keeps their repeat when a drag only gains the zone", () => {
+    const mine = drag(-HOUR);
+    expect(mine).toEqual({ recurrence: zoned, skippedOccurrences: [ny("2027-07-07T07:00")] });
+    const result = both(pills, { recurrence: { ...daily, interval: 3, until } }, mine);
+    expect(result.recurrence).toEqual({ ...zoned, interval: 3, until });
+    expect(result.skippedOccurrences).toEqual([ny("2027-07-07T07:00")]);
+    // They gained a zone of their own.
+    const london = { ...daily, interval: 3, tzid: "Europe/London" };
+    expect(both(pills, { recurrence: london }, mine).recurrence).toEqual(london);
+    const hourly: RecurrenceRule = { freq: "HOURLY", interval: 5 };
+    expect(both(pills, { recurrence: hourly }, mine).recurrence).toEqual(hourly);
+  });
+
+  it("keeps their repeat when an undo loses the zone again", () => {
+    for (const delta of [HOUR, -HOUR]) {
+      const dragged = { ...pills, ...drag(delta) };
+      const undo = undoing(pills, dragged);
+      const result = both(dragged, { recurrence: { ...zoned, interval: 2, until } }, undo);
+      expect(result.startTime).toBe(pills.startTime);
+      expect(result.recurrence).toEqual({ ...daily, interval: 2, until });
+      expect(result.skippedOccurrences).toEqual(pills.skippedOccurrences);
+      const monthly: RecurrenceRule = { freq: "MONTHLY", interval: 1, byMonthDay: [4], tzid: NEW_YORK };
+      expect(both(dragged, { recurrence: monthly }, undo).recurrence).toEqual(monthly);
+      // Already lost there too: it isn't gained again.
+      expect(both(dragged, { recurrence: { ...daily, interval: 2 } }, undo).recurrence).toEqual({ ...daily, interval: 2 });
+    }
+  });
+
+  it("doesn't bring back a repeat they removed", () => {
+    expect(both(pills, { recurrence: undefined }, drag(-HOUR)).recurrence).toBeUndefined();
+    for (const delta of [HOUR, -HOUR]) {
+      const dragged = { ...pills, ...drag(delta) };
+      expect(both(dragged, { recurrence: undefined }, undoing(pills, dragged)).recurrence).toBeUndefined();
+    }
+  });
+
+  it("does so on chosen weekdays, though the date in UTC differs between the starts", () => {
+    const evenings: EventContent = {
+      title: "Choir",
+      startTime: ny("2027-03-01T18:00"), // Monday, also in UTC. 20:00 is Tuesday there.
+      recurrence: { ...weekly, byDay: ["MO", "WE"] },
+      skippedOccurrences: [ny("2027-03-24T19:00")],
+    };
+    const dragged = { ...evenings, ...changedFields(evenings, applyTimelineChange(evenings, { startTime: ny("2027-03-01T20:00") }, null)) };
+    expect(dragged.recurrence).toEqual({ ...weekly, byDay: ["MO", "WE"], tzid: NEW_YORK });
+    const theirs = {
+      recurrence: { freq: "WEEKLY" as const, interval: 1, byDay: dragged.recurrence!.byDay, tzid: NEW_YORK, until },
+      skippedOccurrences: [...dragged.skippedOccurrences!, ny("2027-03-10T20:00")],
+    };
+    const result = both(dragged, theirs, undoing(evenings, dragged));
+    expect(result.recurrence).toEqual({ ...evenings.recurrence, until });
+    expect(result.skippedOccurrences).toEqual([ny("2027-03-24T19:00"), ny("2027-03-10T18:00")]);
+  });
+
+  it("still uses a repeat chosen here", () => {
+    const mine = { recurrence: { ...zoned, interval: 4 } };
+    expect(both(pills, { recurrence: { ...daily, interval: 3, until } }, mine).recurrence).toEqual(mine.recurrence);
   });
 });
 
