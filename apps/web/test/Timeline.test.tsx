@@ -67,6 +67,14 @@ describe("Timeline", () => {
     expect(screen.getByText("1 day")).toBeInTheDocument();
   });
 
+  it("draws gridlines behind the events, hidden from screen readers", () => {
+    render(<Timeline events={[makeEvent()]} onEditEvent={() => {}} />);
+    const grid = screen.getByTestId("timeline-grid");
+    expect(grid).toHaveAttribute("aria-hidden", "true");
+    expect(grid.querySelectorAll("path").length).toBeGreaterThan(1);
+    expect(grid.compareDocumentPosition(screen.getByTestId("event-modal-e1"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   describe("zoom buttons", () => {
     const press = {
       click: (user: ReturnType<typeof userEvent.setup>) => user.click(document.activeElement!),
