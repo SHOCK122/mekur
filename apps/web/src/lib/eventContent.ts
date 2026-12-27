@@ -1,0 +1,112 @@
+import type { EventContent, OccurrenceOverride } from "@schedule-app/shared";
+import { readableRule } from "./recurrence.js";
+
+/**
+ * Reading decrypted event content. Whoever can edit an event decides what
+ * is in it, and older and newer versions of the app write it too, so its
+ * shape is checked here, once, before anything else uses it.
+ *
+ * Reading is lenient on purpose. An event is never hidden for breaking a
+ * limit that only applies when saving, such as a long title. A field that
+ * can't be used is left out of what is shown, but its stored value is
+ * remembered, and saving puts it back unless the person changed that field.
+ */
+
+/** Stored values of the fields that couldn't be used. A symbol, so it can't
+ * clash with a stored field and is never saved itself. */
+const STORED = Symbol("stored");
+type WithStored = { [STORED]?: Record<string, unknown> };
+
+/** Furthest a time may be from 1970 (over 120,000 years), so that adding a
+ * duration to one always gives a valid date. */
+const MAX_TIME_MS = 4e15;
+
+function isTime(value: unknown): value is string {
+  return typeof value === "string" && Math.abs(new Date(value).getTime()) <= MAX_TIME_MS;
+}
+
+function isAfter(end: string, start: string): boolean {
+  return new Date(end).getTime() > new Date(start).getTime();
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Longest rank that is used. New ranks grow by about one character for
+ * every six events, and are built on the highest one there is. */
+const MAX_RANK_LENGTH = 2000;
+
+/** Whether fractionalRank can compute with it. */
+function isRank(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_RANK_LENGTH && /^[0-9A-Za-z]*[1-9A-Za-z]$/.test(value);
+}
+
+function isOverride(value: unknown): value is OccurrenceOverride {
+  return (
+    isObject(value) &&
+    isTime(value.occurrence) &&
+    isTime(value.startTime) &&
+    (value.endTime === undefined || (isTime(value.endTime) && isAfter(value.endTime, value.startTime)))
+  );
+}
+
+/** The items of a list that can be used. The same list when all can. */
+function usable<T>(value: unknown, check: (item: unknown) => item is T): T[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.every(check) ? value : value.filter(check);
+}
+
+const optional = <T>(value: unknown, check: (v: unknown) => v is T) => (check(value) ? value : undefined);
+const isString = (value: unknown): value is string => typeof value === "string";
+const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+
+/** Content that can be shown, or null when it can't be: it isn't an event,
+ * or has no usable start. */
+export function readEventContent(raw: unknown): EventContent | null {
+  if (!isObject(raw) || !isTime(raw.startTime)) return null;
+  const { startTime } = raw;
+  const readable: EventContent = {
+    // Untitled events are shown as such.
+    title: isString(raw.title) ? raw.title : "",
+    startTime,
+    description: optional(raw.description, isString),
+    location: optional(raw.location, isString),
+    endTime: isTime(raw.endTime) && isAfter(raw.endTime, startTime) ? raw.endTime : undefined,
+    continuous: optional(raw.continuous, isBoolean),
+    important: optional(raw.important, isBoolean),
+    rank: optional(raw.rank, isRank),
+    recurrence: readableRule(raw.recurrence, new Date(startTime)),
+    skippedOccurrences: usable(raw.skippedOccurrences, isTime),
+    occurrenceOverrides: usable(raw.occurrenceOverrides, isOverride),
+  };
+
+  // Unknown fields stay, and so do usable ones exactly as stored.
+  const content: Record<string, unknown> = { ...raw };
+  const stored: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(readable)) {
+    if (value === raw[field]) continue;
+    if (field in raw) stored[field] = raw[field];
+    if (value === undefined) delete content[field];
+    else content[field] = value;
+  }
+  if (Object.keys(stored).length > 0) (content as WithStored)[STORED] = stored;
+  return content as unknown as EventContent;
+}
+
+/** A title to recognise content by that can't be shown otherwise. */
+export function titleOf(raw: unknown): string | undefined {
+  return isObject(raw) && isString(raw.title) && raw.title.trim() ? raw.title : undefined;
+}
+
+/** `content` as it is stored: with `changes`, and with the stored value of
+ * every field that couldn't be used and hasn't been changed. */
+export function storedContent(content: EventContent, changes: Partial<EventContent> = {}): EventContent {
+  const { [STORED]: stored = {}, ...shown } = content as EventContent & WithStored;
+  const next: Record<string, unknown> = { ...shown, ...changes };
+  for (const [field, value] of Object.entries(stored)) {
+    const before = (shown as Record<string, unknown>)[field];
+    if (JSON.stringify(next[field]) === JSON.stringify(before)) next[field] = value;
+  }
+  return next as unknown as EventContent;
+}

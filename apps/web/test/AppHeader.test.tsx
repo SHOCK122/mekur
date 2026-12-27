@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { generateKeyPair, sealToRecipient, type KeyPair } from "@schedule-app/crypto";
+import { encryptEnvelope, generateKeyPair, generateSymmetricKey, sealToRecipient, type KeyPair } from "@schedule-app/crypto";
 import { AppHeader } from "../src/components/AppHeader.js";
 import type { Session } from "../src/lib/session.js";
 import { testSession } from "./testSession.js";
 
 let session: Session;
 let bob: KeyPair;
+const eventKey = generateSymmetricKey();
 
 beforeEach(() => {
   localStorage.clear();
@@ -28,9 +29,9 @@ function inviteMessage(overrides: Record<string, unknown> = {}, sender: KeyPair 
     envelope: sealToRecipient(
       {
         kind: "event-invite",
-        eventId: "e1",
+        eventId: "00000000-0000-4000-8000-0000000000e1",
         viewToken: "vt",
-        eventKey: "ek",
+        eventKey,
         viaCode: false,
         fromDisplayName: "Bob",
         fromUsername: "bob",
@@ -55,6 +56,10 @@ function stubServer(messages: unknown[] = []) {
     }
     if (url.startsWith("/api/inbox/")) {
       return { ok: true, status: 204, json: async () => ({}) };
+    }
+    if (url.startsWith("/api/events/")) {
+      const envelope = encryptEnvelope({ title: "Offsite" }, eventKey, "event");
+      return { ok: true, status: 200, json: async () => ({ event: { id: "x", envelope } }) };
     }
     if (url === "/api/keyring") {
       return { ok: true, status: 200, json: async () => ({ keyring: null, version: 0 }) };

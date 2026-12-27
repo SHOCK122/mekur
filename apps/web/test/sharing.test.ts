@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { generateKeyPair, openSealed } from "@schedule-app/crypto";
+import { generateKeyPair, generateSymmetricKey, openSealed } from "@schedule-app/crypto";
 import { encodeShareCode, decodeShareCode, createShareCode, redeemShareCode } from "../src/lib/events.js";
 import { sendInvite } from "../src/lib/social.js";
 import { loadKeyring } from "../src/lib/keyring.js";
@@ -26,12 +26,12 @@ const content = {
 
 describe("share codes", () => {
   it("round-trips a payload", () => {
-    const payload = { eventId: "e1", viewToken: "vt", eventKey: "ek" };
+    const payload = { eventId: "00000000-0000-4000-8000-0000000000e1", viewToken: "vt", eventKey: generateSymmetricKey() };
     expect(decodeShareCode(encodeShareCode(payload))).toEqual(payload);
   });
 
   it("is URL-safe, so it survives being pasted into a link or message", () => {
-    const code = encodeShareCode({ eventId: "e1", viewToken: "a+b/c", eventKey: "d+e/f" });
+    const code = encodeShareCode({ eventId: "00000000-0000-4000-8000-0000000000e1", viewToken: "a+b/c", eventKey: "d+e/f" });
     expect(code).not.toMatch(/[+/=]/);
   });
 
@@ -42,25 +42,26 @@ describe("share codes", () => {
   it("carries the event key, since the server cannot supply it to a joiner", () => {
     // This is the defining property: the server holds no key, so a late
     // joiner can only decrypt if the code itself carries one.
-    const decoded = decodeShareCode(encodeShareCode({ eventId: "e1", viewToken: "vt", eventKey: "SECRET" }));
-    expect(decoded.eventKey).toBe("SECRET");
+    const eventKey = generateSymmetricKey();
+    const decoded = decodeShareCode(encodeShareCode({ eventId: "00000000-0000-4000-8000-0000000000e1", viewToken: "vt", eventKey }));
+    expect(decoded.eventKey).toBe(eventKey);
   });
 
   it("mints a join capability and packages it with the key", async () => {
     // Capture the base mock first, then delegate to it for everything
     // except the capability-minting call.
-    const base = stubCapabilityServer(session, [{ id: "e1", content }]);
+    const base = stubCapabilityServer(session, [{ id: "00000000-0000-4000-8000-0000000000e1", content }]);
     const baseImpl = base.getMockImplementation()!;
     base.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url === "/api/events/e1/capabilities") {
+      if (url === "/api/events/00000000-0000-4000-8000-0000000000e1/capabilities") {
         return { ok: true, status: 201, json: async () => ({ token: "join-token" }) };
       }
       return baseImpl(url, init);
     });
 
-    const code = await createShareCode(session, "e1");
+    const code = await createShareCode(session, "00000000-0000-4000-8000-0000000000e1");
     const decoded = decodeShareCode(code);
-    expect(decoded.eventId).toBe("e1");
+    expect(decoded.eventId).toBe("00000000-0000-4000-8000-0000000000e1");
     expect(decoded.viewToken).toBe("join-token");
     expect(decoded.eventKey).toBeTruthy();
   }, 20_000);
@@ -76,7 +77,7 @@ describe("share codes", () => {
         return { ok: true, status: 200, json: async () => ({ keyring: null, version: 0 }) };
       })
     );
-    const code = encodeShareCode({ eventId: "gone", viewToken: "vt", eventKey: "ek" });
+    const code = encodeShareCode({ eventId: "00000000-0000-4000-8000-000000000099", viewToken: "vt", eventKey: generateSymmetricKey() });
     // Storing an unusable capability would produce an event that appears in
     // the keyring but can never be read -- fail now instead.
     await expect(redeemShareCode(session, code)).rejects.toThrow(/isn't valid|no longer/i);

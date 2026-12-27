@@ -64,7 +64,7 @@ describe("Schedule", () => {
     const seriesStart = new Date(Date.now() - 10 * 24 * HOUR - HOUR);
     const events: MockEvent[] = [
       {
-        id: "daily",
+        id: "00000000-0000-4000-8000-0000000000da",
         content: {
           title: "Standup",
           startTime: seriesStart.toISOString(),
@@ -101,7 +101,7 @@ describe("Schedule", () => {
     });
     const events: MockEvent[] = [
       {
-        id: "daily",
+        id: "00000000-0000-4000-8000-0000000000da",
         content: {
           title: "Standup",
           startTime: seriesStart.toISOString(),
@@ -127,7 +127,7 @@ describe("Schedule", () => {
   it("removes a view-only event from this schedule without deleting it for anyone else", async () => {
     const events: MockEvent[] = [
       {
-        id: "shared",
+        id: "00000000-0000-4000-8000-00000000005a",
         canEdit: false,
         content: { title: "Their party", startTime: new Date(Date.now() - HOUR).toISOString() },
       },
@@ -146,7 +146,7 @@ describe("Schedule", () => {
   it("opens sharing from the edit panel", async () => {
     // Sharing used to be reachable only from the hidden list view.
     stubCapabilityServer(session, [
-      { id: "mine", content: { title: "Dinner", startTime: new Date(Date.now() - HOUR).toISOString() } },
+      { id: "00000000-0000-4000-8000-000000000011", content: { title: "Dinner", startTime: new Date(Date.now() - HOUR).toISOString() } },
     ]);
     const user = userEvent.setup();
     render(<Harness />);
@@ -161,9 +161,9 @@ describe("Schedule", () => {
     // Regression (#87): both opened at the bottom of the page without
     // taking focus, so pressing the button seemed to do nothing.
     const start = new Date(Date.now() - HOUR).toISOString();
-    const dinner: MockEvent = { id: "mine", content: { title: "Dinner", startTime: start } };
+    const dinner: MockEvent = { id: "00000000-0000-4000-8000-000000000011", content: { title: "Dinner", startTime: start } };
     const gym: MockEvent = {
-      id: "gym",
+      id: "00000000-0000-4000-8000-000000000022",
       content: { title: "Gym", startTime: start, recurrence: { freq: "DAILY", interval: 1 } },
     };
 
