@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/App.js";
+import * as scheduleModule from "../src/components/Schedule.js";
 import {
   enablePushNotifications,
   getExistingSubscription,
@@ -241,6 +242,20 @@ describe("signing out", () => {
     render(<App />);
     await signOut();
     await waitFor(() => expect(removals()).toHaveLength(1));
+  });
+
+  it("tidies up from the notice shown when part of the page fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { held, removals } = signedIn();
+    vi.spyOn(scheduleModule, "Schedule").mockImplementation(() => {
+      throw new Error("test");
+    });
+    render(<App />);
+    await userEvent.setup().click(within(await screen.findByRole("alert")).getByRole("button", { name: "Sign out" }));
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
+    await waitFor(() => expect(held.unsubscribe).toHaveBeenCalled());
+    expect(removals()).toHaveLength(1);
+    vi.restoreAllMocks();
   });
 
   it("tidies up when the app opens with nobody signed in", async () => {

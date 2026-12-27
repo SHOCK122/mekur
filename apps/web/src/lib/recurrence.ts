@@ -130,7 +130,7 @@ export function expandOccurrences(
     // beginning. Without this, viewing an hour of a minutely series that
     // began years ago walks every intervening occurrence -- measured at
     // over two minutes for a single expansion.
-    dtstart: advancedStart(series.dtstart, recurrence, toRule(rangeStart), lookbackMs),
+    ...advancedStart(series, toRule(rangeStart), lookbackMs),
   });
 
   // Skipped occurrences stay where the rule puts them (so they can be
@@ -179,6 +179,8 @@ interface SeriesRule {
   ruleOptions: Partial<ConstructorParameters<typeof RRule>[0]>;
   /** The series' start, as the rule sees it. */
   dtstart: Date;
+  /** Null for months and years, which vary in length. */
+  cycle: Cycle | null;
   /** Maps an instant to the rule's clock, and back. */
   toRule: (date: Date) => Date;
   fromRule: (date: Date) => Date;
@@ -207,8 +209,9 @@ function seriesRule(rule: RecurrenceRule, start: Date): SeriesRule | null {
     until: recurrence.until ? toRule(new Date(recurrence.until)) : undefined,
   };
   const dtstart = toRule(start);
-  if (!everOccurs(ruleOptions, dtstart)) return null;
-  return { recurrence, ruleOptions, dtstart, toRule, fromRule };
+  const cycle = cycleOf(recurrence, dtstart);
+  if (cycle?.occurrences === 0 || !everOccurs(ruleOptions, dtstart)) return null;
+  return { recurrence, ruleOptions, dtstart, cycle, toRule, fromRule };
 }
 
 /** An override's times, parsed. */
@@ -220,8 +223,7 @@ interface Move {
 
 /** The overrides that can be read, keyed by the occurrence they move: at
  * most MAX_OCCURRENCE_OVERRIDES, with readable times that end after they
- * start. Decrypted content isn't schema-checked, so it is checked here
- * instead of trusted. The first override of an occurrence wins. */
+ * start. The first override of an occurrence wins. */
 function usableOverrides(overrides: OccurrenceOverride[] | undefined): Map<number, Move> {
   const moves = new Map<number, Move>();
   if (!Array.isArray(overrides)) return moves;
@@ -273,7 +275,7 @@ function seriesOccursAt(series: SeriesRule, at: number, cacheOwner: object | und
   let found = false;
   if (at >= fromRule(dtstart).getTime()) {
     const target = new Date(at);
-    new RRule({ ...ruleOptions, dtstart: advancedStart(dtstart, recurrence, toRule(target), 0) }).all((ruleDate) => {
+    new RRule({ ...ruleOptions, ...advancedStart(series, toRule(target), 0) }).all((ruleDate) => {
       const time = fromRule(ruleDate).getTime();
       if (time === at) found = true;
       return time < at;
@@ -288,6 +290,26 @@ function seriesOccursAt(series: SeriesRule, at: number, cacheOwner: object | und
 const CALENDAR_KEYS = ["byDay", "byMonthDay", "byMonth", "bySetPos", "tzid"] as const;
 
 const usableRules = new WeakMap<RecurrenceRule, RecurrenceRule>();
+
+const isPositiveInt = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+
+/** A decrypted rule with only parts that can be used, or undefined when it
+ * isn't a rule: the event then shows once. Unknown parts are kept. The same
+ * object when nothing had to change. */
+export function readableRule(raw: unknown, start: Date): RecurrenceRule | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { freq, interval, count, until } = raw as Partial<Record<keyof RecurrenceRule, unknown>>;
+  if (typeof freq !== "string" || !Object.hasOwn(FREQ_MAP, freq)) return undefined;
+  if (interval !== undefined && !isPositiveInt(interval)) return undefined;
+  if (count !== undefined && !isPositiveInt(count)) return undefined;
+  if (until !== undefined && (typeof until !== "string" || Number.isNaN(new Date(until).getTime()))) return undefined;
+  // rrule counts in calendar years, and walks from the first one.
+  if (start.getUTCFullYear() < 1) return undefined;
+  const rule = raw as RecurrenceRule;
+  const checked = usableRule(rule);
+  const same = interval !== undefined && CALENDAR_KEYS.every((key) => (key in checked) === (key in rule));
+  return same ? rule : { ...checked, interval: interval ?? 1 };
+}
 
 /** The rule as it can safely be expanded. Decrypted content is whatever a
  * holder of the edit capability wrote, so its calendar fields are checked
@@ -749,27 +771,77 @@ function fixedPeriodMs(recurrence: RecurrenceRule): number | undefined {
  * produced -- it just skips the ones nobody asked for. A weekly rule with
  * BYDAY keeps its weekday pattern for the same reason.
  *
- * Deliberately skipped when `count` is set: a count limits the series as a
- * whole, so dropping earlier occurrences would change which ones remain.
+ * A `count` limits the series as a whole, so then the start moves by whole
+ * cycles (see Cycle) and the count drops by what they contained.
  */
 function advancedStart(
-  start: Date,
-  recurrence: RecurrenceRule,
+  { dtstart, recurrence, cycle }: SeriesRule,
   rangeStart: Date,
   lookbackMs: number
-): Date {
-  if (recurrence.count !== undefined) return start;
+): { dtstart: Date; count?: number } {
+  const { count } = recurrence;
+  const unchanged = { dtstart, count };
   const periodMs = fixedPeriodMs(recurrence);
-  if (periodMs === undefined) return start;
+  if (periodMs === undefined || !cycle) return unchanged;
 
   const from = rangeStart.getTime() - Math.min(lookbackMs, IN_PROGRESS_LOOKBACK_PERIODS * periodMs);
-  const behindBy = from - start.getTime();
-  if (behindBy <= 0) return start;
+  const behindBy = from - dtstart.getTime();
+  if (behindBy <= 0) return unchanged;
 
   // Step back one period so an occurrence straddling the window edge is
   // still produced.
-  const periods = Math.max(0, Math.floor(behindBy / periodMs) - 1);
-  return new Date(start.getTime() + periods * periodMs);
+  const stepMs = count === undefined ? periodMs : cycle.ms;
+  const steps = Math.max(0, Math.floor(behindBy / stepMs) - 1);
+  if (count === undefined) return { dtstart: new Date(dtstart.getTime() + steps * stepMs) };
+  // Always leave one occurrence: rrule reads a count of 0 as no limit. A
+  // series that ended long ago then ends within its last cycle.
+  const passed = Math.min(steps, Math.floor((count - 1) / cycle.occurrences));
+  return {
+    dtstart: new Date(dtstart.getTime() + passed * stepMs),
+    count: count - passed * cycle.occurrences,
+  };
+}
+
+/**
+ * The span after which a rule of fixed length repeats exactly, and how many
+ * occurrences it holds. "Every 36 hours, on Mondays" repeats every three
+ * weeks. None at all means the rule never matches ("every 7 days from a
+ * Tuesday, on Mondays").
+ */
+interface Cycle {
+  ms: number;
+  occurrences: number;
+}
+
+const WEEK_MS = 7 * DAY_MS;
+const cycles = new Map<string, Cycle>();
+const CYCLES_LIMIT = 500;
+
+function cycleOf(recurrence: RecurrenceRule, start: Date): Cycle | null {
+  const periodMs = fixedPeriodMs(recurrence);
+  if (periodMs === undefined) return null;
+  const days = new Set(recurrence.byDay ?? []);
+  if (days.size === 0) return { ms: periodMs, occurrences: 1 };
+  if (recurrence.freq === "WEEKLY") return { ms: periodMs, occurrences: days.size };
+
+  // Only where in the week the start falls matters. 1970 began on a Thursday.
+  const offset = (((start.getTime() + 4 * DAY_MS) % WEEK_MS) + WEEK_MS) % WEEK_MS;
+  const stride = periodMs % WEEK_MS;
+  const key = `${periodMs}:${offset}:${[...days].join()}`;
+  const known = cycles.get(key);
+  if (known) return known;
+  let occurrences = 0;
+  let steps = 0;
+  let at = offset;
+  do {
+    if (days.has(WEEKDAYS_FROM_SUNDAY[Math.floor(at / DAY_MS)]!)) occurrences++;
+    at = (at + stride) % WEEK_MS;
+    steps++;
+  } while (at !== offset);
+  const cycle = { ms: steps * periodMs, occurrences };
+  if (cycles.size >= CYCLES_LIMIT) cycles.clear();
+  cycles.set(key, cycle);
+  return cycle;
 }
 
 /** Iterates the rule in chronological order and stops as soon as either the

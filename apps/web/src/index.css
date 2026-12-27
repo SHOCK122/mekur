@@ -1134,3 +1134,45 @@ button:disabled {
 .timeline-canvas:active {
   cursor: grabbing;
 }
+
+.error-notice,
+.unreadable-events {
+  width: 100%;
+  max-width: 560px;
+  margin-bottom: 1.25rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.error-notice h2,
+.unreadable-events h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.error-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.unreadable-events {
+  margin: 1rem 0;
+}
+
+.unreadable-events ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unreadable-events li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  overflow-wrap: anywhere;
+}

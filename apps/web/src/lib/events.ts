@@ -1,12 +1,20 @@
 import { encryptEnvelope, decryptEnvelope } from "@schedule-app/crypto";
-import type { EncryptedEnvelope, EventContent } from "@schedule-app/shared";
-import { apiFetch } from "./http.js";
+import {
+  CapabilityTokenSchema,
+  SharedCapabilitySchema,
+  type EncryptedEnvelope,
+  type EventContent,
+  type SharedCapability,
+} from "@schedule-app/shared";
+import { readEventContent, storedContent, titleOf } from "./eventContent.js";
+import { apiFetch, ApiError } from "./http.js";
 import type { Session } from "./session.js";
 import {
   loadKeyring,
   findEntry,
   addKeyringEntry,
   removeKeyringEntry,
+  isPresentable,
   newEventKey,
   type KeyringEntry,
 } from "./keyring.js";
@@ -19,10 +27,20 @@ export interface DecryptedEvent extends EventContent {
   canEdit: boolean;
 }
 
-/** Strips the client-side bookkeeping, leaving exactly what gets encrypted. */
-export function toContent(event: DecryptedEvent): EventContent {
+/** An event this account holds but can't show: its key doesn't open it, or
+ * its content isn't usable. Listed so it can still be removed. */
+export interface UnreadableEvent {
+  id: string;
+  /** Its title, when that much can be read. */
+  title?: string;
+  updatedAt?: string;
+}
+
+/** Exactly what gets encrypted: the event with `changes`, without the
+ * client-side bookkeeping. */
+export function toContent(event: DecryptedEvent, changes: Partial<EventContent> = {}): EventContent {
   const { id: _id, updatedAt: _updatedAt, canEdit: _canEdit, ...content } = event;
-  return content;
+  return storedContent(content, changes);
 }
 
 /**
@@ -30,33 +48,45 @@ export function toContent(event: DecryptedEvent): EventContent {
  * call: the server cannot answer that. The keyring supplies which events
  * exist and the tokens to read them, and this batch-reads them.
  */
-export async function listEvents(session: Session): Promise<DecryptedEvent[]> {
+export async function listEvents(
+  session: Session
+): Promise<{ events: DecryptedEvent[]; unreadable: UnreadableEvent[] }> {
   const keyring = await loadKeyring(session);
-  if (keyring.entries.length === 0) return [];
+  const events: DecryptedEvent[] = [];
+  const unreadable: UnreadableEvent[] = [];
+  const entries = keyring.entries.filter(isPresentable);
+  if (entries.length === 0) return { events, unreadable };
 
   const body = await apiFetch(session, "/events/batch-read", {
     method: "POST",
-    body: { events: keyring.entries.map((e) => ({ eventId: e.eventId, token: e.viewToken })) },
+    body: { events: entries.map((e) => ({ eventId: e.eventId, token: e.viewToken })) },
   });
 
-  const byId = new Map<string, KeyringEntry>(keyring.entries.map((e) => [e.eventId, e]));
-  const decrypted: DecryptedEvent[] = [];
-  for (const record of body.events as { id: string; envelope: EncryptedEnvelope; updatedAt?: string }[]) {
-    const entry = byId.get(record.id);
-    if (!entry) continue;
-    try {
-      decrypted.push({
-        ...decryptEnvelope<EventContent>(record.envelope, entry.eventKey),
-        id: record.id,
-        updatedAt: record.updatedAt,
-        canEdit: Boolean(entry.editToken),
-      });
-    } catch {
-      // One undecryptable event must not blank the whole calendar. Skip it
-      // and keep going; the keyring entry is stale or the key is wrong.
-    }
+  // The server writes ids in lower case, whatever case they were sent in,
+  // so an event can have more than one entry: the most useful one counts.
+  const byId = new Map<string, KeyringEntry[]>();
+  for (const entry of entries) {
+    const id = entry.eventId.toLowerCase();
+    byId.set(id, [...(byId.get(id) ?? []), entry]);
   }
-  return decrypted;
+  for (const record of body.events as { id: string; envelope: EncryptedEnvelope; updatedAt?: string }[]) {
+    const held = byId.get(record.id);
+    if (!held?.[0]) continue;
+    const { updatedAt } = record;
+    const working = held.filter((e) => opens(record.envelope, e.eventKey));
+    const entry = working.find((e) => e.editToken) ?? working[0];
+    // One event that can't be read must not blank the whole calendar.
+    if (!entry) {
+      unreadable.push({ id: held[0].eventId, updatedAt });
+      continue;
+    }
+    const { eventId: id } = entry;
+    const raw = decryptEnvelope(record.envelope, entry.eventKey);
+    const content = readEventContent(raw);
+    if (content) events.push({ ...content, id, updatedAt, canEdit: Boolean(entry.editToken) });
+    else unreadable.push({ id, updatedAt, title: titleOf(raw) });
+  }
+  return { events, unreadable };
 }
 
 export async function createEvent(session: Session, content: EventContent): Promise<DecryptedEvent> {
@@ -118,11 +148,7 @@ export async function leaveEvent(session: Session, eventId: string): Promise<voi
  * is forwarded to gains the same access, which is why the UI must present
  * it as sensitive rather than as a convenience link.
  */
-export interface ShareCodePayload {
-  eventId: string;
-  viewToken: string;
-  eventKey: string;
-}
+export type ShareCodePayload = Omit<SharedCapability, "editToken">;
 
 export function encodeShareCode(payload: ShareCodePayload): string {
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
@@ -132,19 +158,14 @@ export function encodeShareCode(payload: ShareCodePayload): string {
 }
 
 export function decodeShareCode(code: string): ShareCodePayload {
-  let parsed: Partial<ShareCodePayload>;
   try {
     const normalised = code.trim().replace(/-/g, "+").replace(/_/g, "/");
     const padded = normalised + "=".repeat((4 - (normalised.length % 4)) % 4);
     const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
-    parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return SharedCapabilitySchema.omit({ editToken: true }).parse(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
-    parsed = {};
-  }
-  if (!parsed.eventId || !parsed.viewToken || !parsed.eventKey) {
     throw new Error("That doesn't look like a valid event code.");
   }
-  return parsed as ShareCodePayload;
 }
 
 /** Mints a reusable view capability and packages it with the event key. */
@@ -158,26 +179,63 @@ export async function createShareCode(session: Session, eventId: string): Promis
   return encodeShareCode({ eventId, viewToken: body.token, eventKey: entry.eventKey });
 }
 
-/** Records a capability received from someone else -- via an invitation or
- * an event code -- so the event shows up like any other. */
-export async function acceptSharedEvent(
-  session: Session,
-  shared: { eventId: string; viewToken: string; editToken?: string; eventKey: string }
-): Promise<void> {
-  await addKeyringEntry(session, shared);
+/** Whether a token gives access to an event. Anything but a clear "no",
+ * such as being offline, is an error rather than an answer. */
+async function tokenWorks(session: Session, eventId: string, token: string): Promise<boolean> {
+  if (!CapabilityTokenSchema.safeParse(token).success) return false;
+  try {
+    await apiFetch(session, `/events/${eventId}`, { capability: token });
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return false;
+    throw err;
+  }
+}
+
+function opens(envelope: EncryptedEnvelope, eventKey: string): boolean {
+  try {
+    decryptEnvelope(envelope, eventKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const NOT_SHARED = "That isn't valid, or the event is no longer shared.";
+
+/**
+ * Records a capability received from someone else -- via an invitation or
+ * an event code -- so the event shows up like any other. It is stored only
+ * if it works, so a bad one fails now with a clear message rather than
+ * appearing to succeed; and what this account already holds for the event
+ * is replaced only if it no longer works.
+ */
+export async function acceptSharedEvent(session: Session, shared: SharedCapability): Promise<void> {
+  const { eventId } = shared;
+  let envelope: EncryptedEnvelope;
+  try {
+    envelope = (await apiFetch(session, `/events/${eventId}`, { capability: shared.viewToken })).event.envelope;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) throw new Error(NOT_SHARED);
+    throw err;
+  }
+  if (!opens(envelope, shared.eventKey)) throw new Error(NOT_SHARED);
+
+  const editToken =
+    shared.editToken && (await tokenWorks(session, eventId, shared.editToken)) ? shared.editToken : undefined;
+  await addKeyringEntry(
+    session,
+    { ...shared, editToken },
+    {
+      token: (token) => tokenWorks(session, eventId, token),
+      key: (eventKey) => opens(envelope, eventKey),
+    }
+  );
 }
 
 /** Redeems an event code. */
 export async function redeemShareCode(session: Session, code: string): Promise<string> {
   const payload = decodeShareCode(code);
-  // Verify the capability actually works before storing it, so a bad code
-  // fails now with a clear message rather than appearing to succeed and
-  // then silently producing an unreadable event.
-  try {
-    await apiFetch(session, `/events/${payload.eventId}`, { capability: payload.viewToken });
-  } catch {
-    throw new Error("That code isn't valid, or the event is no longer shared.");
-  }
   await acceptSharedEvent(session, payload);
   return payload.eventId;
 }

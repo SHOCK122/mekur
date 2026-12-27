@@ -8,12 +8,15 @@ import {
   leaveEvent,
   toContent,
   type DecryptedEvent,
+  type UnreadableEvent,
 } from "../lib/events.js";
 import { loadEventCache, saveEventCache } from "../lib/eventCache.js";
 import type { Session } from "../lib/session.js";
 
 export interface EventsState {
   events: DecryptedEvent[];
+  /** Held, but can't be shown. Empty while offline. */
+  unreadable: UnreadableEvent[];
   loading: boolean;
   /** True when showing the last synced copy because the network failed. */
   offline: boolean;
@@ -38,6 +41,7 @@ export interface EventsState {
  */
 export function useEvents(session: Session): EventsState {
   const [events, setEvents] = useState<DecryptedEvent[]>(() => loadEventCache(session.userId) ?? []);
+  const [unreadable, setUnreadable] = useState<UnreadableEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +50,9 @@ export function useEvents(session: Session): EventsState {
     setLoading(true);
     try {
       const list = await listEvents(session);
-      setEvents(list);
-      saveEventCache(session.userId, list);
+      setEvents(list.events);
+      setUnreadable(list.unreadable);
+      saveEventCache(session.userId, list.events);
       setOffline(false);
     } catch (err) {
       // A cached copy keeps the schedule usable offline; that's a status
@@ -55,6 +60,7 @@ export function useEvents(session: Session): EventsState {
       const cached = loadEventCache(session.userId);
       if (cached) {
         setEvents(cached);
+        setUnreadable([]);
         setOffline(true);
       } else {
         setError(err instanceof Error ? err.message : "Could not load events");
@@ -86,6 +92,7 @@ export function useEvents(session: Session): EventsState {
 
   return {
     events,
+    unreadable,
     loading,
     offline,
     error,
@@ -96,7 +103,7 @@ export function useEvents(session: Session): EventsState {
       const target = events.find((e) => e.id === eventId);
       if (!target) return Promise.resolve(false);
       return run(
-        () => updateEvent(session, eventId, { ...toContent(target), ...changes }),
+        () => updateEvent(session, eventId, toContent(target, changes)),
         "Could not save the change"
       );
     },

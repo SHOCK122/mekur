@@ -1,5 +1,11 @@
 import { sealToRecipient, openSealed } from "@schedule-app/crypto";
-import type { SealedEnvelope } from "@schedule-app/shared";
+import {
+  Base64KeySchema,
+  EventInviteSchema,
+  MAX_PERSON_NAME_LENGTH,
+  type EventInvite,
+  type SealedEnvelope,
+} from "@schedule-app/shared";
 import { apiFetch } from "./http.js";
 import type { Session } from "./session.js";
 import { acceptSharedEvent } from "./events.js";
@@ -36,18 +42,7 @@ export async function resolveTag(session: Session, tag: string): Promise<Resolve
 /** What an invite carries, sealed to the recipient. The capability and the
  * event key travel together -- without both the recipient can't read
  * anything, and the server can read neither. */
-export interface InvitePayload {
-  kind: "event-invite";
-  eventId: string;
-  viewToken: string;
-  editToken?: string;
-  eventKey: string;
-  /** Self-described name, present only on named invites. Bound to the
-   * sender's verified key, but the *name* is whatever they chose to send. */
-  fromDisplayName?: string;
-  fromUsername?: string;
-  viaCode: boolean;
-}
+export type InvitePayload = EventInvite;
 
 /**
  * Shares an event by sealing a capability to someone's public key and
@@ -91,8 +86,8 @@ export interface Invitation {
 
 export interface Inbox {
   invitations: Invitation[];
-  /** Messages that can never be opened: corrupt, a forged sender proof, or
-   * sealed to a stale key. Returned so the caller can delete them -- left
+  /** Messages that can never be used: corrupt, not a valid invitation, a
+   * forged sender proof, or sealed to a stale key. Returned so the caller can delete them -- left
    * in place they'd count toward the server's inbox cap forever. */
   unreadable: string[];
 }
@@ -109,16 +104,13 @@ export async function readInbox(session: Session): Promise<Inbox> {
   const unreadable: string[] = [];
   for (const message of body.messages as { id: string; envelope: SealedEnvelope; createdAt: string }[]) {
     try {
-      const opened = openSealed<InvitePayload>(message.envelope, session.identitySecretKey);
-      if (opened.payload.kind !== "event-invite") {
-        unreadable.push(message.id);
-        continue;
-      }
+      const opened = openSealed(message.envelope, session.identitySecretKey);
       invitations.push({
         messageId: message.id,
-        payload: opened.payload,
+        payload: EventInviteSchema.parse(opened.payload),
         receivedAt: message.createdAt,
-        senderPublicKey: opened.senderPublicKey,
+        // Connections and blocks compare keys as strings.
+        senderPublicKey: Base64KeySchema.nullable().parse(opened.senderPublicKey),
       });
     } catch {
       unreadable.push(message.id);
@@ -157,13 +149,29 @@ const CONNECTIONS_KEY = (userId: string) => `schedule-app:connections:${userId}`
 export function loadConnections(userId: string): Connection[] {
   try {
     const raw = localStorage.getItem(CONNECTIONS_KEY(userId));
-    const parsed = raw ? (JSON.parse(raw) as Connection[]) : [];
-    // Entries from the friend-code era have no public key and can't match
-    // anything; drop them.
-    return parsed.filter((c) => typeof c.publicKey === "string");
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.flatMap(readConnection) : [];
   } catch {
     return [];
   }
+}
+
+/** Entries from the friend-code era have no public key and can't match
+ * anything, so they are dropped. A name that can't be shown is replaced
+ * rather than losing the entry, which may be a block. */
+function readConnection(raw: Partial<Record<keyof Connection, unknown>> | null): Connection[] {
+  if (typeof raw?.publicKey !== "string" || (raw.state !== "connected" && raw.state !== "blocked")) return [];
+  const isName = (name: unknown): name is string =>
+    typeof name === "string" && name.length > 0 && name.length <= MAX_PERSON_NAME_LENGTH;
+  return [
+    {
+      ...raw,
+      publicKey: raw.publicKey,
+      state: raw.state,
+      displayName: isName(raw.displayName) ? raw.displayName : "Unknown",
+      username: isName(raw.username) ? raw.username : undefined,
+    },
+  ];
 }
 
 export function saveConnection(userId: string, connection: Connection): void {
