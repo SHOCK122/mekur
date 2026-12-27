@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { EventContent } from "@schedule-app/shared";
 import { readEventContent, storedContent } from "../src/lib/eventContent.js";
+import { saveSession } from "../src/lib/session.js";
 import { loadEventCache, saveEventCache } from "../src/lib/eventCache.js";
 import { expandOccurrences } from "../src/lib/recurrence.js";
 import { rankAtEnd } from "../src/lib/fractionalRank.js";
@@ -95,6 +96,7 @@ describe("readEventContent", () => {
     for (const [label, raw] of variants()) {
       const read = readEventContent(raw);
       if (!read) continue;
+      saveSession({ ...testSession(), userId: "u1" });
       saveEventCache("u1", [{ ...read, id: "e1", canEdit: true }]);
       const cached = loadEventCache("u1")!;
       expect(cached, label).toHaveLength(1);

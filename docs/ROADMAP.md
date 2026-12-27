@@ -678,6 +678,13 @@ worth of dead code and fixes what the model switch broke.
         the button names. And if the refresh after a save fails, the
         cached copy from before it is shown, so Undo reports "changed
         since"; the screen shows the old times then too.
+- [x] **Bug (#92): signing out left the decrypted events in the browser's
+      storage.** Signing out now removes them, also those of accounts that
+      used the browser before. A refresh still under way at sign-out, here
+      or in another tab, stores nothing afterwards. Whoever signed out
+      before this fix has them removed the next time the app opens signed
+      out. Connections and blocks stay, because they exist only on the
+      device.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for
