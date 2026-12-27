@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
   TIME_SCALES,
   DEFAULT_SCALE_INDEX,
@@ -16,6 +16,7 @@ import {
   stackOffsetFromScroll,
   scrollForStackOffset,
   stackOverflow,
+  nameInView,
   stackSides,
   snapToScale,
   type BaseEdge,
@@ -79,7 +80,16 @@ const SIDE_WORDS: Record<BaseEdge, { where: string; scroll: string }> = {
   right: { where: "to the right", scroll: "Scroll right" },
 };
 
+/** What the rest of the page can ask of the timeline. */
+export interface TimelineHandle {
+  /** Whether an event's name can be seen in the current view. */
+  isInView: (eventId: string) => boolean;
+  /** Moves the view to `at`, a start of the event, and focuses it. */
+  show: (eventId: string, at: Date) => void;
+}
+
 interface TimelineProps {
+  ref?: Ref<TimelineHandle>;
   events: DecryptedEvent[];
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
@@ -221,7 +231,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) {
+export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
@@ -518,6 +528,34 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
         : element.offsetHeight - element.clientHeight - 2 * element.clientTop;
     setScrollbarGutter(Math.max(0, gutter));
   }, [overflowing, stackExtent, stackAxisSize, orientation.axis, orientation.base]);
+
+  /** The event to focus once the view has moved to it. */
+  const [showing, setShowing] = useState<{ eventId: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!showing) return;
+    const labels = canvasRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [];
+    const label = Array.from(labels).find((l) => l.dataset.eventId === showing.eventId);
+    // Focusing also scrolls to it, in the stack and on the page.
+    (label ?? containerRef.current)?.focus();
+  }, [showing]);
+
+  useImperativeHandle(ref, () => ({
+    isInView: (eventId) => {
+      const placed = placements.find((p) => p.item.id === eventId);
+      return (
+        placed !== undefined &&
+        nameInView({ ...placed.item, lane: placed.lane }, viewEnd.getTime(), msPerPx, {
+          laneSize,
+          visibleSize: stackAxisSize,
+          offset: stackOffsetRef.current,
+        })
+      );
+    },
+    show: (eventId, at) => {
+      setCentre(at.getTime());
+      setShowing({ eventId });
+    },
+  }));
 
   function handleScroll() {
     const element = containerRef.current;
@@ -1409,6 +1447,7 @@ export function Timeline({ events, onEditEvent, onChangeEvent }: TimelineProps) 
                             type="button"
                             className="event-modal-label"
                             data-label-key={labelKey(event)}
+                            data-event-id={event.id}
                             aria-describedby={
                               [
                                 shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,

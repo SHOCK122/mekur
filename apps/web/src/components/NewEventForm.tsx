@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { RecurrenceFields } from "./RecurrenceFields.js";
 import { validateRepeat } from "../lib/recurrence.js";
@@ -9,9 +9,11 @@ interface NewEventFormProps {
   onCreate: (content: EventContent) => Promise<boolean>;
   /** Places the new event in the stacking order (fractional rank). */
   nextRank: () => string;
+  /** Shown under the button, about the event added last. */
+  children?: ReactNode;
 }
 
-export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
+export function NewEventForm({ onCreate, nextRank, children }: NewEventFormProps) {
   const [title, setTitle] = useState("");
   const [start, setStart] = useState(() => toLocalInput(new Date(), true));
   // Until the person edits the start field it follows the clock, so a new
@@ -120,6 +122,8 @@ export function NewEventForm({ onCreate, nextRank }: NewEventFormProps) {
       <button type="submit" aria-disabled={busy}>
         {busy ? "Adding…" : "Add event"}
       </button>
+
+      {children}
     </form>
   );
 }

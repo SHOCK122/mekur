@@ -156,6 +156,21 @@ button[aria-disabled="true"]:not(.header-link) {
   border-bottom: 1px solid var(--border);
 }
 
+.added-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  /* Always there, so the page doesn't move when it is filled. */
+  min-height: 1.75rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.added-note p {
+  margin: 0;
+}
+
 .repeat-toggle {
   background: none;
   color: var(--text-muted);
