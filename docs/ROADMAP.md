@@ -699,7 +699,7 @@ worth of dead code and fixes what the model switch broke.
       start, also when the start is moved past the end, and one whose
       settings match no date before the end. The same check stops two
       devices' changes from adding up to one.
-      - Not covered: events saved this way before the fix, and series that
+      - Not covered (#175): events saved this way before the fix, and series that
         lose their last occurrence on the timeline (see the known
         limitation about `until` above).
 - [ ] How should a **view-only** event look on the timeline? Today it is
