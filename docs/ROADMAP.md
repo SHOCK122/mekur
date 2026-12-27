@@ -591,7 +591,7 @@ worth of dead code and fixes what the model switch broke.
         spreading. Raised but not a bug: calendar filters on a daily rule
         are dropped by expansion, so such a series moves like a plain
         daily one.
-      - Known limitation: a daily, hourly or minutely series with chosen
+      - Known limitation: an hourly or minutely series with chosen
         weekdays that repeats every few units leaves its exceptions where
         they are, since its phase doesn't follow weeks.
 - [x] **Daily and weekly repeats keep their local time** (#96). They store
@@ -626,6 +626,26 @@ worth of dead code and fixes what the model switch broke.
         out; a daily reminder shouldn't vanish for a day.
       - Expansion is compared with plain `rrule` for 1,500 random rules
         (`recurrenceComparison.test.ts`).
+- [x] **Choose the days of a weekly repeat** (#97): seven checkboxes and a
+      "Weekdays" shortcut, writing `byDay`. At least one day stays chosen.
+      - If the start isn't on a chosen day, the event starts on the next one
+        and its end moves along; a note under the days says so
+        (`startingOnChosenDay`). The start field keeps what was typed, so
+        nothing changes while someone is still typing or choosing.
+        Removing the start's day from an existing "every few weeks" repeat
+        keeps the weeks it falls in.
+      - Moved on the timeline, every occurrence moves as far as the one
+        picked up, so the days move too: "Tuesday and Thursday" a day later
+        is "Wednesday and Friday" (`movedWithStart`). The keyboard announces
+        the new days. In the edit panel only a single day follows the start.
+      - Changing the unit drops the days.
+      - Descriptions use full day names, the interval and the end.
+      - Fixed along the way: a weekly rule with an empty list of days showed
+        every day.
+      - Known limitation: every few weeks, on days that no longer fall in
+        the same week (Monday to Sunday) once moved, the days after the
+        week's end land in the series' next weeks, not where they were
+        dropped. A rule can't say otherwise without its own week start.
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on

@@ -5,7 +5,7 @@ import type { Orientation, Viewport, Placement, Placeable } from "./timeline.js"
 import {
   exceptionsFollowingStart,
   findOverride,
-  followStart,
+  movedWithStart,
   withOverride,
   withoutOverride,
   type SeriesFields,
@@ -382,8 +382,9 @@ const CHANGED_FIELDS = [
  * monthly/yearly pattern follows a moved start ("the third Tuesday",
  * dragged a day later, becomes "the third Wednesday"), exactly as in the
  * editor; otherwise the moved start wouldn't be an occurrence of its own
- * series and would vanish mid-drag. A daily or weekly series gains its
- * time zone, if it had none. Skips and moves follow too
+ * series and would vanish mid-drag. Chosen weekdays move along too
+ * (movedWithStart). A daily or weekly series gains its time zone, if it had
+ * none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
  * them.
  *
@@ -413,7 +414,7 @@ export function applyTimelineChange<T extends TimelineFields>(
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
   if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;
   const recurrence =
-    change.recurrence ?? followStart(event.recurrence, new Date(event.startTime), new Date(change.startTime));
+    change.recurrence ?? movedWithStart(event.recurrence, new Date(event.startTime), new Date(change.startTime));
   return { ...moved, ...exceptionsFollowingStart(event, change.startTime, recurrence), recurrence };
 }
 

@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { RecurrenceRule } from "@schedule-app/shared";
+import { EventEditPanel } from "../src/components/EventEditPanel.js";
+import { NewEventForm } from "../src/components/NewEventForm.js";
+import { Timeline } from "../src/components/Timeline.js";
+import type { DecryptedEvent } from "../src/lib/events.js";
+
+/** Choosing the days of a weekly repeat. 2027-01-04 is a Monday. */
+const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const local = (value: string) => new Date(value).toISOString();
+const group = () => screen.getByRole("group", { name: "Repeat on" });
+const day = (name: string) => within(group()).getByRole("checkbox", { name });
+const chosen = () =>
+  within(group())
+    .getAllByRole<HTMLInputElement>("checkbox")
+    .filter((box) => box.checked)
+    .map((box) => box.getAttribute("aria-label"));
+
+function newEvent(start: string, end = "") {
+  const onCreate = vi.fn().mockResolvedValue(true);
+  render(<NewEventForm onCreate={onCreate} nextRank={() => "a"} />);
+  fireEvent.change(screen.getByLabelText("Event title"), { target: { value: "Gym" } });
+  fireEvent.change(screen.getByLabelText("Start time"), { target: { value: start } });
+  fireEvent.change(screen.getByLabelText("End time (optional)"), { target: { value: end } });
+  fireEvent.click(screen.getByRole("button", { name: /repeat/i }));
+  fireEvent.change(screen.getByLabelText("Repeat unit"), { target: { value: "WEEKLY" } });
+  const add = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalled());
+    return onCreate.mock.calls[0]![0];
+  };
+  return { add, onCreate };
+}
+
+function edit(recurrence: RecurrenceRule, more: Partial<DecryptedEvent> = {}) {
+  const event = {
+    id: "e1",
+    title: "Gym",
+    startTime: local("2027-01-04T09:00"),
+    endTime: local("2027-01-04T10:00"),
+    canEdit: true,
+    recurrence,
+    ...more,
+  } as DecryptedEvent;
+  const onSave = vi.fn().mockResolvedValue(true);
+  render(
+    <EventEditPanel event={event} onSave={onSave} onDelete={vi.fn()} onLeave={vi.fn()} onShare={vi.fn()} onClose={vi.fn()} returnFocus={vi.fn()} />
+  );
+  return async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    return onSave.mock.calls[0]![0];
+  };
+}
+
+describe("a new weekly repeat", () => {
+  it("starts with its start's day, and can have others", async () => {
+    const { add } = newEvent("2027-01-05T09:00");
+    expect(chosen()).toEqual(["Tuesday"]);
+    fireEvent.click(day("Thursday"));
+    expect((await add()).recurrence).toEqual({ freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], tzid });
+  });
+
+  it("keeps at least one day, by keyboard too, and says so", async () => {
+    const user = userEvent.setup();
+    newEvent("2027-01-05T09:00");
+    day("Tuesday").focus();
+    await user.keyboard(" ");
+    expect(chosen()).toEqual(["Tuesday"]);
+    expect(day("Tuesday")).toHaveFocus();
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent("At least one day stays chosen.");
+  });
+
+  it("moves the start and end to the next chosen day, and says so", async () => {
+    const { add } = newEvent("2027-01-02T09:00", "2027-01-02T10:30");
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
+    expect(chosen()).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]);
+    const monday = new Date("2027-01-04T09:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    expect(status).toHaveTextContent(`Starts ${monday}, the next chosen day. The end moves with it.`);
+    expect(await add()).toMatchObject({ startTime: local("2027-01-04T09:00"), endTime: local("2027-01-04T10:30") });
+  });
+
+  it("can't be moved past when the repeat ends", () => {
+    const { onCreate } = newEvent("2027-01-02T09:00");
+    fireEvent.change(screen.getByLabelText("Repeat until"), { target: { value: "2027-01-03" } });
+    fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add event" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("The repeat can't end before the event starts.");
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("editing the days", () => {
+  it("removing the start's day moves the start, and keeps the weeks", async () => {
+    const save = edit(
+      { freq: "WEEKLY", interval: 2, byDay: ["WE", "FR"], tzid },
+      { startTime: local("2027-01-08T09:00"), endTime: local("2027-01-08T10:00") }
+    );
+    fireEvent.click(day("Friday"));
+    expect(await save()).toEqual({
+      startTime: local("2027-01-20T09:00"),
+      endTime: local("2027-01-20T10:00"),
+      recurrence: { freq: "WEEKLY", interval: 2, byDay: ["WE"], tzid },
+    });
+  });
+
+  it("a start typed on another day goes to the next chosen one; the days stay", async () => {
+    const save = edit({ freq: "WEEKLY", interval: 1, byDay: ["MO", "WE"], tzid });
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "2027-01-05T09:00" } });
+    fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2027-01-05T10:00" } });
+    expect(chosen()).toEqual(["Monday", "Wednesday"]);
+    expect(await save()).toEqual({ startTime: local("2027-01-06T09:00"), endTime: local("2027-01-06T10:00") });
+  });
+
+  it("a single day follows the start", async () => {
+    const save = edit({ freq: "WEEKLY", interval: 1, byDay: ["MO"], tzid }, { endTime: undefined });
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "2027-01-05T09:00" } });
+    expect(chosen()).toEqual(["Tuesday"]);
+    expect((await save()).recurrence.byDay).toEqual(["TU"]);
+  });
+
+  it("changing something else doesn't move a start that isn't on a chosen day", async () => {
+    // From another client.
+    const save = edit({ freq: "WEEKLY", interval: 1, byDay: ["WE"], tzid });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim" } });
+    expect(await save()).toEqual({ title: "Swim" });
+  });
+
+  it("another unit has no days", async () => {
+    const save = edit({ freq: "WEEKLY", interval: 1, byDay: ["MO", "WE"], tzid });
+    fireEvent.change(screen.getByLabelText("Repeat unit"), { target: { value: "DAILY" } });
+    expect(screen.queryByRole("group", { name: "Repeat on" })).not.toBeInTheDocument();
+    expect((await save()).recurrence).toEqual({ freq: "DAILY", interval: 1, tzid });
+  });
+});
+
+it("moving a series with the keyboard says which days it is on now", () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-05T12:00") });
+  try {
+    const event = {
+      id: "e1",
+      title: "Gym",
+      startTime: local("2027-01-05T23:50"),
+      canEdit: true,
+      recurrence: { freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], tzid },
+    } as DecryptedEvent;
+    render(<Timeline events={[event]} onEditEvent={() => {}} onChangeEvent={vi.fn()} />);
+    const label = screen.getByRole("button", { name: /^Gym/ });
+    label.focus();
+    fireEvent.keyDown(label, { key: "ArrowRight" });
+    expect(screen.getByTestId("timeline-announcer")).toHaveTextContent("Repeats every Wednesday and Friday.");
+    fireEvent.keyDown(label, { key: "ArrowRight" });
+    expect(screen.getByTestId("timeline-announcer")).not.toHaveTextContent("Repeats");
+  } finally {
+    vi.useRealTimers();
+  }
+});

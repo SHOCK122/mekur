@@ -105,9 +105,10 @@ describe("a rule gaining its time zone", () => {
     expect(withUnit(hourly, "WEEKLY", evening)).toEqual({ ...weekly, tzid: NEW_YORK });
     expect(withUnit({ ...daily, tzid: NEW_YORK }, "MINUTELY", null)).toEqual({ freq: "MINUTELY", interval: 1 });
     expect(withUnit({ ...daily, tzid: "Europe/London" }, "MONTHLY", evening).tzid).toBe("Europe/London");
-    // There and back, on the same days.
+    // Chosen days are dropped with the unit they were chosen for.
     const days = { ...weekly, byDay: ["MO"] as RecurrenceRule["byDay"], tzid: NEW_YORK };
-    expect(withUnit(withUnit(days, "HOURLY", evening), "WEEKLY", evening)).toEqual(days);
+    expect(withUnit(days, "HOURLY", evening)).toEqual(hourly);
+    expect(withUnit(days, "DAILY", evening)).toEqual({ ...daily, tzid: NEW_YORK });
   });
 });
 

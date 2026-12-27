@@ -8,9 +8,12 @@ import {
   describeRecurrence,
   exceptionsFollowingStart,
   findOverride,
+  startingOnChosenDay,
   validateRepeat,
   withOverride,
   withoutOverride,
+  weekdaysOf,
+  withLocalTime,
   withoutSkippedOccurrence,
 } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
@@ -102,6 +105,18 @@ export function EventEditPanel({
   const [occurrenceEnd, setOccurrenceEnd] = useState(initialOccurrenceEnd);
   // What the repeat patterns are derived from; untouched, the exact start.
   const startDate = start === initialStart ? new Date(event.startTime) : dateFromLocalInput(start);
+  // A weekly repeat starts on one of its days. Only once the start or the
+  // days are changed: opening an event moves nothing.
+  const onChosenDay = <T extends { startTime: string; endTime?: string }>(times: T): T => {
+    const before = opened.recurrence && withLocalTime(opened.recurrence, new Date(opened.startTime));
+    const days = (rule: RecurrenceRule | undefined) => (rule?.freq === "WEEKLY" ? weekdaysOf(rule, null).join() : null);
+    if (start === initialStart && days(before) === days(recurrence)) return times;
+    // The start wasn't chosen again, so the weeks it repeats in stay.
+    const sameWeeks = start === initialStart && before?.freq === "WEEKLY" && before.interval === recurrence?.interval;
+    return startingOnChosenDay(times, recurrence, sameWeeks);
+  };
+  const typedStart = startDate?.toISOString();
+  const startsAt = typedStart && onChosenDay({ startTime: typedStart }).startTime;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Drives both the opening and closing animation; closing waits for it to
@@ -143,8 +158,11 @@ export function EventEditPanel({
       setError("Give the event a title.");
       return;
     }
-    const startTime = start === initialStart ? event.startTime : fromLocalInput(start);
-    const endTime = end === initialEnd ? event.endTime : fromLocalInput(end);
+    const typedStartTime = start === initialStart ? event.startTime : fromLocalInput(start);
+    const typedEndTime = end === initialEnd ? event.endTime : fromLocalInput(end);
+    const { startTime, endTime } = typedStartTime
+      ? onChosenDay({ startTime: typedStartTime, endTime: typedEndTime })
+      : { startTime: undefined, endTime: typedEndTime };
     const invalid = validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence) : null);
     if (invalid) {
       setError(invalid);
@@ -159,11 +177,12 @@ export function EventEditPanel({
     const changes: Partial<EventContent> = {};
     if (title !== (opened.title ?? "")) changes.title = title.trim();
     const repeatChanged = JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence);
-    if (start !== initialStart) changes.startTime = startTime;
+    const startMoved = startTime !== typedStartTime;
+    if (start !== initialStart || startMoved) changes.startTime = startTime;
     if (startTime && (start !== initialStart || repeatChanged)) {
       Object.assign(changes, exceptionsFollowingStart(event, startTime, recurrence));
     }
-    if (end !== initialEnd) changes.endTime = endTime;
+    if (end !== initialEnd || (startMoved && endTime)) changes.endTime = endTime;
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
     if (important !== Boolean(opened.important)) changes.important = important;
@@ -333,9 +352,21 @@ export function EventEditPanel({
             </label>
 
             {readOnly ? (
-              event.recurrence && <p className="event-recurrence">{describeRecurrence(event.recurrence)}</p>
+              event.recurrence && (
+                <p className="event-recurrence">
+                  {describeRecurrence(event.recurrence, new Date(event.startTime))}
+                </p>
+              )
             ) : (
-              !onlyThisOne && <RecurrenceFields value={recurrence} onChange={setRecurrence} start={startDate} />
+              !onlyThisOne && (
+                <RecurrenceFields
+                  value={recurrence}
+                  onChange={setRecurrence}
+                  start={startDate}
+                  movedStart={startsAt !== typedStart ? startsAt : undefined}
+                  hasEnd={Boolean(end)}
+                />
+              )
             )}
           </fieldset>
 

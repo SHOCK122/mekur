@@ -267,7 +267,7 @@ describe("describeRecurrence", () => {
 
   it("describes an arbitrary set of weekly days", () => {
     expect(describeRecurrence({ freq: "WEEKLY", interval: 1, byDay: ["MO", "WE"] })).toBe(
-      "Repeats weekly on MO, WE"
+      "Repeats every Monday and Wednesday"
     );
   });
 });
@@ -635,7 +635,7 @@ describe("followStart", () => {
     const custom = { freq: "MONTHLY" as const, interval: 1, byMonthDay: [1, 15] };
     expect(followStart(custom, at("2026-01-01T09:00Z"), at("2026-01-02T09:00Z"))).toBe(custom);
     // Daily and weekly rules only gain a time zone (localTime.test.ts).
-    const weekly = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const], tzid: "UTC" };
+    const weekly = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const, "TH" as const], tzid: "UTC" };
     expect(followStart(weekly, at("2026-01-05T09:00Z"), at("2026-01-06T09:00Z"))).toBe(weekly);
     const hourly = { freq: "HOURLY" as const, interval: 1 };
     expect(followStart(hourly, at("2026-01-05T09:00Z"), at("2026-01-06T09:00Z"))).toBe(hourly);

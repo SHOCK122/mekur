@@ -5,6 +5,7 @@ import {
   clockChangeOnly,
   exceptionsFollowingStart,
   followStart,
+  movedWithStart,
   validateRepeat,
   withClockChange,
 } from "./recurrence.js";
@@ -88,16 +89,20 @@ export function mergeChanges(
     const newStart = new Date(startTime ?? base.startTime);
     const clock =
       base.recurrence && changes.recurrence && clockChangeOnly(base.recurrence, changes.recurrence, baseStart, newStart);
-    const followed = base.recurrence && followStart(base.recurrence, baseStart, newStart);
+    // How the repeat followed the start: as in the edit panel, or with its
+    // chosen weekdays, as on the timeline.
+    const follow = [followStart, movedWithStart].find(
+      (by) => base.recurrence && same(changes.recurrence, by(base.recurrence, baseStart, newStart))
+    );
     // The repeat was changed by hand, not only by following the start or
     // changing its clock.
-    const ownRule = "recurrence" in changes && !clock && !same(changes.recurrence, followed);
+    const ownRule = "recurrence" in changes && !clock && !follow;
     if (!ownRule) {
       delete merged.recurrence;
       if (latest.recurrence) {
         merged.recurrence = clock
           ? withClockChange(latest.recurrence, clock, from, to)
-          : followStart(latest.recurrence, from, to);
+          : (follow ?? followStart)(latest.recurrence, from, to);
       }
     }
     // Along with the start or the repeat, exceptions only change by

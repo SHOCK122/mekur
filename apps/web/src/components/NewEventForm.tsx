@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { RecurrenceFields } from "./RecurrenceFields.js";
-import { validateRepeat } from "../lib/recurrence.js";
+import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface NewEventFormProps {
@@ -42,6 +42,9 @@ export function NewEventForm({ onCreate, nextRank, children }: NewEventFormProps
   }
 
   const startDate = dateFromLocalInput(start);
+  // A weekly repeat starts on one of its days.
+  const typedStart = startDate?.toISOString();
+  const startsAt = typedStart && startingOnChosenDay({ startTime: typedStart }, recurrence).startTime;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -51,8 +54,8 @@ export function NewEventForm({ onCreate, nextRank, children }: NewEventFormProps
 
     // An event needs only a title: it starts now unless told otherwise,
     // and with no end is a moment, or continuous if asked.
-    const startTime = fromLocalInput(start) ?? new Date().toISOString();
-    const endTime = fromLocalInput(end);
+    const typed = { startTime: fromLocalInput(start) ?? new Date().toISOString(), endTime: fromLocalInput(end) };
+    const { startTime, endTime } = startingOnChosenDay(typed, recurrence);
     const invalid = validateTimes(startTime, endTime) ?? validateRepeat(startTime, recurrence);
     if (invalid) {
       setError(invalid);
@@ -110,7 +113,13 @@ export function NewEventForm({ onCreate, nextRank, children }: NewEventFormProps
         </label>
       )}
 
-      <RecurrenceFields value={recurrence} onChange={setRecurrence} start={startDate} />
+      <RecurrenceFields
+        value={recurrence}
+        onChange={setRecurrence}
+        start={startDate}
+        movedStart={startsAt !== typedStart ? startsAt : undefined}
+        hasEnd={Boolean(end)}
+      />
 
       {error && (
         <p className="auth-error" role="alert">
