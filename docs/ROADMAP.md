@@ -702,6 +702,12 @@ worth of dead code and fixes what the model switch broke.
       - Not covered (#175): events saved this way before the fix, and series that
         lose their last occurrence on the timeline (see the known
         limitation about `until` above).
+- [x] **Bug (#177): moving an event on one device and changing its end on
+      another made it run for more than a day.** Each change was kept as it
+      was. Now an event that was moved keeps how long it lasts: the end
+      given on the other device moves along. When it isn't clear how long
+      it should last, such as when the start was changed on both, the
+      change isn't saved and the message says so.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for

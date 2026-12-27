@@ -47,12 +47,48 @@ function occursAt(event: EventContent, occurrence: string): boolean {
   return activeOverrides({ ...event, occurrenceOverrides: [{ occurrence, startTime: occurrence }] }).length > 0;
 }
 
+/** `iso`, as much later as `to` is than `from`. */
+function shifted(iso: string, from: string, to: string): string {
+  return new Date(new Date(iso).getTime() + new Date(to).getTime() - new Date(from).getTime()).toISOString();
+}
+const sameTime = (a?: string, b?: string) =>
+  a === undefined || b === undefined ? a === b : new Date(a).getTime() === new Date(b).getTime();
+
+/**
+ * The end to save when one device changed the start and the other the end.
+ * Each is right on its own, but together they could make an event of an
+ * hour run for a day. Moving an event keeps how long it lasts.
+ */
+function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: EventContent): string | undefined {
+  const startMoved = !sameTime(base.startTime, latest.startTime);
+  const endMoved = !sameTime(base.endTime, latest.endTime);
+  if (changes.startTime === undefined) {
+    // Only the end was changed here.
+    if (!startMoved || changes.endTime === undefined) return changes.endTime;
+    const movedWhole = sameTime(base.endTime && shifted(base.endTime, base.startTime, latest.startTime), latest.endTime);
+    if (movedWhole) return shifted(changes.endTime, base.startTime, latest.startTime);
+    if (!endMoved) return changes.endTime;
+    throw new ChangedElsewhereError();
+  }
+  // Both were changed here, or this device's start is the only change.
+  if ("endTime" in changes) return changes.endTime;
+  if (!endMoved || latest.endTime === undefined) return latest.endTime;
+  // Without an end, changing the start moves the event. Its new end, given
+  // elsewhere, moves along.
+  if (base.endTime === undefined) return shifted(latest.endTime, latest.startTime, changes.startTime);
+  // The start was changed on both devices, and the end only there.
+  if (startMoved) throw new ChangedElsewhereError();
+  return latest.endTime;
+}
+
 /**
  * `changes` were made to `base`, the event as this device last read it.
  * Returns what to change in `latest`, the event as it is stored now, so
  * that what another device changed since then stays.
  *
  * - A field changed on both devices gets this device's value.
+ * - An event moved on one device keeps how long it lasts on the other
+ *   (see mergedEnd).
  * - Skipped and moved occurrences are merged one by one.
  * - A moved start takes the repeat pattern and the exceptions with it, so
  *   those are worked out again from what is stored now.
@@ -106,6 +142,10 @@ export function mergeChanges(
     if (!added.every((occurrence) => occursAt(result, occurrence))) throw new ChangedElsewhereError();
   }
 
+  if ("startTime" in changes || "endTime" in changes) {
+    const endTime = mergedEnd(base, changes, latest);
+    if ("endTime" in changes || !sameTime(endTime, latest.endTime)) merged.endTime = endTime;
+  }
   const result = { ...latest, ...merged };
   if ("startTime" in changes || "endTime" in changes) {
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
