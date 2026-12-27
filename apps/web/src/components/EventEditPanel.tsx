@@ -7,6 +7,7 @@ import {
   describeRecurrence,
   exceptionsFollowingStart,
   findOverride,
+  validateRepeat,
   withOverride,
   withoutOverride,
   withoutSkippedOccurrence,
@@ -149,7 +150,7 @@ export function EventEditPanel({
     }
     const startTime = start === initialStart ? event.startTime : fromLocalInput(start);
     const endTime = end === initialEnd ? event.endTime : fromLocalInput(end);
-    const invalid = validateTimes(startTime, endTime);
+    const invalid = validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence) : null);
     if (invalid) {
       setError(invalid);
       return;

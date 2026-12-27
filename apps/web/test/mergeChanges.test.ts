@@ -82,6 +82,11 @@ describe("mergeChanges", () => {
   it("refuses what no longer makes sense", () => {
     // The end set here is before the start set there.
     expect(() => both(dentist, { startTime: day(1, 12), endTime: day(1, 13) }, { endTime: day(1, 11) })).toThrow(ChangedElsewhereError);
+    // The repeat was made to end there, before the start set here.
+    const ends = { recurrence: { ...standup.recurrence!, until: day(3, 23) } };
+    const later = { startTime: day(5), endTime: day(5, 10) };
+    expect(() => both(standup, ends, later)).toThrow(ChangedElsewhereError);
+    expect(() => both(standup, later, ends)).toThrow(ChangedElsewhereError);
     // The occurrence skipped or moved here is at another time now, or gone.
     const skip = { skippedOccurrences: [day(4)] };
     const move = { occurrenceOverrides: [{ occurrence: day(4), startTime: day(4, 15) }] };
