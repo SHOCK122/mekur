@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { generateRequestDetails, setVapidDetails } from "web-push";
 import { createLimiter } from "../lib/limiter.js";
 import { isPushEndpoint, sendPushRequest } from "../lib/pushEndpoint.js";
 import type { PushSubscriptionRepository } from "../repositories/pushSubscriptionRepository.js";
@@ -31,7 +31,7 @@ export function createNotificationService(
   pushSubscriptions: PushSubscriptionRepository,
   options: NotificationServiceOptions
 ) {
-  webpush.setVapidDetails(options.vapidSubject, options.vapidPublicKey, options.vapidPrivateKey);
+  setVapidDetails(options.vapidSubject, options.vapidPublicKey, options.vapidPrivateKey);
 
   // Both limits are per process and only hold work in progress. Nothing
   // depends on them being shared: with several instances, each applies its
@@ -51,7 +51,7 @@ export function createNotificationService(
         await pushes.run(async () => {
           try {
             const statusCode = await sendPushRequest(
-              webpush.generateRequestDetails(
+              generateRequestDetails(
                 { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
                 JSON.stringify(payload)
               )
