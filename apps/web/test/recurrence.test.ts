@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import type { RecurrenceRule } from "@schedule-app/shared";
 import {
   expandOccurrences,
   describeRecurrence,
@@ -14,6 +15,7 @@ import {
   activeOverrides,
   exceptionsFollowingStart,
   validateRepeat,
+  firstOccurrence,
 } from "../src/lib/recurrence.js";
 
 describe("expandOccurrences", () => {
@@ -1214,5 +1216,25 @@ describe("validateRepeat", () => {
     expect(validateRepeat(start, { ...daily, until: "2026-08-04T08:59:59.000Z" })).toMatch(/can't end before/);
     expect(validateRepeat(start, { freq: "WEEKLY", interval: 1, byDay: ["MO"], until: "2026-08-09T23:00:00.000Z" })).toMatch(/never happens/);
     expect(validateRepeat(start, { freq: "YEARLY", interval: 1, byMonth: [2], byDay: ["TU"], bySetPos: [5], until: "2027-02-28T00:00:00.000Z" })).toMatch(/never happens/);
+  });
+});
+
+describe("firstOccurrence", () => {
+  const startTime = "2027-03-10T09:00:00.000Z"; // A Wednesday.
+
+  it("is the start of an event that doesn't repeat", () => {
+    expect(firstOccurrence({ startTime })?.toISOString()).toBe(startTime);
+  });
+
+  it("is where the rule first falls, which can be after the start", () => {
+    const recurrence: RecurrenceRule = { freq: "WEEKLY", interval: 1, byDay: ["FR"] };
+    expect(firstOccurrence({ startTime, recurrence })?.toISOString()).toBe("2027-03-12T09:00:00.000Z");
+  });
+
+  it("passes over skipped occurrences, and is null when none is left", () => {
+    const recurrence: RecurrenceRule = { freq: "DAILY", interval: 1, count: 2 };
+    const second = "2027-03-11T09:00:00.000Z";
+    expect(firstOccurrence({ startTime, recurrence, skippedOccurrences: [startTime] })?.toISOString()).toBe(second);
+    expect(firstOccurrence({ startTime, recurrence, skippedOccurrences: [startTime, second] })).toBeNull();
   });
 });

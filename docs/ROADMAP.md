@@ -709,6 +709,17 @@ worth of dead code and fixes what the model switch broke.
       - Not covered (#175): events saved this way before the fix, and series that
         lose their last occurrence on the timeline (see the known
         limitation about `until` above).
+- [x] **Say when an added event is out of view** (#89). When its name can't
+      be seen on the timeline, a line under the form says when it is
+      ("Added for Wed 30 Dec, 09:00"), with a **Show** button that moves the
+      timeline there and focuses it. The timeline never moves by itself, so
+      someone adding several events keeps their place.
+      - Out of view also means hidden in a crowded stack, which is where a
+        new event starts: on top, furthest from the base.
+      - A repeating event counts as in view when any occurrence is.
+        Otherwise the line gives the first one.
+      - It is decided once, when the event is added. The line goes with the
+        next add, with Show, or when the event is moved or deleted.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for

@@ -366,6 +366,25 @@ function everOccurs(options: Partial<ConstructorParameters<typeof RRule>[0]>, dt
   return occurs;
 }
 
+/** The first occurrence that isn't skipped, by the start the series gives
+ * it, or null when there is none. */
+export function firstOccurrence(event: SeriesFields): Date | null {
+  const start = new Date(event.startTime);
+  if (!event.recurrence) return start;
+  const series = seriesRule(event.recurrence, start);
+  if (!series) return null;
+  const skipped = new Set((event.skippedOccurrences ?? []).map((iso) => new Date(iso).getTime()));
+  let first: Date | null = null;
+  // Ends after at most one more step than there are skips.
+  new RRule({ ...series.ruleOptions, dtstart: series.dtstart }).all((ruleDate) => {
+    const date = series.fromRule(ruleDate);
+    if (skipped.has(date.getTime())) return true;
+    first = date;
+    return false;
+  });
+  return first;
+}
+
 /**
  * Checks the repeat of an event starting at `startTime`. Returns an error
  * message, or null if it happens at least once. A series that never does
@@ -376,15 +395,9 @@ export function validateRepeat(startTime: string, recurrence: RecurrenceRule | u
   if (!recurrence) return null;
   const start = new Date(startTime);
   if (recurrence.until && new Date(recurrence.until) < start) return "The repeat can't end before the event starts.";
-  const series = seriesRule(recurrence, start);
-  let occurs = false;
-  if (series) {
-    new RRule({ ...series.ruleOptions, dtstart: series.dtstart }).all(() => {
-      occurs = true;
-      return false;
-    });
-  }
-  return occurs ? null : "With these settings the event never happens. Change how it repeats, or when that ends.";
+  return firstOccurrence({ startTime, recurrence })
+    ? null
+    : "With these settings the event never happens. Change how it repeats, or when that ends.";
 }
 
 /** Adds an occurrence to a series' skip list, without duplicating it. */

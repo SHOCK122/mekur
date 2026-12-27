@@ -1,11 +1,13 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
 import type { DecryptedEvent } from "../lib/events.js";
-import { withSkippedOccurrence } from "../lib/recurrence.js";
+import { firstOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
-import { Timeline } from "./Timeline.js";
+import { Timeline, type TimelineHandle } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
+import { AddedNote } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
@@ -25,6 +27,12 @@ interface Editing {
   occurrenceStart: Date;
 }
 
+/** An event just added, and when it first happens. */
+interface Added {
+  eventId: string;
+  at: Date;
+}
+
 /**
  * The signed-in view: the timeline, the create form, and the dialogs that
  * act on a single event. Data and persistence come from useEvents; this
@@ -39,6 +47,31 @@ export function Schedule({ session, data }: ScheduleProps) {
   const [pendingDelete, setPendingDelete] = useState<{ event: DecryptedEvent; occurrenceStart: Date } | null>(
     null
   );
+
+  /** Set after every add; becomes `outOfView` if it can't be seen. */
+  const [added, setAdded] = useState<Added | null>(null);
+  const [outOfView, setOutOfView] = useState<Added | null>(null);
+  const timelineRef = useRef<TimelineHandle>(null);
+
+  // Once the timeline has drawn the new event. Only then: the note doesn't
+  // come and go as the view moves.
+  useEffect(() => {
+    if (added && timelineRef.current && !timelineRef.current.isInView(added.eventId)) setOutOfView(added);
+  }, [added]);
+
+  // Gone once it is no longer true: the event was deleted, or moved.
+  const outOfViewEvent = outOfView && events.find((e) => e.id === outOfView.eventId);
+  const noted =
+    outOfViewEvent && firstOccurrence(outOfViewEvent)?.getTime() === outOfView.at.getTime() ? outOfView : null;
+
+  async function create(content: EventContent): Promise<boolean> {
+    setAdded(null);
+    setOutOfView(null);
+    const event = await data.create(content);
+    const at = event && firstOccurrence(event);
+    if (at) setAdded({ eventId: event.id, at });
+    return event !== null;
+  }
 
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
   const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
@@ -101,6 +134,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         </p>
       ) : (
         <Timeline
+          ref={timelineRef}
           events={events}
           onEditEvent={(eventId, origin, occurrenceStart) => {
             data.clearError();
@@ -116,9 +150,17 @@ export function Schedule({ session, data }: ScheduleProps) {
       )}
 
       <NewEventForm
-        onCreate={data.create}
+        onCreate={create}
         nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
-      />
+      >
+        <AddedNote
+          at={noted?.at ?? null}
+          onShow={() => {
+            if (noted) timelineRef.current?.show(noted.eventId, noted.at);
+            setOutOfView(null);
+          }}
+        />
+      </NewEventForm>
 
       <UnreadableEvents
         events={data.unreadable}

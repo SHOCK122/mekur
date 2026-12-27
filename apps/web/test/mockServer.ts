@@ -35,6 +35,9 @@ export function stubCapabilityServer(session: Session, events: MockEvent[] = [])
     version: entries.length ? 1 : 0,
   };
 
+  /** Events added through the API, as they were sent. */
+  const added: { id: string; envelope: unknown }[] = [];
+
   const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
 
@@ -55,19 +58,20 @@ export function stubCapabilityServer(session: Session, events: MockEvent[] = [])
         ok: true,
         status: 200,
         json: async () => ({
-          events: events.map((e) => ({
-            id: e.id,
-            updatedAt: "2026-01-01T00:00:00.000Z",
-            envelope: encryptEnvelope(e.content, keyFor(e), "event"),
-          })),
+          events: [
+            ...events.map((e) => ({ id: e.id, envelope: encryptEnvelope(e.content, keyFor(e), "event") })),
+            ...added,
+          ].map((e) => ({ ...e, updatedAt: "2026-01-01T00:00:00.000Z" })),
         }),
       };
     }
     if (url === "/api/events" && method === "POST") {
+      const id = `00000000-0000-4000-8000-${String(added.length + 1).padStart(12, "0")}`;
+      added.push({ id, envelope: JSON.parse(init!.body as string).envelope });
       return {
         ok: true,
         status: 201,
-        json: async () => ({ event: { id: "new-event" }, viewToken: "vt", editToken: "et" }),
+        json: async () => ({ event: { id }, viewToken: "vt", editToken: "et" }),
       };
     }
     if (url === "/api/inbox" && method === "GET") {
@@ -78,6 +82,8 @@ export function stubCapabilityServer(session: Session, events: MockEvent[] = [])
     }
     // Updates and deletes on individual events.
     if (url.startsWith("/api/events/")) {
+      const index = added.findIndex((e) => method === "DELETE" && url.endsWith(e.id));
+      if (index >= 0) added.splice(index, 1);
       return { ok: true, status: method === "DELETE" ? 204 : 200, json: async () => ({ event: { id: "x" } }) };
     }
     throw new Error(`unexpected request: ${method} ${url}`);

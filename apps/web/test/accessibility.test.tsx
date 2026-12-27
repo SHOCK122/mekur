@@ -46,8 +46,8 @@ describe("accessibility", () => {
     // Never-resolving fetch so the loading state stays visible.
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise(() => {})));
     render(<Harness session={session} />);
-    const status = await screen.findByRole("status");
-    expect(status).toHaveTextContent(/loading/i);
+    const loading = await screen.findByText(/^loading/i);
+    expect(loading).toHaveAttribute("role", "status");
   });
 
   it("timeline events are reachable as named buttons", async () => {
