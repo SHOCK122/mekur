@@ -89,4 +89,88 @@ describe("App", () => {
     render(<App />);
     expect(localStorage).toHaveLength(0);
   });
+
+  describe("when the session has ended", () => {
+    const ENDED = /your session has ended/i;
+    const unauthorized = { ok: false, status: 401, json: async () => ({ error: "Unauthorized" }) };
+
+    /** Answers normally until `end`, then refuses this session's token. */
+    function stubEndingSession(session = testSession()) {
+      saveSession(session);
+      const answer = stubCapabilityServer(session, [EVENT]);
+      let ended = false;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const { authorization } = (init?.headers ?? {}) as Record<string, string>;
+        if (ended && authorization === `Bearer ${session.token}`) return unauthorized;
+        return answer(url, init);
+      });
+      return { session, end: () => (ended = true) };
+    }
+
+    it("says so on opening, not that the device is offline, and keeps the events in view", async () => {
+      const { session, end } = stubEndingSession();
+      localStorage.setItem(
+        `schedule-app:event-cache:${session.userId}`,
+        JSON.stringify([{ id: EVENT.id, ...EVENT.content, canEdit: true }])
+      );
+      end();
+      render(<App />);
+      expect(await screen.findByText(ENDED)).toBeInTheDocument();
+      expect(screen.queryByText(/offline/i)).not.toBeInTheDocument();
+      expect(screen.queryByText("Unauthorized")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Private appointment" })).toBeInTheDocument();
+    });
+
+    it("doesn't claim there are no events when none are stored here", async () => {
+      stubEndingSession().end();
+      render(<App />);
+      expect(await screen.findByText(ENDED)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/loading/i)).not.toBeInTheDocument());
+      expect(screen.queryByText(/no events yet/i)).not.toBeInTheDocument();
+    });
+
+    it("says so when it ends while the page is open, also for what the header does", async () => {
+      const { end } = stubEndingSession();
+      render(<App />);
+      await screen.findByRole("button", { name: "Private appointment" });
+      end();
+      await userEvent.click(screen.getByRole("button", { name: "Invite code" }));
+      await userEvent.click(screen.getByRole("button", { name: "Replace this code" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(ENDED);
+      expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
+    });
+
+    it("keeps a new event that couldn't be saved in the form", async () => {
+      const { end } = stubEndingSession();
+      render(<App />);
+      await screen.findByRole("button", { name: "Private appointment" });
+      end();
+      await userEvent.type(screen.getByLabelText(/event title/i), "Lunch");
+      await userEvent.click(screen.getByRole("button", { name: "Add event" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(ENDED);
+      expect(screen.getByLabelText(/event title/i)).toHaveValue("Lunch");
+    });
+
+    it("leads back to signing in, with the username filled in", async () => {
+      stubEndingSession().end();
+      render(<App />);
+      await userEvent.click(await screen.findByRole("button", { name: "Sign in again" }));
+      expect(screen.getByLabelText(/username/i)).toHaveValue("ada");
+      expect(screen.getByLabelText(/password/i)).toHaveFocus();
+      expect(localStorage.getItem("schedule-app:session")).toBeNull();
+    });
+
+    it("uses a newer session from another tab instead of ending it", async () => {
+      const { session, end } = stubEndingSession();
+      end();
+      render(<App />);
+      const button = await screen.findByRole("button", { name: "Sign in again" });
+      const newer = { ...session, token: "newer" };
+      saveSession(newer);
+      await userEvent.click(button);
+      expect(await screen.findByRole("button", { name: "Private appointment" })).toBeInTheDocument();
+      expect(screen.queryByText(ENDED)).not.toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem("schedule-app:session")!)).toEqual(newer);
+    });
+  });
 });

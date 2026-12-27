@@ -30,6 +30,24 @@ export class ApiError extends Error {
   }
 }
 
+/** The server no longer accepts this session's token: signing in again is
+ * the only way on. */
+export class SessionEndedError extends ApiError {
+  constructor() {
+    super("Your session has ended. Sign in again.", 401);
+    this.name = "SessionEndedError";
+  }
+}
+
+const sessionEndedListeners = new Set<(token: string) => void>();
+
+/** Calls back with the token of a session that turns out to have ended,
+ * whichever request finds out. Returns a function that stops it. */
+export function onSessionEnded(listener: (token: string) => void): () => void {
+  sessionEndedListeners.add(listener);
+  return () => void sessionEndedListeners.delete(listener);
+}
+
 /**
  * Parses a fetch Response as JSON, throwing a descriptive Error if the
  * request failed. Includes any validation `details` the API returned
@@ -80,6 +98,11 @@ export async function apiFetch(
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(keepalive ? { keepalive } : {}),
   });
+  // Without a session, a 401 means something else, such as a wrong password.
+  if (response.status === 401 && session) {
+    for (const listener of sessionEndedListeners) listener(session.token);
+    throw new SessionEndedError();
+  }
   if (response.status === 204 || allow.includes(response.status)) return {};
   return parseJsonOrThrow(response);
 }

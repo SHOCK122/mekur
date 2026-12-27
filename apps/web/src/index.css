@@ -267,7 +267,8 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-top: 0.15rem;
 }
 
-.offline-banner {
+.offline-banner,
+.session-ended {
   background: #fff7e6;
   color: #8a5a00;
   border: 1px solid #f0dca3;
@@ -275,6 +276,14 @@ button[aria-disabled="true"]:not(.header-link) {
   padding: 0.5rem 0.75rem;
   font-size: 0.85rem;
   margin: 0 0 1rem;
+}
+
+.session-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .empty-state {

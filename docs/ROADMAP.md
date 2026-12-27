@@ -737,6 +737,11 @@ worth of dead code and fixes what the model switch broke.
       before this fix has them removed the next time the app opens signed
       out. Connections and blocks stay, because they exist only on the
       device.
+- [x] **Bug (#94): an ended session was reported as being offline.** A 401
+      for a signed-in request now shows "Your session has ended." with a
+      **Sign in again** button, whichever request finds out. The events
+      loaded before stay in view. Other server errors (429, 500) still show
+      the offline notice.
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was
@@ -964,9 +969,14 @@ re-decrypted.
       - Validation issues have different codes, extra fields and wording.
         `path` and `message`, all the web client reads, are unchanged in
         shape and now documented in `openapi.ts`.
-- [ ] `vite-plugin-pwa` 1 -> 2 (moderate, in its `workbox-build` /
-      `glob` / `minimatch` dependencies). Build-time only; nothing from it
-      ships to users. Major upgrade.
+- [x] `vite-plugin-pwa` 1 -> 2. The built app is byte-for-byte the same,
+      and the app shell still loads offline.
+      - **The moderate advisories it was meant to clear remain**, in its
+        `workbox-build` / `glob` / `minimatch` dependencies: 2.0.0 still
+        uses `workbox-build` 7.4.1, the newest release, which needs `glob`
+        11. They go away once `workbox-build` moves to a fixed `glob`.
+        Build-time only: `glob` and `minimatch` don't ship to users, and
+        `npm audit --omit=dev` doesn't list them.
 
 ## Backlog (optional, deliberately deferred)
 
