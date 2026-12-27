@@ -687,8 +687,10 @@ worth of dead code and fixes what the model switch broke.
 
 From `docs/PRODUCT.md`. Everything new lives inside encrypted event
 content or the encrypted keyring: the server must learn nothing it doesn't
-already (check-off state, missed counts, tags and lists included). Where
-check-offs are stored isn't decided yet (#133).
+already (check-off state, missed counts, tags and lists included).
+Check-offs live in their own encrypted files, described in
+[`plans/checkoffs.md`](plans/checkoffs.md). The MVP isn't published before
+those are saved on a fixed schedule and at a fixed size (#153).
 
 The issues, their order and what they share are in
 [`plans/core-features.md`](plans/core-features.md). The timeline work that
