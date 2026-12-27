@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AuthForm } from "./components/AuthForm.js";
 import { AppHeader } from "./components/AppHeader.js";
 import { Schedule } from "./components/Schedule.js";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { useEvents } from "./hooks/useEvents.js";
 import { clearKeyringCache } from "./lib/keyring.js";
+import { releaseSubscription } from "./lib/push.js";
 import { loadSession, saveSession, clearSession, type Session } from "./lib/session.js";
 
 function SignedIn({ session, onLogout }: { session: Session; onLogout: () => void }) {
@@ -22,6 +23,8 @@ function SignedIn({ session, onLogout }: { session: Session; onLogout: () => voi
 }
 
 function signOut() {
+  // In the background, with the session as it was.
+  releaseSubscription(loadSession());
   clearSession();
   clearKeyringCache();
 }
@@ -41,6 +44,12 @@ function AppContent() {
     saveSession(newSession);
     setSession(newSession);
   }
+
+  // Nobody is signed in: also when the session was lost some other way, or
+  // signing out was interrupted.
+  useEffect(() => {
+    if (!session) releaseSubscription(null);
+  }, [session]);
 
   function handleLogout() {
     signOut();
