@@ -8,12 +8,11 @@ import {
   describeRecurrence,
   exceptionsFollowingStart,
   findOverride,
+  sameWeekdays,
   startingOnChosenDay,
   validateRepeat,
   withOverride,
   withoutOverride,
-  weekdaysOf,
-  withLocalTime,
   withoutSkippedOccurrence,
 } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
@@ -108,11 +107,13 @@ export function EventEditPanel({
   // A weekly repeat starts on one of its days. Only once the start or the
   // days are changed: opening an event moves nothing.
   const onChosenDay = <T extends { startTime: string; endTime?: string }>(times: T): T => {
-    const before = opened.recurrence && withLocalTime(opened.recurrence, new Date(opened.startTime));
-    const days = (rule: RecurrenceRule | undefined) => (rule?.freq === "WEEKLY" ? weekdaysOf(rule, null).join() : null);
-    if (start === initialStart && days(before) === days(recurrence)) return times;
+    const before = opened.recurrence;
+    const sameStart = start === initialStart;
+    if (sameStart && (recurrence === before || sameWeekdays(before, recurrence, new Date(opened.startTime)))) {
+      return times;
+    }
     // The start wasn't chosen again, so the weeks it repeats in stay.
-    const sameWeeks = start === initialStart && before?.freq === "WEEKLY" && before.interval === recurrence?.interval;
+    const sameWeeks = sameStart && before?.freq === "WEEKLY" && before.interval === recurrence?.interval;
     return startingOnChosenDay(times, recurrence, sameWeeks);
   };
   const typedStart = startDate?.toISOString();

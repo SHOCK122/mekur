@@ -428,6 +428,11 @@ export const MAX_CALENDAR_WALK = 10_000;
 
 const DAY_MS = 86_400_000;
 
+/** The last day a series is moved to. rrule stops after the year 9999, and
+ * an interval can be any whole number, so weeks counted with it can lie
+ * further out than a date can. */
+const LAST_WALL_TIME = Date.UTC(9999, 11, 31);
+
 type Exceptions = Pick<SeriesFields, "skippedOccurrences" | "occurrenceOverrides">;
 
 /**
@@ -741,10 +746,11 @@ function placement(
           // doesn't (or the one before, the other way round).
           const crossed = weekOf(target) - toWeek - (weekOf(wall) - fromWeek);
           target += crossed * (recurrence.interval - 1) * WEEK_MS;
+          if (crossed && !(Math.abs(target) < LAST_WALL_TIME)) return undefined;
         }
         return newSeries.fromRule(new Date(target)).getTime();
       };
-      return { place, occurs: () => false };
+      return { place, occurs: (time) => seriesOccursAt(newSeries, time, undefined) };
     }
     if (recurrence.byDay?.length) {
       if (recurrence.freq !== "WEEKLY" && recurrence.interval > 1) return leave;
@@ -1155,7 +1161,8 @@ export function weekdaysOf(rule: RecurrenceRule, start: Date | null): Weekday[] 
  * duration stay.
  *
  * `keepWeeks`: a series every few weeks stays in the weeks it is in now,
- * for one whose start was not chosen again.
+ * for one whose start was not chosen again. If those are out of reach (see
+ * LAST_WALL_TIME), the times stay as they are.
  */
 export function startingOnChosenDay<T extends { startTime: string; endTime?: string }>(
   times: T,
@@ -1172,10 +1179,13 @@ export function startingOnChosenDay<T extends { startTime: string; endTime?: str
   const wall = start.getTime() + clockOffset(start, zone);
   let target = wall + ahead * DAY_MS;
   if (keepWeeks && weekOf(target) !== weekOf(wall)) target += (rule.interval - 1) * WEEK_MS;
+  if (!(target < LAST_WALL_TIME)) return times;
   const next = zone ? instantFromWallClock(new Date(target), zone) : new Date(target);
   const moved = { ...times, startTime: next.toISOString() };
   if (times.endTime !== undefined) {
-    moved.endTime = new Date(new Date(times.endTime).getTime() + next.getTime() - start.getTime()).toISOString();
+    const end = new Date(new Date(times.endTime).getTime() + next.getTime() - start.getTime());
+    if (Number.isNaN(end.getTime())) return times;
+    moved.endTime = end.toISOString();
   }
   return moved;
 }
@@ -1208,6 +1218,17 @@ function onClock(rule: RecurrenceRule, start: Date, zone: string | undefined): R
   }
   next.byDay = weekdays.map((weekday) => WEEKDAYS_FROM_MONDAY[(shifted(weekday) + 7) % 7]!);
   return next;
+}
+
+/** Whether two versions of a series' rule, which starts at `start`, choose
+ * the same weekdays. Compared in local days, so that a rule that only
+ * gained its time zone (see withLocalTime) counts as the same. */
+export function sameWeekdays(a: RecurrenceRule | undefined, b: RecurrenceRule | undefined, start: Date): boolean {
+  // Weekly, every rule can be said in local days; every few weeks, not all
+  // can (see onClock), and which weeks doesn't matter here.
+  const days = (rule: RecurrenceRule | undefined) =>
+    rule?.freq === "WEEKLY" ? weekdaysOf(withLocalTime({ ...rule, interval: 1 }, start), null).join() : null;
+  return days(a) === days(b);
 }
 
 /** Whether two rules say the same, whatever order their fields are in. */

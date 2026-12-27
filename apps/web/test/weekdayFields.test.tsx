@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RecurrenceRule } from "@schedule-app/shared";
@@ -91,6 +91,73 @@ describe("a new weekly repeat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add event" }));
     expect(screen.getByRole("alert")).toHaveTextContent("The repeat can't end before the event starts.");
     expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+it("without a start, says which day the event starts on instead of today", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-02T09:00") });
+  try {
+    const { add } = newEvent("2027-01-05T09:00");
+    fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/^Starts .*4.*, the next chosen day\.$/);
+    expect((await add()).startTime).toBe(local("2027-01-04T09:00"));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each<[string, () => void]>([
+  ["interval", () => fireEvent.change(screen.getByLabelText("Repeat interval"), { target: { value: "2" } })],
+  ["start", () => fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "2027-01-06T09:00" } })],
+])("what was said about the days goes once the %s is changed", (_, change) => {
+  newEvent("2027-01-05T09:00");
+  const status = screen.getByRole("status");
+  fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
+  expect(status).toHaveTextContent("Monday to Friday chosen.");
+  change();
+  expect(status).toBeEmptyDOMElement();
+});
+
+describe("a repeat without a time zone, on days with other names here", () => {
+  const deviceZone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "America/New_York";
+  });
+  afterAll(() => {
+    if (deviceZone === undefined) delete process.env.TZ;
+    else process.env.TZ = deviceZone;
+  });
+  // Wednesday in UTC, Tuesday evening in New York.
+  const times = { startTime: "2027-01-06T01:00:00.000Z", endTime: "2027-01-06T02:00:00.000Z" };
+
+  it.each([true, false])("opens with a very large interval (can edit: %s)", (canEdit) => {
+    edit({ freq: "WEEKLY", interval: 1_000_000_000, byDay: ["TU"] }, { ...times, canEdit });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    if (canEdit) {
+      // Choosing other days works too.
+      fireEvent.click(day("Sunday"));
+      fireEvent.click(day("Monday"));
+      expect(chosen()).toEqual(["Sunday"]);
+    } else {
+      expect(screen.getByRole("button", { name: /remove from my schedule/i })).toBeEnabled();
+    }
+  });
+
+  it("changing only the title saves only the title", async () => {
+    const save = edit({ freq: "WEEKLY", interval: 2, byDay: ["TU"] }, times);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim" } });
+    expect(await save()).toEqual({ title: "Swim" });
+  });
+
+  it("changing only the interval doesn't move the start", async () => {
+    // Every 2 weeks, Monday and Tuesday in UTC can't be said in local days.
+    const save = edit({ freq: "WEEKLY", interval: 2, byDay: ["MO", "TU"] }, times);
+    fireEvent.change(screen.getByLabelText("Repeat interval"), { target: { value: "1" } });
+    const changes = await save();
+    expect(changes.recurrence).toMatchObject({ interval: 1, byDay: ["SU", "MO"] });
+    expect(changes).not.toHaveProperty("startTime");
   });
 });
 

@@ -633,7 +633,8 @@ worth of dead code and fixes what the model switch broke.
         (`startingOnChosenDay`). The start field keeps what was typed, so
         nothing changes while someone is still typing or choosing.
         Removing the start's day from an existing "every few weeks" repeat
-        keeps the weeks it falls in.
+        keeps the weeks it falls in. When two devices change the start and
+        the days apart, the merged series starts at its first occurrence.
       - Moved on the timeline, every occurrence moves as far as the one
         picked up, so the days move too: "Tuesday and Thursday" a day later
         is "Wednesday and Friday" (`movedWithStart`). The keyboard announces

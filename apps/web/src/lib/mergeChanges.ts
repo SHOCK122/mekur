@@ -6,6 +6,7 @@ import {
   exceptionsFollowingStart,
   followStart,
   movedWithStart,
+  startingOnChosenDay,
   validateRepeat,
   withClockChange,
 } from "./recurrence.js";
@@ -67,6 +68,8 @@ function occursAt(event: EventContent, occurrence: string): boolean {
  *   worked out again from what is stored now.
  * - A repeat that only gained or lost its time zone wasn't chosen here:
  *   the stored one gains or loses it too, and keeps the rest.
+ * - A start and weekdays changed apart may not match: the series then starts
+ *   at its first occurrence. Which occurrences it has stays the same.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
  * end before the start or a repeat that never happens.
@@ -131,12 +134,18 @@ export function mergeChanges(
     if (!added.every((occurrence) => occursAt(result, occurrence))) throw new ChangedElsewhereError();
   }
 
-  const result = { ...latest, ...merged };
+  let result = { ...latest, ...merged };
   if ("startTime" in changes || "endTime" in changes) {
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
   }
   // Each device's change is fine on its own, but not together.
   if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes)) {
+    const aligned = startingOnChosenDay(result, result.recurrence, true);
+    if (aligned !== result) {
+      result = aligned;
+      merged.startTime = aligned.startTime;
+      if (aligned.endTime !== undefined) merged.endTime = aligned.endTime;
+    }
     if (validateRepeat(result.startTime, result.recurrence)) throw new ChangedElsewhereError();
   }
   return merged;

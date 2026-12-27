@@ -166,6 +166,14 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
 
   // Something to say about the last press on the days.
   const [notice, setNotice] = useState("");
+  // Not by the time: in a new event the start follows the clock.
+  const startDay = start?.toDateString();
+  useEffect(() => setNotice(""), [startDay]);
+  /** Any other change here makes the notice old. */
+  const change = (rule: RecurrenceRule | undefined) => {
+    setNotice("");
+    onChange(rule);
+  };
   // Named on the clock the days are read on.
   const note =
     value && movedStart
@@ -179,7 +187,7 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
 
   /** `rule` was edited here. Its weekdays are still those of the last
    * usable start, which is what previousStart holds. */
-  const edit = (rule: RecurrenceRule) => onChange(withLocalTime(rule, start ?? previousStart.current));
+  const edit = (rule: RecurrenceRule) => change(withLocalTime(rule, start ?? previousStart.current));
 
   const startNow = start ?? previousStart.current;
   // Days without a zone are in UTC; show the local ones they stand for.
@@ -191,7 +199,7 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
         type="button"
         className="repeat-toggle"
         aria-expanded={enabled}
-        onClick={() => (enabled ? onChange(undefined) : edit({ freq: "DAILY", interval: 1 }))}
+        onClick={() => (enabled ? change(undefined) : edit({ freq: "DAILY", interval: 1 }))}
       >
         {enabled ? "Repeating ▾" : "Repeat ▸"}
       </button>
@@ -206,7 +214,7 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
             Unit
             <select
               value={value.freq}
-              onChange={(e) => onChange(withUnit(value, e.target.value as Unit, start ?? previousStart.current))}
+              onChange={(e) => change(withUnit(value, e.target.value as Unit, start ?? previousStart.current))}
               aria-label="Repeat unit"
             >
               {UNITS.map((unit) => (
@@ -223,7 +231,7 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
                 value={chosen?.key ?? "current"}
                 onChange={(e) => {
                   const pattern = patterns.find((p) => p.key === e.target.value);
-                  if (pattern) onChange(withPattern(value, pattern.fields));
+                  if (pattern) change(withPattern(value, pattern.fields));
                 }}
                 aria-label="Repeat on"
               >
@@ -242,10 +250,7 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
           {weekly && (
             <WeekdayFields
               days={weekdaysOf(weekly, startNow)}
-              onChange={(byDay) => {
-                setNotice("");
-                edit({ ...weekly, byDay });
-              }}
+              onChange={(byDay) => edit({ ...weekly, byDay })}
               onSay={setNotice}
             />
           )}

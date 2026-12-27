@@ -79,6 +79,15 @@ describe("starting on a chosen day", () => {
     expect(starting(6, weekly(["FR"], { interval: 2 }), true).startTime).toBe(jan(8));
   });
 
+  it("stays where it is when the weeks to keep are out of reach", () => {
+    for (const interval of [500_000, 1_000_000_000, Number.MAX_SAFE_INTEGER]) {
+      for (const tzid of ["UTC", "America/New_York", undefined]) {
+        const times = { startTime: jan(8), endTime: jan(8, "10:30") };
+        expect(startingOnChosenDay(times, weekly(["WE"], { interval, tzid }), true)).toBe(times);
+      }
+    }
+  });
+
   it("keeps the local time and the duration when the clocks change in between", () => {
     const rule = weekly(["MO"], { tzid: "America/New_York" });
     // From Friday 2027-03-12 09:00 to Monday the 15th, 09:00.
@@ -138,6 +147,13 @@ describe("moving a series on the timeline", () => {
     expect(days({ ...across, skippedOccurrences: [] })).toEqual([9, 18, 23]);
   });
 
+  it("a skip whose week is out of reach stays, or goes if it would skip another day", () => {
+    const event = { startTime: jan(5), recurrence: weekly(["TU", "SU"], { interval: 1_000_000_000 }), skippedOccurrences: [jan(10)] };
+    expect(drag(event, 1).skippedOccurrences).toEqual([jan(10)]);
+    const three = { ...event, recurrence: weekly(["TU", "SA", "SU"], { interval: 1_000_000_000 }) };
+    expect(drag(three, 1).skippedOccurrences).toEqual([]);
+  });
+
   it("each skip stays with its occurrence, whatever the days, interval and distance", () => {
     const all: Weekday[] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
     const occurrences = (event: SeriesFields) =>
@@ -184,6 +200,25 @@ describe("moving a series on the timeline", () => {
     // Moved there as well: once is enough.
     const moved = { ...drag(base, 1), title: "Gym", skippedOccurrences: [jan(6)] };
     expect(mergeChanges(base, changes, moved).recurrence).toEqual(weekly(["TU", "TH"]));
+  });
+
+  it("starts on a chosen day when another device changed the days meanwhile", () => {
+    for (const interval of [1, 2]) {
+      const base: EventContent = {
+        title: "Gym",
+        startTime: jan(4),
+        endTime: jan(4, "10:00"),
+        recurrence: weekly(["MO", "WE"], { interval }),
+      };
+      const changes = { startTime: jan(6), endTime: jan(6, "10:00") };
+      const later = { ...base, recurrence: weekly(["TU", "TH"], { interval }) };
+      expect(mergeChanges(base, changes, later)).toMatchObject({ startTime: jan(7), endTime: jan(7, "10:00") });
+      // The week goes on without a chosen day: the next one the series has.
+      const earlier = { ...base, recurrence: weekly(["MO", "TU"], { interval }) };
+      const merged = mergeChanges(base, changes, earlier);
+      expect(merged.startTime).toBe(jan(interval === 1 ? 11 : 18));
+      expect(days({ ...earlier, ...merged })).toEqual(days({ ...earlier, ...changes }));
+    }
   });
 });
 

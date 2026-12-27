@@ -42,9 +42,10 @@ export function NewEventForm({ onCreate, nextRank, children }: NewEventFormProps
   }
 
   const startDate = dateFromLocalInput(start);
-  // A weekly repeat starts on one of its days.
-  const typedStart = startDate?.toISOString();
-  const startsAt = typedStart && startingOnChosenDay({ startTime: typedStart }, recurrence).startTime;
+  // A weekly repeat starts on one of its days. With no start given, that is
+  // counted from now, as on saving.
+  const typedStart = (startDate ?? new Date()).toISOString();
+  const startsAt = startingOnChosenDay({ startTime: typedStart }, recurrence).startTime;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
