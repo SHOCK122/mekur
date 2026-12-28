@@ -885,8 +885,19 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").
-- [ ] **A plain task list beside the timeline**, ordered by priority and
-      urgency. (The floating version comes later.)
+- [x] **A plain task list beside the timeline** (#130): what is on today, in
+      time order. (Ordering by urgency is #136; the floating version comes
+      later.)
+      - What is on it (`lib/taskList.ts`, pure, with the day as input) is
+        separate from drawing it (`TaskList.tsx`). A row is one occurrence.
+        Its identity stays the same when it moves, and focus stays with it.
+      - The list comes before the timeline, on screen and for Tab: beside it
+        from 50rem of room, otherwise above it with its own scrolling.
+      - It is one Tab stop. The arrow keys, Home and End move within it.
+      - Today is looked at every second (`useToday`), which also covers
+        sleep and a changed clock or time zone.
+      - A continuous item stays on the list after the day it started. Of a
+        repeating one, only today's starts are listed.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*

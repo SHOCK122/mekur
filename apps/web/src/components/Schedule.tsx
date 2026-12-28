@@ -5,6 +5,9 @@ import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
+import { taskRows } from "../lib/taskList.js";
+import { useToday } from "../hooks/useToday.js";
+import { TaskList, type TaskListHandle } from "./TaskList.js";
 import { Timeline, type TimelineHandle } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
 import { AddedNote } from "./AddedNote.js";
@@ -86,6 +89,9 @@ export function Schedule({ session, data }: ScheduleProps) {
    * open. */
   const [pickedStart, setPickedStart] = useState<Date | null>(null);
 
+  const today = useToday();
+  const rows = useMemo(() => taskRows(events, today), [events, today]);
+
   const hiddenEvents = useMemo(() => events.filter((e) => !hasOccurrence(e)), [events]);
   // Skipping the only occurrence left would take the event off the
   // timeline while it is still stored.
@@ -101,14 +107,18 @@ export function Schedule({ session, data }: ScheduleProps) {
   const scheduleRef = useRef<HTMLDivElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const deleteQuestionId = useId();
-  /** What had focus when the event was opened: its label on the timeline. */
+  /** What had focus when the event was opened: its label on the timeline,
+   * or its row in the list. */
   const openerRef = useRef<HTMLElement | null>(null);
+  const openedFromListRef = useRef(false);
+  const taskListRef = useRef<TaskListHandle>(null);
 
-  /** Puts focus back on the event that was opened, or on the timeline if
-   * that label has gone, so nobody loses their place. */
+  /** Puts focus back on the event that was opened. If that has gone, on the
+   * timeline or the nearest row of the list, so nobody loses their place. */
   function returnFocus() {
     const opener = openerRef.current;
     if (opener?.isConnected && opener !== document.body) opener.focus();
+    else if (openedFromListRef.current) taskListRef.current?.focus();
     else scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus();
   }
 
@@ -155,21 +165,38 @@ export function Schedule({ session, data }: ScheduleProps) {
           Loading&hellip;
         </p>
       ) : (
-        <Timeline
-          ref={timelineRef}
-          events={events}
-          onEditEvent={(eventId, origin, occurrenceStart) => {
-            data.clearError();
-            openerRef.current = document.activeElement as HTMLElement | null;
-            setEditing({ eventId, origin, occurrenceStart });
-          }}
-          onChangeEvent={(eventId, changes) => data.change(eventId, changes)}
-          onNewEvent={(start) => {
-            data.clearError();
-            openerRef.current = document.activeElement as HTMLElement | null;
-            setPickedStart(start);
-          }}
-        />
+        <div className="schedule-views">
+          <div className="schedule-views-grid">
+            <TaskList
+              ref={taskListRef}
+              day={today}
+              rows={rows}
+              onOpen={(row, origin) => {
+                data.clearError();
+                openerRef.current = document.activeElement as HTMLElement | null;
+                openedFromListRef.current = true;
+                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.recurrenceId });
+              }}
+            />
+            <Timeline
+              ref={timelineRef}
+              events={events}
+              onEditEvent={(eventId, origin, occurrenceStart) => {
+                data.clearError();
+                openerRef.current = document.activeElement as HTMLElement | null;
+                openedFromListRef.current = false;
+                setEditing({ eventId, origin, occurrenceStart });
+              }}
+              onChangeEvent={(eventId, changes) => data.change(eventId, changes)}
+              onNewEvent={(start) => {
+                data.clearError();
+                openerRef.current = document.activeElement as HTMLElement | null;
+                openedFromListRef.current = false;
+                setPickedStart(start);
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {!loading && !data.sessionEnded && events.length === 0 && data.unreadable.length === 0 && (
@@ -201,6 +228,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         onOpen={(eventId) => {
           data.clearError();
           openerRef.current = document.activeElement as HTMLElement | null;
+          openedFromListRef.current = false;
           setEditing({ eventId, origin: null });
         }}
       />
