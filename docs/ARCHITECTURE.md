@@ -256,10 +256,16 @@ roadmap Phase 9, to this design:
 - Not a CRDT: an event has one logical writer at a time, so there is no
   concurrent multi-writer merge to perform.
 
-Online edits follow the same rule as far as they can without the server's
-help: a save reads the event again first and applies only what was changed
-here (`lib/mergeChanges.ts`). Two saves at the same moment can still
-overwrite each other (#149).
+Online edits follow the same rule. A save reads the event again first and
+applies only what was changed here (`lib/mergeChanges.ts`). It then sends the
+`nonce` of the envelope it read as `expectedNonce`. The server compares that
+inside the `UPDATE` and answers 409 if another version is stored, and the app
+starts again from the newest one, at most five times. The nonce is new on
+every save and was already in the envelope, so the server learns nothing.
+`updated_at` isn't used: the API returns milliseconds and PostgreSQL stores
+microseconds. If both devices changed the same field to different values,
+nothing is saved and the person is told; saving again replaces it. Requests
+without `expectedNonce`, as from scripts, always replace what is stored.
 
 Note that the offline cache holds **decrypted** content. Encrypting it
 would add nothing while the encryption key sits beside it in the same

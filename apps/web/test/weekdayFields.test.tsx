@@ -237,7 +237,7 @@ describe("editing the days", () => {
       });
     });
 
-    it("a day chosen by hand wins, and skips made there go along", async () => {
+    it("other days chosen there are refused, and skips made there go along", async () => {
       const monday = { ...base, recurrence: { ...base.recurrence!, byDay: ["MO" as const] } };
       const change = () => {
         const save = edit(monday.recurrence);
@@ -245,9 +245,8 @@ describe("editing the days", () => {
         fireEvent.click(day("Monday"));
         return save;
       };
-      const days = await both(change(), monday, { recurrence: { ...monday.recurrence, byDay: ["MO", "FR"] } });
-      expect(days.recurrence!.byDay).toEqual(["TU"]);
-      expect(days.startTime).toBe(local("2027-01-05T09:00"));
+      const theirs = { recurrence: { ...monday.recurrence, byDay: ["MO" as const, "FR" as const] } };
+      await expect(both(change(), monday, theirs)).rejects.toThrow(/the repeat/);
       cleanup();
       const skip = await both(change(), monday, { skippedOccurrences: [local("2027-01-11T09:00")] });
       expect(skip.skippedOccurrences).toEqual([local("2027-01-12T09:00")]);

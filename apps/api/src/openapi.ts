@@ -201,8 +201,17 @@ export const openApiSpec = {
         summary: "Replace an event's envelope (edit capability)",
         security: auth,
         parameters: [idParam, capability],
-        requestBody: jsonBody(object(["envelope"], { envelope: ref("EncryptedEnvelope") })),
-        responses: { ...invalidRequest, "200": { description: "{ event }" }, ...notFound },
+        description:
+          "With expectedNonce, the nonce of the envelope the change is based on, nothing is saved if the stored one has another nonce. Without it, the stored one is always replaced.",
+        requestBody: jsonBody(
+          object(["envelope"], { envelope: ref("EncryptedEnvelope"), expectedNonce: { type: "string" } })
+        ),
+        responses: {
+          ...invalidRequest,
+          "200": { description: "{ event }" },
+          ...notFound,
+          "409": { description: "Changed since that version; read it again and re-apply" },
+        },
       },
       delete: {
         summary: "Delete an event for everyone (edit capability)",
