@@ -8,6 +8,7 @@ import {
 } from "@schedule-app/shared";
 import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
+import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails.js";
 import { isForEvent } from "./itemKind.js";
 import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
@@ -20,6 +21,7 @@ import {
   removeKeyringEntry,
   isPresentable,
   newEventKey,
+  tagsIn,
   type KeyringEntry,
 } from "./keyring.js";
 
@@ -29,6 +31,9 @@ export interface DecryptedEvent extends EventContent {
   /** Whether this account holds an edit capability. The UI uses this to
    * decide what to offer; the server enforces it regardless. */
   canEdit: boolean;
+  /** How this person organises it, from their keyring. Not part of the
+   * content: see toContent. */
+  privateDetails?: ItemDetails;
 }
 
 /** An event this account holds but can't show: its key doesn't open it, or
@@ -41,9 +46,10 @@ export interface UnreadableEvent {
 }
 
 /** Exactly what gets encrypted: the event with `changes`, without the
- * client-side bookkeeping. */
+ * client-side bookkeeping. Everyone who holds the event can read it, so the
+ * private details must never be in it. */
 export function toContent(event: DecryptedEvent, changes: Partial<EventContent> = {}): EventContent {
-  const { id: _id, updatedAt: _updatedAt, canEdit: _canEdit, ...content } = event;
+  const { id: _id, updatedAt: _updatedAt, canEdit: _canEdit, privateDetails: _details, ...content } = event;
   return storedContent(content, changes);
 }
 
@@ -57,8 +63,9 @@ interface EventList {
  * call: the server cannot answer that. The keyring supplies which events
  * exist and the tokens to read them, and this batch-reads them.
  */
-export async function listEvents(session: Session): Promise<EventList> {
-  return readEntries(session, (await loadKeyring(session)).entries);
+export async function listEvents(session: Session): Promise<EventList & { tags: TagDefinition[] }> {
+  const keyring = await loadKeyring(session);
+  return { ...(await readEntries(session, keyring.entries)), tags: tagsIn(keyring) };
 }
 
 async function readEntries(session: Session, held: KeyringEntry[]): Promise<EventList> {
@@ -93,7 +100,10 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Even
     const { eventId: id } = entry;
     const raw = decryptEnvelope(record.envelope, entry.eventKey);
     const content = readEventContent(raw);
-    if (content) events.push({ ...content, id, updatedAt, canEdit: Boolean(entry.editToken) });
+    if (content) {
+      const canEdit = Boolean(entry.editToken);
+      events.push({ ...content, id, updatedAt, canEdit, privateDetails: readDetails(entry.details) });
+    }
     else unreadable.push({ id, updatedAt, title: titleOf(raw) });
   }
   return { events, unreadable };

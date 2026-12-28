@@ -64,6 +64,15 @@ doesn't know it keeps the entry and does nothing else with it. The server
 learns only the approximate *size* of that blob, i.e. roughly how many
 events an account has. That is the one leak accepted by design.
 
+An event's entry can also hold `details`: how this person organises it (its
+tags and the item it is under). The names of the tags are in one entry of the
+kind `tags`. None of it is ever in an event, an invitation or a code
+(`lib/itemDetails.ts`). Fields that a version doesn't know are written back,
+in the keyring and in each entry. But versions from before #137 write back
+only the entries, so **new things belong in an entry, never beside them**:
+one device that hasn't updated would erase them. Details make the blob
+bigger, so its size also hints at how much someone organises.
+
 *Risk:* the keyring is a single point of failure. Lose it and the events
 remain on the server, intact and permanently unreachable, because nothing
 else records that access existed. Mitigated by versioning and append-safe
