@@ -171,6 +171,54 @@ describe("changing the repeat", () => {
     expect(keys).not.toContain(key(monthly, "2027-02-05T09:00:00Z"));
   });
 
+  it("what the old repeat didn't have isn't done because its neighbour is", () => {
+    const more = change(series, { recurrence: daily({ extraTimes: ["18:15"] }) });
+    expect(key(more, "2027-03-05T09:00:00Z")).toBe(key(series, "2027-03-05T09:00:00Z"));
+    expect(key(more, "2027-03-05T18:15:00Z")).toBe("2027-03-05@1.18:15");
+
+    const biweekly = event("2027-02-01T09:00:00Z", { freq: "WEEKLY", interval: 2, tzid: zone });
+    for (const recurrence of [{ ...biweekly.recurrence!, interval: 1 }, daily()]) {
+      const changed = change(biweekly, { recurrence });
+      expect(key(changed, "2027-02-15T09:00:00Z")).toBe(key(biweekly, "2027-02-15T09:00:00Z"));
+      expect(key(changed, "2027-02-22T09:00:00Z")).toBe("2027-02-22@1");
+    }
+  });
+
+  it("no two occurrences share a name, also from before a change", () => {
+    const random = randomFrom(Number(process.env.SEED ?? 7));
+    const rules: RecurrenceRule[] = [
+      daily(),
+      daily({ interval: 2 }),
+      daily({ extraTimes: ["18:15"] }),
+      daily({ extraTimes: ["12:00", "21:15"] }),
+      { freq: "WEEKLY", interval: 1, tzid: zone },
+      { freq: "WEEKLY", interval: 2, tzid: zone },
+      { freq: "WEEKLY", interval: 2, tzid: zone, byDay: ["MO", "TH", "SU"] },
+      { freq: "WEEKLY", interval: 3, tzid: zone, byDay: ["MO", "SA"], extraTimes: ["18:00"] },
+      { freq: "MONTHLY", interval: 1, tzid: zone },
+      { freq: "MONTHLY", interval: 1, tzid: zone, byMonthDay: [1, 15] },
+      { freq: "YEARLY", interval: 1, tzid: zone },
+      { freq: "HOURLY", interval: 7 },
+    ];
+    for (let i = 0; i < 150; i++) {
+      let current = event("2027-01-04T10:30:00.000Z", rules[random(rules.length)]!);
+      const steps: unknown[] = [current.recurrence];
+      for (let step = 1; step <= 3; step++) {
+        const now = new Date(NOW.getTime() + step * 20 * DAY);
+        current = change(current, { recurrence: rules[random(rules.length)] }, now);
+        steps.push(current.recurrence);
+        if (random(2) && !hasExtraTimes(current)) current = move(current, (random(20) - 10) * DAY);
+      }
+      const all = starts(current, "2027-01-01T00:00:00Z", "2027-07-01T00:00:00Z");
+      const names = new Map<string, string>();
+      for (const start of all) {
+        const name = occurrenceKey(current, start);
+        expect(names.get(name), `${name} at ${start.toISOString()}: ${JSON.stringify({ steps, current })}`).toBeUndefined();
+        names.set(name, start.toISOString());
+      }
+    }
+  });
+
   it("never uses a name twice, however often it changes", () => {
     let current = series;
     const names = new Set([key(current, "2027-12-06T09:00:00Z")]);

@@ -130,6 +130,9 @@ export function occurrenceKey(event: SeriesFields, occurrence: Date): string {
   return (same ? keyIn(earlier, series, occurrence, false) : null) ?? keyIn(current, series, occurrence, true)!;
 }
 
+/** Null for what an earlier repeat didn't have: another time of day, or a week
+ * that it skipped. Nobody can have checked that off then, and it would get
+ * the name of its neighbour. */
 function keyIn(era: HistoryEra, series: SeriesRule[], occurrence: Date, current: boolean): string | null {
   const own = series[0]!;
   let name = "";
@@ -140,6 +143,8 @@ function keyIn(era: HistoryEra, series: SeriesRule[], occurrence: Date, current:
     if (!known && !current) return null;
     name = `.${known?.name ?? time}`;
     moved += known?.moved ?? 0;
+  } else if (series.length > 1 && timeAt(series, occurrence) !== localTime(timeOf(own))) {
+    return null;
   }
   let index = indexOf(own, era.unit, occurrence) - moved;
   if (era.unit === "time") return listKey(era, index);
@@ -148,8 +153,12 @@ function keyIn(era: HistoryEra, series: SeriesRule[], occurrence: Date, current:
     // skips, and is then in the next one that it doesn't. Counted from the
     // first start in rounds, and days within them, it stays the same.
     const days = index - era.from;
-    const round = Math.floor(Math.floor(days / 7) / era.weeks);
-    index = era.from + round * era.weeks * 7 + (days - Math.floor(days / 7) * 7);
+    const week = Math.floor(days / 7);
+    const { freq, interval } = own.recurrence;
+    const sameWeeks = current || (freq === "WEEKLY" && interval === era.weeks);
+    if (!sameWeeks && week % era.weeks !== 0) return null;
+    const round = Math.floor(week / era.weeks);
+    index = era.from + round * era.weeks * 7 + (days - week * 7);
   }
   const date =
     era.unit === "day" ? new Date(index * DAY_MS) : era.unit === "month" ? new Date(Date.UTC(2000, index - 24_000)) : new Date(Date.UTC(index, 0));
