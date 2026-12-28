@@ -837,6 +837,11 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
       const before = Object.fromEntries(keys.map((key) => [key, base[key]])) as Partial<EventContent>;
       entry = { eventId, occurrence, before, after: timelineFields(next) };
       updateUndo(entry);
+      const until = next.recurrence?.until;
+      if (until && until !== base.recurrence?.until) {
+        const day = new Date(until).toLocaleDateString(undefined, { dateStyle: "full" });
+        setAnnouncement(`${capitalise(name)} moved past the end of its repeat, which is now ${day}.`);
+      }
     }
     return sendFields(eventId, changed, `Couldn't save the change to ${name}.`, () => {
       // A change that never landed has nothing to undo.

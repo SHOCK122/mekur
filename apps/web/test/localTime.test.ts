@@ -266,6 +266,83 @@ describe("a zone gained or lost here, and a repeat changed on another device", (
   });
 });
 
+describe("a series moved past its end as it gains its time zone", () => {
+  const DAY = 24 * 3_600_000;
+  const until = ny("2027-03-12T23:59:59");
+  /** Every day at 07:00 until just before the clocks go forward; the 11th
+   * is skipped. */
+  const pills: EventContent = {
+    title: "Pills",
+    startTime: ny("2027-03-10T07:00"),
+    endTime: ny("2027-03-10T07:30"),
+    recurrence: { ...daily, until },
+    skippedOccurrences: [ny("2027-03-11T07:00")],
+  };
+  const both = (base: EventContent, theirs: Partial<EventContent>, mine: Partial<EventContent>): EventContent => {
+    const latest = { ...base, ...theirs };
+    return { ...latest, ...mergeChanges(base, mine, latest) };
+  };
+  /** What dragging the occurrence on the 12th by some days changes. */
+  const drag = (base: EventContent, days: number) => {
+    const picked = new Date(ny("2027-03-12T07:00"));
+    const next = startingUnderPointer(base, picked, moveEvent({ startTime: base.startTime, endTime: base.endTime! }, days * DAY));
+    return changedFields(base, applyTimelineChange(base, { ...next, endTime: next.endTime ?? undefined }, null));
+  };
+  const shown = (event: EventContent) =>
+    expandOccurrences(event, new Date(ny("2027-01-01T00:00")), new Date(ny("2027-12-31T00:00"))).map((o) => local(o.start));
+
+  it("keeps one occurrence, on the new local time, and its skip", () => {
+    const moved = { ...pills, ...drag(pills, 5) };
+    expect(moved.recurrence!.tzid).toBe(NEW_YORK);
+    // The clocks changed between the 10th and the 17th.
+    expect(shown(moved)).toHaveLength(1);
+    expect(local(new Date(moved.recurrence!.until!))).toBe(`${shown(moved)[0]!.slice(0, 10)}T23:59`);
+    expect(moved.skippedOccurrences).toHaveLength(1);
+  });
+
+  it("extends past a skipped first occurrence", () => {
+    const first = { ...pills, skippedOccurrences: [pills.startTime] };
+    const moved = { ...first, ...drag(first, 5) };
+    expect(moved.skippedOccurrences!.map((s) => local(new Date(s)))).toEqual([local(new Date(moved.startTime))]);
+    expect(shown(moved)).toHaveLength(1);
+    expect(shown(moved)[0]!.slice(0, 10)).toBe(local(new Date(Date.parse(moved.startTime) + DAY)).slice(0, 10));
+  });
+
+  it("uses the rule the move was worked out for, also when the start stays", () => {
+    const zoned = { ...daily, tzid: NEW_YORK, until };
+    const next = applyTimelineChange(pills, { startTime: pills.startTime, endTime: pills.endTime, recurrence: zoned }, null);
+    expect(next.recurrence).toEqual(zoned);
+    // A rule with another zone or interval isn't replaced by one that follows the start.
+    const later = applyTimelineChange(pills, { startTime: ny("2027-03-20T07:00"), recurrence: { ...zoned, interval: 2 } }, null);
+    expect(later.recurrence).toMatchObject({ interval: 2, tzid: NEW_YORK, until: ny("2027-03-20T23:59:59") });
+  });
+
+  it("takes along a skip made elsewhere, and keeps a repeat changed there", () => {
+    const mine = drag(pills, 5);
+    const alone = { ...pills, ...mine };
+    const skips = [...pills.skippedOccurrences!, ny("2027-03-10T07:00")];
+    const result = both(pills, { skippedOccurrences: skips }, mine);
+    expect(result.recurrence!.tzid).toBe(NEW_YORK);
+    expect(result.skippedOccurrences).toHaveLength(2);
+    expect(shown(result)).toHaveLength(1);
+
+    const theirs = { ...daily, interval: 3, until: ny("2027-06-01T23:59:59") };
+    expect(both(pills, { recurrence: theirs }, mine)).toMatchObject({
+      startTime: alone.startTime,
+      recurrence: { ...theirs, tzid: NEW_YORK },
+    });
+  });
+
+  it("keeps a repeat changed elsewhere when the move is undone", () => {
+    const moved = { ...pills, ...drag(pills, 5) };
+    const undo = changedFields(moved, pills);
+    const everyOther = both(moved, { recurrence: { ...moved.recurrence!, interval: 2 } }, undo);
+    expect(everyOther.recurrence).toEqual({ ...daily, interval: 2, until });
+    const longer = ny("2027-06-01T23:59:59");
+    expect(both(moved, { recurrence: { ...moved.recurrence!, until: longer } }, undo).recurrence).toEqual({ ...daily, until: longer });
+  });
+});
+
 describe("startingUnderPointer", () => {
   const HOUR = 3_600_000;
   const winter = { startTime: ny("2027-01-04T07:00"), endTime: ny("2027-01-04T07:30") };
