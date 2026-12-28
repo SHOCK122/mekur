@@ -217,6 +217,20 @@ describe("the waiting list", () => {
     expect(await a.full("SECRET-OTHER")).toBe("done");
   });
 
+  it("each account has its own name for this device, gone after signing out", async () => {
+    const a = await device();
+    await a.check("x");
+    const names = () => Object.entries(a.storage()).filter(([key]) => key.endsWith(":device"));
+    const mine = names();
+    expect(mine).toHaveLength(1);
+    const { addChange, knownCheckoffs } = await import("../src/lib/stateFileSync.js");
+    const other = { ...session, userId: "someone-else" };
+    await a.on(() => void addChange(other, knownCheckoffs(other), { item: "x", state: "done" }));
+    expect(new Set(names().map(([, name]) => name)).size).toBe(2);
+    await a.signOut();
+    expect(names()).toEqual([]);
+  });
+
   it("a save that ends after signing out leaves nothing readable behind", async () => {
     const a = await device();
     await a.check("SECRET-ITEM");
@@ -379,6 +393,43 @@ describe("a full file", () => {
     expect(await b.full("daily7", old)).toBe("none");
     expect((await b.list()).events).toEqual([]);
   });
+
+  it("moves history again and again: into a new older file that replaces the last, until that is full", async () => {
+    const a = await fill();
+    await a.check("new");
+    await a.sync();
+    const { eventId, eventKey } = pointers()[0]!.file;
+    const ids = () => (fileContents().archives as { eventId: string }[]).map((archive) => archive.eventId);
+    const bits = btoa("\x55".repeat(91));
+    const years = [2020, 2021, 2022, 2023, 2024];
+    let [replaced, started] = [0, 0];
+    for (let year = 2019; year > 2010 && (!replaced || !started); year--) {
+      // More years, as if it was in use for longer.
+      const contents = fileContents();
+      for (let i = 0; i < 100; i++) {
+        const section = contents.sections.find((s: { item: string }) => s.item === `daily${i}`);
+        if (section) section.tracks[0].y[year] = bits;
+        else contents.sections.push({ item: `daily${i}`, tracks: [{ t: "09:00", y: { [year]: bits } }] });
+      }
+      server.events.set(eventId, encryptEnvelope(contents, eventKey, "event"));
+      years.push(year);
+      const before = ids();
+      await a.check(`in ${year}`);
+      await a.sync();
+      expect(JSON.stringify(fileContents()).length).toBeLessThanOrEqual(MAX_FILE_BYTES);
+      if (ids().length > before.length) started++;
+      else if (ids().at(-1) !== before.at(-1)) replaced++;
+      // The one that was replaced is gone, and every other one is there.
+      expect([...server.events.keys()].sort()).toEqual([eventId, ...ids()].sort());
+    }
+    expect(replaced).toBeGreaterThan(0);
+    expect(started).toBeGreaterThan(0);
+    const b = await device();
+    for (const year of years) {
+      expect(await b.full("daily7", dayKey(`${year}-03-01`, "09:00")), String(year)).toBe("done");
+    }
+    for (const item of ["first", "new", "in 2019"]) expect(await b.full(item)).toBe("done");
+  }, 20_000);
 
   it("loses nothing and leaves nothing behind when another device saves in between", async () => {
     const a = await fill();

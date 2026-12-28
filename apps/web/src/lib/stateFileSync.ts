@@ -41,7 +41,8 @@ import {
  * with the account's key, so that what stays after signing out can't be read.
  */
 const WAITING_PREFIX = "schedule-app:waiting:";
-const DEVICE_KEY = "schedule-app:device";
+/** Under the cache's prefix, so that it goes when signing out. */
+const deviceKey = (userId: string) => `${EVENT_CACHE_PREFIX}${userId}:device`;
 
 const waitingKey = (userId: string, id = "") => `${WAITING_PREFIX}${userId}:${id}`;
 
@@ -49,12 +50,13 @@ const random = (length: number) =>
   Array.from(crypto.getRandomValues(new Uint8Array(length)), (n) => "0123456789abcdefghijklmnopqrstuv"[n & 31]).join("");
 
 /** Tells this device's changes apart from others'. Inside the encryption
- * only, and not derived from anything about the device. */
-function deviceName(): string {
-  const stored = localStorage.getItem(DEVICE_KEY);
+ * only, and not derived from anything about the device. Each account has its
+ * own, so that nobody can tell that two of them use the same device. */
+function deviceName(userId: string): string {
+  const stored = localStorage.getItem(deviceKey(userId));
   if (stored && /^[0-9a-v]{8}$/.test(stored)) return stored;
   const name = random(8);
-  localStorage.setItem(DEVICE_KEY, name);
+  localStorage.setItem(deviceKey(userId), name);
   return name;
 }
 
@@ -89,7 +91,7 @@ export function addChange(
 ): Change {
   try {
     const stamp = nextStamp(Date.now(), file, waitingChanges(session));
-    const device = deviceName();
+    const device = deviceName(session.userId);
     const id = `${device}.${random(8)}`;
     const change: Change = { id, occurrence: "", ...what, person: ME, by: ME, ...stamp, device };
     localStorage.setItem(
