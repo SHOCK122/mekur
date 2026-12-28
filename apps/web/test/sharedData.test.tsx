@@ -304,7 +304,7 @@ describe("in the app", () => {
     const { saved } = server([event], [entryFor(event)]);
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("button", { name: /untitled event/i }));
+    await user.click(await screen.findByRole("button", { name: "Untitled event" }));
     const title = await screen.findByLabelText("Title");
     await user.type(title, "Named");
     await user.click(screen.getByRole("button", { name: "Save" }));

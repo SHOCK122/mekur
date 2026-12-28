@@ -147,7 +147,7 @@ const Row = memo(
             {time}
             <span className="visually-hidden">, </span>
           </span>
-          <span className="task-list-title">{row.title || "untitled event"}</span>
+          <span className="task-list-title">{row.title?.trim() ? row.title : "Untitled event"}</span>
         </button>
       </li>
     );
