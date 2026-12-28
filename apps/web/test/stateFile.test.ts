@@ -153,6 +153,23 @@ describe("a wrong clock", () => {
     expect(stateIn(file, "a")).toBe("none");
   });
 
+  it("far in the past, after everything was folded, still counts", () => {
+    for (const slow of [0, 29, 31, 40, 3650]) {
+      for (const occurrence of ["", dayKey("2027-01-05", "09:00")]) {
+        let file = fileAt(T0, change("a", "done", T0, { occurrence }));
+        for (const state of ["none", "done", "dismissed", "none"] as const) {
+          file = stored(file, file.clock + 35 * DAY);
+          fold(file);
+          expect(file.sections.get("a")?.log ?? []).toEqual([]);
+          const { time, count } = nextStamp(file.clock - slow * DAY, file, []);
+          applyChanges(file, [change("a", state, time, { count, occurrence })]);
+          fold(file);
+          expect(stateIn(stored(file), "a", occurrence), `${slow} days slow`).toBe(state);
+        }
+      }
+    }
+  });
+
   it("of the server doesn't mix up the order", () => {
     let file = stored(fileAt(T0, change("a", "done", T0)), T0);
     for (const state of ["none", "dismissed", "none", "done"] as const) {
