@@ -40,7 +40,9 @@ test("the timeline uses the window's width, and the forms stay readable", async 
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             window: document.documentElement.clientWidth,
             card: box(".schedule").toJSON() as DOMRect,
+            views: box(".schedule-views").width,
             timeline: box(".timeline-frame").width,
+            list: box(".task-list").width,
             form: box(".event-form").width,
             header: box(".app-header").toJSON() as DOMRect,
             rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
@@ -48,8 +50,12 @@ test("the timeline uses the window's width, and the forms stay readable", async 
         });
         expect(measured.overflow, `scrolls sideways at ${at}`).toBeLessThanOrEqual(0);
         // At most the page's margin, the card's padding and its border.
-        expect(measured.timeline, at).toBeGreaterThan(measured.window - 2 * (64 + 32 + 1) - 1);
-        expect(measured.timeline / measured.window, at).toBeGreaterThan(0.82);
+        expect(measured.views, at).toBeGreaterThan(measured.window - 2 * (64 + 32 + 1) - 1);
+        expect(measured.views / measured.window, at).toBeGreaterThan(0.82);
+        // All of it, or what the list beside it leaves.
+        const beside = measured.views >= 50 * measured.rem;
+        const left = beside ? measured.views - measured.list - 1.5 * measured.rem : measured.views;
+        expect(measured.timeline, at).toBeCloseTo(left, 0);
         expect(measured.card.left, at).toBeGreaterThanOrEqual(12);
         expect(measured.form, at).toBeLessThanOrEqual(35 * measured.rem);
         expect(measured.header.width, at).toBeLessThanOrEqual(35 * measured.rem);

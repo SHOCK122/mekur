@@ -31,6 +31,8 @@ planner in one, private without making a fuss about it. See
 - **Timeline** — a real time axis from minutes to years, in four
   orientations, with a live present-time marker. Drag an event's edges to
   change its times, drag it away from the base to raise its priority.
+- **Today's list** — what is on today, in time order, beside the timeline
+  or above it on a phone.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.
