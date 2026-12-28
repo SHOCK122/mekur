@@ -23,7 +23,7 @@ test.describe("on a phone", () => {
 
   test("an item added off screen is confirmed, and shown by keyboard", async ({ page }) => {
     await start(page, "ines");
-    const note = form(page).getByRole("status");
+    const note = form(page).getByRole("status").last();
     await add(page, "Lunch", 1);
     await expect(timelineItem(page, "Lunch")).toBeVisible();
     await expect(note).toHaveText("");
@@ -58,8 +58,8 @@ test.describe("on a phone", () => {
     // As far up as the title field allows, so the note starts below.
     await page.evaluate(() => window.scrollTo(0, 0));
     await title.press("Enter");
-    await expect(form(page).getByRole("status")).toHaveText(/^Added for /);
-    await expect(form(page).getByRole("status")).toBeInViewport({ ratio: 1 });
+    await expect(form(page).getByRole("status").last()).toHaveText(/^Added for /);
+    await expect(form(page).getByRole("status").last()).toBeInViewport({ ratio: 1 });
     await expect(title).toBeFocused();
     await expect(title).toBeInViewport({ ratio: 1 });
   });

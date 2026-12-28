@@ -944,6 +944,17 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         sleep and a changed clock or time zone.
       - A continuous item stays on the list after the day it started. Of a
         repeating one, only today's starts are listed.
+- [x] **Goals** (#131): items without a start time. "No time" is a choice when
+      adding and editing, and now stays the default.
+      - They are in the list after today's tasks, in the order they were
+        added, and nowhere on the timeline.
+      - An end, "Continuous", a repeat, skips and moves need a start
+        (`START_FIELDS`). Removing the start says which of them go with it.
+      - If another device changed one of those meanwhile, removing the start is
+        refused, and so is a change that needs a start another device removed
+        (`mergeWithoutStart`).
+      - A start that is there but can't be read isn't taken for a goal: the item
+        is listed as one that can't be displayed, as before.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*

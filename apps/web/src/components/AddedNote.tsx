@@ -1,13 +1,12 @@
 import { useEffect, useId, useRef } from "react";
 
 interface AddedNoteProps {
-  /** When the event that was just added first happens, or null when there
-   * is nothing to say. */
-  at: Date | null;
+  /** What just happened to an event, or null when there is nothing to say. */
+  text: string | null;
   onShow: () => void;
 }
 
-function when(at: Date): string {
+export function when(at: Date): string {
   return at.toLocaleString(undefined, {
     weekday: "short",
     day: "numeric",
@@ -18,9 +17,8 @@ function when(at: Date): string {
   });
 }
 
-/** Confirms an event that was added outside the visible part of the
- * timeline, and offers to go there. */
-export function AddedNote({ at, onShow }: AddedNoteProps) {
+/** Says where an event went that isn't in view, and offers to go there. */
+export function AddedNote({ text, onShow }: AddedNoteProps) {
   const textId = useId();
   const noteRef = useRef<HTMLDivElement>(null);
 
@@ -28,17 +26,17 @@ export function AddedNote({ at, onShow }: AddedNoteProps) {
   // from the title field. Scrolls no further than needed, and not at all
   // when it can be seen. (Absent in jsdom.)
   useEffect(() => {
-    if (at) noteRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [at]);
+    if (text) noteRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [text]);
 
   return (
     <div className="added-note" ref={noteRef}>
       {/* Always there: screen readers only announce changes to a live
           region they already know. */}
       <p role="status" id={textId}>
-        {at && `Added for ${when(at)}`}
+        {text}
       </p>
-      {at && (
+      {text && (
         <button type="button" className="header-link" aria-describedby={textId} onClick={onShow}>
           Show
         </button>

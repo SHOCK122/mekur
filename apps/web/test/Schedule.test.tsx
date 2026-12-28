@@ -313,7 +313,7 @@ describe("adding an event outside the visible part of the timeline", () => {
   }
 
   const form = () => within(screen.getByRole("form", { name: "New event" }));
-  const note = () => form().getByRole("status");
+  const note = () => form().getAllByRole("status").at(-1)!;
   const show = () => form().queryByRole("button", { name: "Show" });
 
   async function add(user: ReturnType<typeof userEvent.setup>, title: string, start: Date) {

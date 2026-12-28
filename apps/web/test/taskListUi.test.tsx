@@ -7,7 +7,7 @@ import { useEvents } from "../src/hooks/useEvents.js";
 import { useToday } from "../src/hooks/useToday.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import type { Session } from "../src/lib/session.js";
-import { taskRows } from "../src/lib/taskList.js";
+import { goalRows, taskRows } from "../src/lib/taskList.js";
 import { stubCapabilityServer } from "./mockServer.js";
 import { testSession } from "./testSession.js";
 
@@ -19,7 +19,7 @@ const titles = () => screen.queryAllByRole("listitem").map((li) => li.textConten
 
 function List({ events, onOpen = () => {} }: { events: DecryptedEvent[]; onOpen?: (id: string) => void }) {
   const day = useToday();
-  return <TaskList day={day} rows={taskRows(events, day)} onOpen={({ eventId }) => onOpen(eventId)} />;
+  return <TaskList day={day} tasks={taskRows(events, day)} goals={goalRows(events)} onOpen={({ eventId }) => onOpen(eventId)} />;
 }
 
 afterEach(() => {
@@ -32,6 +32,33 @@ describe("the task list", () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date(2027, 2, 10, 12) });
   });
   const abc = [event("a", at(9)), event("b", at(10)), event("c", at(11))];
+
+  const goal = (id: string, rank: string) => event(id, undefined as never, { rank });
+
+  it("has the goals after today's tasks, in the same Tab stop", () => {
+    const onOpen = vi.fn();
+    render(<List events={[goal("y", "b"), abc[0]!, goal("x", "a")]} onOpen={onOpen} />);
+    const goals = screen.getByRole("list", { name: "Goals" });
+    expect(within(goals).getAllByRole("button").map((b) => b.textContent)).toEqual(["Event x", "Event y"]);
+    expect(within(screen.getByRole("list", { name: /^Today/ })).getAllByRole("button")).toHaveLength(1);
+    expect(screen.getAllByRole("button").filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    row("a").focus();
+    fireEvent.keyDown(row("a"), { key: "ArrowDown" });
+    expect(row("x")).toHaveFocus();
+    fireEvent.keyDown(row("x"), { key: "End" });
+    expect(row("y")).toHaveFocus();
+    fireEvent.click(row("y"));
+    expect(onOpen).toHaveBeenCalledWith("y");
+  });
+
+  it("shows goals on a day with nothing on, and keeps focus when one gets a start", () => {
+    const { rerender } = render(<List events={[goal("x", "a"), goal("y", "b")]} />);
+    expect(screen.getByText("Nothing on today.")).toBeInTheDocument();
+    row("y").focus();
+    rerender(<List events={[goal("x", "a"), event("y", at(9))]} />);
+    expect(row("y")).toHaveFocus();
+    expect(screen.queryByText("Nothing on today.")).toBeNull();
+  });
 
   it("is one Tab stop, with the arrow keys, Home and End inside", async () => {
     const user = userEvent.setup({ advanceTimers: () => {} });

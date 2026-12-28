@@ -51,6 +51,7 @@ export function NewEventForm({
   // Until the person edits the start field it follows the clock, so a new
   // event defaults to "right now" rather than to when the page loaded.
   const [startTouched, setStartTouched] = useState(false);
+  const [noTime, setNoTime] = useState(false);
 
   useEffect(() => {
     if (startTouched) return;
@@ -64,6 +65,7 @@ export function NewEventForm({
       setDraft(EMPTY);
       setStart(toLocalInput(new Date(), true));
       setStartTouched(false);
+      setNoTime(false);
     }
     return saved;
   }
@@ -73,6 +75,8 @@ export function NewEventForm({
       <EventForm
         draft={draft}
         onDraft={(changes) => setDraft((current) => ({ ...current, ...changes }))}
+        noTime={noTime}
+        onNoTime={setNoTime}
         start={start}
         onStart={(value) => {
           // Once touched, stop tracking the clock -- otherwise the field
@@ -155,6 +159,10 @@ function PickedEventDialog({
 interface EventFormProps {
   draft: Draft;
   onDraft: (changes: Partial<Draft>) => void;
+  /** Whether it is added as a goal. Only offered with `onNoTime`: a time
+   * picked on the timeline is why its dialog is there. */
+  noTime?: boolean;
+  onNoTime?: (noTime: boolean) => void;
   start: string;
   /** The instant `start` stands for, when that is known more exactly. */
   exactStart?: Date;
@@ -168,6 +176,8 @@ interface EventFormProps {
 function EventForm({
   draft,
   onDraft,
+  noTime = false,
+  onNoTime,
   start,
   exactStart,
   onStart,
@@ -191,6 +201,13 @@ function EventForm({
     if (busy) return;
     setError(null);
     if (!title.trim()) return;
+
+    if (noTime) {
+      setBusy(true);
+      await onSubmit({ title: title.trim() });
+      setBusy(false);
+      return;
+    }
 
     // An event needs only a title: it starts now unless told otherwise,
     // and with no end is a moment, or continuous if asked.
@@ -247,7 +264,21 @@ function EventForm({
         onChange={(e) => onDraft({ title: e.target.value })}
         required
       />
-      {inDialog ? (
+      {onNoTime && (
+        <label className="checkbox-label no-time">
+          <input type="checkbox" checked={noTime} onChange={(e) => onNoTime(e.target.checked)} />
+          No time <span className="field-hint">(a goal, below today’s list)</span>
+        </label>
+      )}
+      {onNoTime && (
+        <div role="status" className="field-hint">
+          {noTime && (end || recurrence || continuous) && (
+            <p>A goal has no end or repeat. Those you chose won’t be saved.</p>
+          )}
+        </div>
+      )}
+
+      {noTime ? null : inDialog ? (
         // One under the other, with visible names: side by side, a phone
         // cuts off the time that was just picked.
         <>
@@ -267,20 +298,24 @@ function EventForm({
         </div>
       )}
 
-      {!end && (
+      {!noTime && !start && <p className="field-hint">With no start, it starts now.</p>}
+
+      {!noTime && !end && (
         <label className="checkbox-label">
           <input type="checkbox" checked={continuous} onChange={(e) => onDraft({ continuous: e.target.checked })} />
           Continuous <span className="field-hint">(runs on instead of being a moment)</span>
         </label>
       )}
 
-      <RecurrenceFields
-        value={recurrence}
-        onChange={(next) => onDraft({ recurrence: next })}
-        start={startDate}
-        movedStart={startsAt !== typedStart ? startsAt : undefined}
-        hasEnd={Boolean(end)}
-      />
+      {!noTime && (
+        <RecurrenceFields
+          value={recurrence}
+          onChange={(next) => onDraft({ recurrence: next })}
+          start={startDate}
+          movedStart={startsAt !== typedStart ? startsAt : undefined}
+          hasEnd={Boolean(end)}
+        />
+      )}
 
       {error && (
         <p className="auth-error" role="alert">
@@ -290,7 +325,7 @@ function EventForm({
 
       {/* aria-disabled: a natively disabled button loses focus. */}
       <button type="submit" aria-disabled={busy}>
-        {busy ? "Adding…" : "Add event"}
+        {busy ? "Adding…" : noTime ? "Add goal" : "Add event"}
       </button>
 
       {children}

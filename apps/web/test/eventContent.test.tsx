@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import type { EventContent } from "@schedule-app/shared";
+import { START_FIELDS, type EventContent } from "@schedule-app/shared";
 import { readEventContent, storedContent } from "../src/lib/eventContent.js";
 import { saveSession } from "../src/lib/session.js";
 import { loadEventCache, saveEventCache } from "../src/lib/eventCache.js";
@@ -210,5 +210,38 @@ describe("counted repeats and weekday filters", () => {
         all.slice(0, count).filter((at) => at >= from.toISOString() && at <= to.toISOString())
       );
     }
+  });
+});
+
+describe("content without a start", () => {
+  it("is read as a goal, and one with a broken start isn't", () => {
+    expect(readEventContent({ title: "Learn Spanish" })).toMatchObject({ title: "Learn Spanish" });
+    expect(readEventContent({ title: "Learn Spanish" })).not.toHaveProperty("startTime", expect.anything());
+    for (const raw of [{}, { important: true }, { title: 7 }]) expect(readEventContent(raw)).toBeNull();
+    for (const startTime of [null, "someday", 7]) expect(readEventContent({ title: "x", startTime })).toBeNull();
+  });
+
+  it("shows nothing that needs a start, and doesn't bring it to life with one", () => {
+    const { startTime, ...noStart } = full;
+    const read = readEventContent(noStart)!;
+    for (const field of START_FIELDS) expect(read[field], field).toBeUndefined();
+    // Untouched, it is saved as it was. With a start, only what was seen is.
+    expect(storedContent(read, { title: "New" })).toEqual({ ...noStart, title: "New" });
+    const started = storedContent(read, { startTime });
+    for (const field of START_FIELDS) expect(started[field], field).toBeUndefined();
+    expect(started).toMatchObject({ startTime, later: { kept: true } });
+  });
+
+  it("leaves nothing unusable behind when its start is removed", () => {
+    const read = readEventContent({ title: "x", startTime: iso(0), endTime: "never" })!;
+    expect(storedContent(read, { startTime: undefined }).endTime).toBeUndefined();
+  });
+
+  it("is still there offline", () => {
+    const session = testSession();
+    saveSession(session);
+    const goal = { id: "g", title: "Learn Spanish", canEdit: true };
+    saveEventCache(session.userId, [goal]);
+    expect(loadEventCache(session.userId)).toEqual([goal]);
   });
 });

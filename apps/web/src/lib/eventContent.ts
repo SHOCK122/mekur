@@ -1,4 +1,4 @@
-import type { EventContent, OccurrenceOverride } from "@schedule-app/shared";
+import { START_FIELDS, type EventContent, type OccurrenceOverride } from "@schedule-app/shared";
 import { readableRule } from "./recurrence.js";
 
 /**
@@ -61,24 +61,33 @@ const optional = <T>(value: unknown, check: (v: unknown) => v is T) => (check(va
 const isString = (value: unknown): value is string => typeof value === "string";
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
+/** Whether an item has a start. One without is a goal: it isn't on the
+ * timeline and doesn't occur on any day. */
+export function hasStart<T extends { startTime?: string }>(item: T): item is T & { startTime: string } {
+  return item.startTime !== undefined;
+}
+
 /** Content that can be shown, or null when it can't be: it isn't an event,
- * or has no usable start. */
+ * or its start can't be used. A start that is there but broken doesn't make
+ * it a goal, which would hide that something is wrong. */
 export function readEventContent(raw: unknown): EventContent | null {
-  if (!isObject(raw) || !isTime(raw.startTime)) return null;
+  if (!isObject(raw)) return null;
   const { startTime } = raw;
+  if (startTime === undefined ? !isString(raw.title) : !isTime(startTime)) return null;
+  const start = startTime as string | undefined;
   const readable: EventContent = {
     // Untitled events are shown as such.
     title: isString(raw.title) ? raw.title : "",
-    startTime,
+    startTime: start,
     description: optional(raw.description, isString),
     location: optional(raw.location, isString),
-    endTime: isTime(raw.endTime) && isAfter(raw.endTime, startTime) ? raw.endTime : undefined,
-    continuous: optional(raw.continuous, isBoolean),
+    endTime: start && isTime(raw.endTime) && isAfter(raw.endTime, start) ? raw.endTime : undefined,
+    continuous: start ? optional(raw.continuous, isBoolean) : undefined,
     important: optional(raw.important, isBoolean),
     rank: optional(raw.rank, isRank),
-    recurrence: readableRule(raw.recurrence, new Date(startTime)),
-    skippedOccurrences: usable(raw.skippedOccurrences, isTime),
-    occurrenceOverrides: usable(raw.occurrenceOverrides, isOverride),
+    recurrence: start ? readableRule(raw.recurrence, new Date(start)) : undefined,
+    skippedOccurrences: start ? usable(raw.skippedOccurrences, isTime) : undefined,
+    occurrenceOverrides: start ? usable(raw.occurrenceOverrides, isOverride) : undefined,
   };
 
   // Unknown fields stay, and so do usable ones exactly as stored.
@@ -100,11 +109,15 @@ export function titleOf(raw: unknown): string | undefined {
 }
 
 /** `content` as it is stored: with `changes`, and with the stored value of
- * every field that couldn't be used and hasn't been changed. */
+ * every field that couldn't be used and hasn't been changed. What belongs to
+ * a start isn't put back when the start was added or removed: it could come
+ * to life without anyone having seen it. */
 export function storedContent(content: EventContent, changes: Partial<EventContent> = {}): EventContent {
   const { [STORED]: stored = {}, ...shown } = content as EventContent & WithStored;
   const next: Record<string, unknown> = { ...shown, ...changes };
+  const otherStart = hasStart(content) !== (next.startTime !== undefined);
   for (const [field, value] of Object.entries(stored)) {
+    if (otherStart && (START_FIELDS as readonly string[]).includes(field)) continue;
     const before = (shown as Record<string, unknown>)[field];
     if (JSON.stringify(next[field]) === JSON.stringify(before)) next[field] = value;
   }

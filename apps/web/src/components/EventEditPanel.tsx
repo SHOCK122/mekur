@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { MAX_OCCURRENCE_OVERRIDES, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
+import { MAX_OCCURRENCE_OVERRIDES, START_FIELDS, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
+import { hasStart } from "../lib/eventContent.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
@@ -43,6 +44,21 @@ interface EventEditPanelProps {
 }
 
 const ANIMATION_MS = 180;
+const listed = new Intl.ListFormat("en", { type: "conjunction" });
+const counted = (n: number, what: string) => `${n} ${what} date${n === 1 ? "" : "s"}`;
+
+/** What an item loses along with its start, in words. */
+function lostWithStart(event: DecryptedEvent, moves: number): string {
+  const skips = event.recurrence ? (event.skippedOccurrences?.length ?? 0) : 0;
+  return listed.format([
+    "start",
+    ...(event.endTime ? ["end"] : event.continuous ? ["“Continuous” setting"] : []),
+    ...(event.recurrence ? ["repeat"] : []),
+    ...(skips ? [counted(skips, "skipped")] : []),
+    ...(moves ? [counted(moves, "moved")] : []),
+  ]);
+}
+
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function EventEditPanel({
@@ -69,9 +85,13 @@ export function EventEditPanel({
   // default to "now" to the second). Remember what the fields started as so
   // an untouched field saves the original instant: rounding it would shift
   // a recurring series, and its skipped occurrences would stop matching.
-  const [initialStart] = useState(() => toLocalInput(new Date(event.startTime)));
+  const [initialStart] = useState(() => (event.startTime ? toLocalInput(new Date(event.startTime)) : ""));
   const [initialEnd] = useState(() => (event.endTime ? toLocalInput(new Date(event.endTime)) : ""));
   const [start, setStart] = useState(initialStart);
+  // Without a start the item is a goal. The fields that need one are hidden
+  // then, but keep what is in them until it is saved.
+  const timed = hasStart(event) ? event : null;
+  const [noTime, setNoTime] = useState(!timed);
   const [end, setEnd] = useState(initialEnd);
   const [important, setImportant] = useState(Boolean(event.important));
   // With no end an item is a moment unless it is continuous.
@@ -80,20 +100,20 @@ export function EventEditPanel({
   // The moves that apply. Decrypted content is untrusted, and moves left
   // behind by a change to the series no longer apply: neither is shown,
   // and saving a move drops them.
-  const moved = activeOverrides(event);
+  const moved = timed ? activeOverrides(timed) : [];
 
   // Changing one occurrence of a series moves it (an override) and leaves
   // the rest; only its times can differ. Offered for an occurrence of a
   // series this account can edit.
-  const canMoveOne = !readOnly && Boolean(event.recurrence) && occurrence !== undefined;
+  const canMoveOne = !readOnly && Boolean(timed?.recurrence) && occurrence !== undefined;
   const [scope, setScope] = useState<"series" | "occurrence">("series");
   const onlyThisOne = canMoveOne && scope === "occurrence";
   // Where the opened occurrence is now, and where the series alone would
   // put it. Untouched fields save these exact instants, as above.
   const [occurrenceTimes] = useState(() => {
-    if (!occurrence) return null;
-    const seriesEnd = event.endTime
-      ? new Date(occurrence.getTime() + new Date(event.endTime).getTime() - new Date(event.startTime).getTime())
+    if (!occurrence || !timed) return null;
+    const seriesEnd = timed.endTime
+      ? new Date(occurrence.getTime() + new Date(timed.endTime).getTime() - new Date(timed.startTime).getTime())
       : null;
     const series = { startTime: occurrence.toISOString(), endTime: seriesEnd?.toISOString() };
     const override = findOverride(moved, occurrence);
@@ -108,11 +128,11 @@ export function EventEditPanel({
   const [occurrenceStart, setOccurrenceStart] = useState(initialOccurrenceStart);
   const [occurrenceEnd, setOccurrenceEnd] = useState(initialOccurrenceEnd);
   // What the repeat patterns are derived from; untouched, the exact start.
-  const startDate = start === initialStart ? new Date(event.startTime) : dateFromLocalInput(start);
+  const startDate = timed && start === initialStart ? new Date(timed.startTime) : dateFromLocalInput(start);
   // A weekly repeat starts on one of its days. Only once the start or the
   // days are changed: opening an event moves nothing.
   const onChosenDay = <T extends { startTime: string; endTime?: string }>(times: T): T => {
-    if (start !== initialStart) return startingOnChosenDay(times, recurrence);
+    if (start !== initialStart || !hasStart(opened)) return startingOnChosenDay(times, recurrence);
     const before = opened.recurrence;
     if (recurrence === before || sameWeekdays(before, recurrence, new Date(opened.startTime))) return times;
     return startingOnNewDays(times, before, recurrence);
@@ -161,7 +181,15 @@ export function EventEditPanel({
       setError("Give the event a title.");
       return;
     }
+    if (noTime) {
+      await saveChanges({ ...changedApartFromTimes(), ...(hasStart(opened) ? withoutStart() : {}) });
+      return;
+    }
     const typedStartTime = start === initialStart ? event.startTime : fromLocalInput(start);
+    if (!typedStartTime) {
+      setError("Choose a start, or “No time”.");
+      return;
+    }
     const typedEndTime = end === initialEnd ? event.endTime : fromLocalInput(end);
     const { startTime, endTime } = typedStartTime
       ? onChosenDay({ startTime: typedStartTime, endTime: typedEndTime })
@@ -170,8 +198,8 @@ export function EventEditPanel({
     // time zone, where the rule allows it.
     const repeatChanged = JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence);
     const exceptions =
-      startTime && (start !== initialStart || repeatChanged)
-        ? exceptionsFollowingStart(event, startTime, recurrence)
+      timed && startTime && (start !== initialStart || repeatChanged)
+        ? exceptionsFollowingStart(timed, startTime, recurrence)
         : {};
     const skips = exceptions.skippedOccurrences ?? event.skippedOccurrences;
     const invalid =
@@ -185,8 +213,7 @@ export function EventEditPanel({
     // ticked) rather than being an error; with an end, "continuous" no
     // longer applies and is dropped. Clearing the repeat makes it a
     // one-off.
-    const changes: Partial<EventContent> = {};
-    if (title !== (opened.title ?? "")) changes.title = title.trim();
+    const changes = changedApartFromTimes();
     if (start !== initialStart) {
       changes.startTime = startTime;
       if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
@@ -198,8 +225,24 @@ export function EventEditPanel({
     Object.assign(changes, exceptions);
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
-    if (important !== Boolean(opened.important)) changes.important = important;
     if (repeatChanged) changes.recurrence = recurrence;
+    await saveChanges(changes);
+  }
+
+  function changedApartFromTimes(): Partial<EventContent> {
+    return {
+      ...(title !== (opened.title ?? "") ? { title: title.trim() } : {}),
+      ...(important !== Boolean(opened.important) ? { important } : {}),
+    };
+  }
+
+  /** The start goes, and everything that needs one. */
+  function withoutStart(): Partial<EventContent> {
+    const has = START_FIELDS.filter((field) => shownRef.current[field] !== undefined);
+    return { startTime: undefined, ...Object.fromEntries(has.map((field) => [field, undefined])) };
+  }
+
+  async function saveChanges(changes: Partial<EventContent>) {
     if (Object.keys(changes).length === 0) {
       requestClose();
       return;
@@ -235,7 +278,7 @@ export function EventEditPanel({
   }
 
   // Without a repeat, a skip left from before means nothing.
-  const skipped = event.recurrence ? (event.skippedOccurrences ?? []) : [];
+  const skipped = event.recurrence && !noTime ? (event.skippedOccurrences ?? []) : [];
 
   // Animate outward from where the event sits, so it's obvious which one
   // is being edited without pinning the panel to the timeline.
@@ -332,6 +375,31 @@ export function EventEditPanel({
               </>
             ) : (
               <>
+                {readOnly ? (
+                  noTime && <p>No time</p>
+                ) : (
+                  <label className="checkbox-label no-time">
+                    <input
+                      type="checkbox"
+                      checked={noTime}
+                      onChange={(e) => {
+                        setNoTime(e.target.checked);
+                        if (!start) setStart(toLocalInput(new Date()));
+                      }}
+                    />
+                    No time <span className="field-hint">(a goal, below today’s list)</span>
+                  </label>
+                )}
+                {!readOnly && (
+                  <div role="status" className="field-hint">
+                    {timed && noTime && <p>Saving removes its {lostWithStart(event, moved.length)}.</p>}
+                    {!timed && !noTime && <p>Saving puts it on the timeline.</p>}
+                  </div>
+                )}
+              </>
+            )}
+            {!onlyThisOne && !noTime && (
+              <>
                 <label>
                   Starts
                   <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
@@ -366,13 +434,14 @@ export function EventEditPanel({
             </label>
 
             {readOnly ? (
-              event.recurrence && (
+              timed?.recurrence && (
                 <p className="event-recurrence">
-                  {describeRecurrence(event.recurrence, new Date(event.startTime))}
+                  {describeRecurrence(timed.recurrence, new Date(timed.startTime))}
                 </p>
               )
             ) : (
-              !onlyThisOne && (
+              !onlyThisOne &&
+              !noTime && (
                 <RecurrenceFields
                   value={recurrence}
                   onChange={setRecurrence}
@@ -384,7 +453,7 @@ export function EventEditPanel({
             )}
           </fieldset>
 
-          {moved.length > 0 && (
+          {moved.length > 0 && !noTime && (
             <section className="skipped-occurrences" aria-label="Moved occurrences">
               <h3>Moved</h3>
               <ul>

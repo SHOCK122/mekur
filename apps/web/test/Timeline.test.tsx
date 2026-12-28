@@ -1648,7 +1648,7 @@ describe("Timeline", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
       await act(async () => {});
       expect(onChange).toHaveBeenCalledTimes(1);
-      expect(announcer()).toBe("Can't undo: that event is no longer on your schedule.");
+      expect(announcer()).toBe("Can't undo: that event is no longer on the timeline.");
     });
 
     it("is one level: a second undo does nothing, and the button keeps focus", async () => {

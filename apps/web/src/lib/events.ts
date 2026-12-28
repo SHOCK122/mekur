@@ -36,6 +36,9 @@ export interface DecryptedEvent extends EventContent {
   privateDetails?: ItemDetails;
 }
 
+/** One that is on the timeline. The others are goals. */
+export type ScheduledEvent = DecryptedEvent & { startTime: string };
+
 /** An event this account holds but can't show: its key doesn't open it, or
  * its content isn't usable. Listed so it can still be removed. */
 export interface UnreadableEvent {

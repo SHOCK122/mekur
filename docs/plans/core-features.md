@@ -67,8 +67,9 @@ still infer").
 **The item** (`EventContent` in `packages/shared`). Every new field is
 optional, so existing items stay valid:
 
-- `startTime` becomes optional (#131). Use a type that separates items with
-  a start from items without.
+- `startTime` is optional (#131). `hasStart` separates items with a start
+  from items without, for the compiler too. `START_FIELDS` need one: a new
+  field that does belongs in that list.
 - `deadline` (#132): a local date such as `2027-01-14`, or an instant if it
   has a time. For repeating items, the distance from each occurrence's
   start: local days and a time, or a duration for repeats by the hour or
