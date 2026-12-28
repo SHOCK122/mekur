@@ -899,6 +899,13 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
+- [ ] **The private check-off file** (#150, plan in
+      `docs/plans/checkoffs.md`), in three parts. Nothing uses it before
+      #133.
+      - [x] What is in it, which change wins, and how it stays small
+        (`lib/stateFile.ts`).
+      - [ ] Saving it, and the waiting list on the device.
+      - [ ] Signing out with changes still waiting.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").

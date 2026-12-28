@@ -68,8 +68,10 @@ repeat's own time zone, has a fixed position of 2 bits.
 - The position follows from the date alone, so nothing walks the series from
   its start. Weekly and monthly repeats leave gaps, which cost little: a
   year is 92 bytes.
-- `0` not done, `1` done, `2` dismissed. `3` is kept free, and read as not
-  done.
+- One year is one piece, so old years can move on by themselves.
+- `0` not done, `1` done, `2` dismissed. `3` is not done as well, but also
+  when an older file says otherwise. Without it, undoing something from a
+  year that has moved on would not last.
 - A changed repeat starts a new bitmap from that moment. The old one stays
   readable without knowing the old repeat.
 - One-off items, list entries, and repeats by the hour or minute use a list.
@@ -88,8 +90,13 @@ items took about 25 KB after a year and 62 KB after five, before encryption.
 A list of dates would need about 250 KB a year.
 
 An item holds just under 96 KB (128 KB as base64, encryption included). When
-the private file is nearly full, its oldest years move to a second file,
-which is read only when someone scrolls back that far.
+the private file is full, its oldest years move to a second file, which is
+read only when someone scrolls back that far. One-off items that were checked
+off longest ago move as well. Because an old item can still be on screen, a
+file with such items is read along with the first. The log is shortened only
+when that isn't enough, and this year's bitmaps move last. The older file is
+saved before the first one, so an interruption leaves history in both, not in
+neither.
 
 Group files fill up sooner, because each section is padded and encrypted by
 itself. In the same test, 10 items shared by 5 people took about 54 KB after
@@ -111,7 +118,12 @@ So every file has one line of versions, and folding happens in one place.
 
 **Which change wins?** For the same item, person and occurrence, the later
 one. Times come from a hybrid logical clock, so a slow clock can't undo a
-change it has already seen. Times too far in the future are capped.
+change it has already seen. No change can be later than the moment the
+server stored it, so a later time comes from a wrong clock and becomes that
+moment. Every device that reads this version finds the same, which it
+wouldn't with its own clock. The file remembers the latest such moment, in
+case the server's clock is wrong for a while. The 30 days are counted from it
+too.
 
 **Offline for more than 30 days.** The change may be older than
 `foldedUntil`, so there is no time to compare with. Then the stronger state
