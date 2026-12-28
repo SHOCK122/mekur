@@ -305,6 +305,28 @@ describe("a server that has lost something", () => {
     for (const item of ["x", "y", "z"]) expect(await b.full(item)).toBe("done");
   });
 
+  it("a server clock that is far ahead for a while does no lasting harm", async () => {
+    const [a, b] = [await device(), await device()];
+    await a.check("x");
+    server.now = () => Date.now() + 400 * DAY;
+    await a.sync();
+    await a.check("x", "none");
+    await a.sync();
+    await b.sync();
+    server.now = () => Date.now();
+    // Offline for a moment, and still not late.
+    await b.check("y");
+    await b.check("y", "none");
+    await a.check("z");
+    await a.sync();
+    await b.sync();
+    expect(fileContents().clock).toBeLessThan(Date.now() + DAY);
+    expect(fileContents().foldedUntil).toBeUndefined();
+    expect(await a.full("x")).toBe("none");
+    expect(await a.full("y")).toBe("none");
+    expect(await a.full("z")).toBe("done");
+  });
+
   it("a missing file is made again from this device's copy", async () => {
     const { a, id } = await save();
     server.events.delete(id);
