@@ -86,7 +86,8 @@ the code doesn't know.
 
 **One occurrence** is identified by the item's id and its `recurrenceId`,
 as for skips and moves. Check-offs, missed counts and the timeline all use
-that pair.
+that pair. The files use a name made from it (`lib/occurrenceKeys.ts`), which
+stays the same when the series is moved.
 
 **Decrypted content isn't trusted.** Check each field when reading it, and
 drop what is wrong without losing the item.

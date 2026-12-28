@@ -106,7 +106,10 @@ export function localTime(ms: number): string {
 
 /** Which of a series' times of day an occurrence has. */
 function timeAt(series: SeriesRule[], occurrence: Date): string {
-  return localTime(timeOf(atInstant(series, occurrence)[0] ?? series[0]!));
+  const wall = series[0]!.toRule(occurrence).getTime();
+  // Only where the clocks skip a time does it read as another.
+  const read = series.find((one) => timeOf(one) === wall - startOfDay(wall));
+  return localTime(timeOf(read ?? atInstant(series, occurrence)[0] ?? series[0]!));
 }
 
 /**

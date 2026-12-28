@@ -74,6 +74,14 @@ repeat's own time zone, has a fixed position of 2 bits.
   year that has moved on would not last.
 - A changed repeat starts a new bitmap from that moment. The old one stays
   readable without knowing the old repeat.
+- As built (#134), the day is the one that the occurrence would have if the
+  series had never been moved. The item itself says how far it was moved and
+  when its repeat changed (`history`), so everyone who has it can see that,
+  but not what anyone checked off. A monthly or yearly repeat uses the first
+  day of the month or year, because "the first Monday" moved by a day moves
+  each month by another number of days.
+- Ten years of a daily item take 1.5 KB, and 3.7 KB with the log of the last
+  30 days. At 12 times a day it is 16 KB and 45 KB. All before encryption.
 - One-off items, list entries, and repeats by the hour or minute use a list.
 
 **Whose and by whom.** Each log entry says whose state it changes and who

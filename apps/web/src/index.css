@@ -1129,6 +1129,7 @@ button[aria-disabled="true"]:not(.header-link) {
 
 /* On an occurrence without the name. */
 .done-mark-alone {
+  z-index: 4;
   position: absolute;
   top: 0;
   left: 4px;

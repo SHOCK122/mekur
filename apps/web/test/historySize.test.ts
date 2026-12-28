@@ -8,14 +8,14 @@ const DAY = 86_400_000;
 const START = Date.UTC(2027, 0, 1, 7);
 
 /** The file after checking off all occurrences of one item for `days`, saved
- * about once a month. */
-function after(days: number, recurrence: RecurrenceRule) {
+ * every `step` days. */
+function after(days: number, recurrence: RecurrenceRule, step = 40) {
   const event = { startTime: new Date(START).toISOString(), recurrence };
   const file = emptyFile();
   let n = 0;
-  for (let from = 0; from < days; from += 30) {
+  for (let from = 0; from < days; from += step) {
     // expandOccurrences returns at most 500.
-    const some = expandOccurrences(event, new Date(START + from * DAY), new Date(START + Math.min(days, from + 30) * DAY - 1));
+    const some = expandOccurrences(event, new Date(START + from * DAY), new Date(START + Math.min(days, from + step) * DAY - 1));
     const changes = some.map(({ recurrenceId }): Change => ({
       id: `phone123.${String(n++).padStart(11, "0")}`,
       item: "00000000-0000-4000-a000-000000000001",
@@ -58,7 +58,7 @@ it("ten years of an item fit in one file, also at 12 times a day", () => {
 });
 
 it("a repeat by the hour keeps the latest ones, in a list", () => {
-  const { file, history, done } = after(60, { freq: "HOURLY", interval: 1 });
+  const { file, history, done } = after(60, { freq: "HOURLY", interval: 1 }, 15);
   expect([...file.sections.values()][0]!.list).toHaveLength(MAX_LISTED);
   expect(history).toBeLessThan(10_000);
   expect(done(59)).toEqual(Array(24).fill("done"));
