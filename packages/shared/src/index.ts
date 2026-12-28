@@ -269,7 +269,8 @@ export const Base64KeySchema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkos
 
 /** What gives access to one event, as it arrives in an invitation or an
  * event code. Fields this version doesn't know are ignored: newer versions
- * may add some. */
+ * may add some. One of them, `itemKind`, says what it is for if that isn't an
+ * event, and has to be looked at first (`apps/web/src/lib/itemKind.ts`). */
 export const SharedCapabilitySchema = z.object({
   // One spelling per event, as the server writes it.
   eventId: EventIdSchema.toLowerCase(),

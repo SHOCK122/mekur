@@ -8,12 +8,14 @@ import {
 } from "@schedule-app/shared";
 import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
+import { isForEvent } from "./itemKind.js";
 import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
   knownKeyring,
   loadKeyring,
   findEntry,
+  isEntryFor,
   addKeyringEntry,
   removeKeyringEntry,
   isPresentable,
@@ -127,10 +129,9 @@ async function editableEntry(session: Session, eventId: string, action: string):
 /** An event as it is stored now. */
 async function readEvent(session: Session, eventId: string): Promise<DecryptedEvent> {
   const { entries } = await knownKeyring(session);
-  const id = eventId.toLowerCase();
   const { events, unreadable } = await readEntries(
     session,
-    entries.filter((e) => e.eventId.toLowerCase() === id)
+    entries.filter((e) => isEntryFor(e, eventId))
   );
   if (events[0]) return events[0];
   throw new ChangedElsewhereError(
@@ -193,15 +194,27 @@ export function encodeShareCode(payload: ShareCodePayload): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+const NOT_A_CODE = "That doesn't look like a valid event code.";
+
 export function decodeShareCode(code: string): ShareCodePayload {
+  let payload: unknown;
   try {
     const normalised = code.trim().replace(/-/g, "+").replace(/_/g, "/");
     const padded = normalised + "=".repeat((4 - (normalised.length % 4)) % 4);
     const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
-    return SharedCapabilitySchema.omit({ editToken: true }).parse(JSON.parse(new TextDecoder().decode(bytes)));
+    payload = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    throw new Error("That doesn't look like a valid event code.");
+    throw new Error(NOT_A_CODE);
   }
+  // First, because a newer version may also write the rest differently.
+  if (typeof payload === "object" && payload !== null && !isForEvent(payload)) {
+    throw new Error(
+      "That code is for something this version of the app can't show. Reload the page to update the app, then try again."
+    );
+  }
+  const parsed = SharedCapabilitySchema.omit({ editToken: true }).safeParse(payload);
+  if (!parsed.success) throw new Error(NOT_A_CODE);
+  return parsed.data;
 }
 
 /** Mints a reusable view capability and packages it with the event key. */

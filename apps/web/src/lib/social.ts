@@ -8,6 +8,7 @@ import {
 } from "@schedule-app/shared";
 import { apiFetch } from "./http.js";
 import type { Session } from "./session.js";
+import { isForEvent } from "./itemKind.js";
 import { acceptSharedEvent } from "./events.js";
 
 export interface FriendCode {
@@ -75,9 +76,15 @@ export async function sendInvite(
   });
 }
 
+/** Who an invitation says it is from. */
+type InviteSender = Pick<InvitePayload, "fromDisplayName" | "fromUsername" | "viaCode">;
+
 export interface Invitation {
   messageId: string;
-  payload: InvitePayload;
+  /** Null when it is for a kind of item this version doesn't know. A newer
+   * version can accept it, so it stays in the inbox. */
+  payload: InvitePayload | null;
+  from: InviteSender;
   receivedAt: string;
   /** The sender's *verified* public key, or null for an anonymous invite.
    * This, not any name, is what connections and blocks are keyed by. */
@@ -105,9 +112,11 @@ export async function readInbox(session: Session): Promise<Inbox> {
   for (const message of body.messages as { id: string; envelope: SealedEnvelope; createdAt: string }[]) {
     try {
       const opened = openSealed(message.envelope, session.identitySecretKey);
+      const payload = isNewerInvite(opened.payload) ? null : EventInviteSchema.parse(opened.payload);
       invitations.push({
         messageId: message.id,
-        payload: EventInviteSchema.parse(opened.payload),
+        payload,
+        from: payload ?? newerInviteSender(opened.payload as Record<string, unknown>),
         receivedAt: message.createdAt,
         // Connections and blocks compare keys as strings.
         senderPublicKey: Base64KeySchema.nullable().parse(opened.senderPublicKey),
@@ -119,7 +128,25 @@ export async function readInbox(session: Session): Promise<Inbox> {
   return { invitations, unreadable };
 }
 
+/** An invitation to a kind of item this version doesn't know. */
+function isNewerInvite(payload: unknown): boolean {
+  if (typeof payload !== "object" || payload === null) return false;
+  return (payload as { kind?: unknown }).kind === "event-invite" && !isForEvent(payload);
+}
+
+/** Only what is in the expected form: the rest of the invitation isn't
+ * checked, because a newer version may write it differently. */
+function newerInviteSender(payload: Record<string, unknown>): InviteSender {
+  const { fromDisplayName, fromUsername } = EventInviteSchema.shape;
+  return {
+    fromDisplayName: fromDisplayName.safeParse(payload.fromDisplayName).data,
+    fromUsername: fromUsername.safeParse(payload.fromUsername).data,
+    viaCode: payload.viaCode !== false,
+  };
+}
+
 export async function acceptInvitation(session: Session, invitation: Invitation): Promise<void> {
+  if (!invitation.payload) throw new Error("Reload the page to update the app, then accept this invitation.");
   const { eventId, viewToken, editToken, eventKey } = invitation.payload;
   await acceptSharedEvent(session, { eventId, viewToken, editToken, eventKey });
   await dismissInvitation(session, invitation.messageId);

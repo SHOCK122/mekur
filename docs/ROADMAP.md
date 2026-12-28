@@ -894,6 +894,10 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Simplification: a moment's mark is a 2px line in the text colour
         (17.74:1 on the timeline, 8.19:1 on an event's fill), with no
         separate dot or diamond; the label sits where one would go.
+- [x] **Kinds of items** (#164): a keyring entry, invitation or event code
+      for anything but an event says so in `itemKind`. This version knows no
+      kinds yet. It keeps such entries, and asks people to update for such
+      invitations and codes. Needed before goals and the check-off file.
 - [ ] **One item model.** Start, end and repeat all optional. No times is a
       goal; start with no end is a moment (above); start and end is an
       event. Items can have a deadline.
