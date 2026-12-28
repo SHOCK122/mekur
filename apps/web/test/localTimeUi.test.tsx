@@ -128,13 +128,13 @@ describe("in the forms", () => {
     const onSave = panel(pills);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Vitamins" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ title: "Vitamins" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ title: "Vitamins" }, expect.anything()));
   });
 
   it("hours and minutes have no zone", async () => {
     const onSave = panel({ ...pills, skippedOccurrences: undefined, recurrence: { freq: "DAILY", interval: 1, tzid: NEW_YORK } });
     fireEvent.change(screen.getByLabelText("Repeat unit"), { target: { value: "HOURLY" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ recurrence: { freq: "HOURLY", interval: 1 } }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ recurrence: { freq: "HOURLY", interval: 1 } }, expect.anything()));
   });
 });

@@ -307,7 +307,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           origin={editing.origin}
           occurrence={editing.occurrenceStart}
           saveError={error}
-          onSave={(changes) => data.change(editingEvent.id, changes)}
+          onSave={(changes, shown) => data.change(editingEvent.id, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {
             openerIsGoing();

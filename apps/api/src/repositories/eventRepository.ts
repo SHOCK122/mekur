@@ -129,15 +129,27 @@ export function createEventRepository(db: Database) {
       return result.rows.map(toEventRecord);
     },
 
-    async update(eventId: string, token: string, envelope: unknown): Promise<EventRecord | null> {
+    /** Replaces the envelope. With `expectedNonce`, only if the stored one
+     * still has that nonce, which is new on every save: "changed" means
+     * someone else saved first. The nonce is compared in the UPDATE itself,
+     * so of two saves at once only one can succeed. */
+    async update(
+      eventId: string,
+      token: string,
+      envelope: unknown,
+      expectedNonce?: string
+    ): Promise<EventRecord | "changed" | null> {
       if (!(await resolveCapability(eventId, token, "edit"))) return null;
       const result = await db.query<EventRow>(
-        `UPDATE events SET envelope = $2, updated_at = now() WHERE id = $1
+        `UPDATE events SET envelope = $2, updated_at = now()
+         WHERE id = $1 AND ($3::text IS NULL OR envelope->>'nonce' = $3)
          RETURNING ${EVENT_COLUMNS}`,
-        [eventId, envelope]
+        [eventId, envelope, expectedNonce ?? null]
       );
       const row = result.rows[0];
-      return row ? toEventRecord(row) : null;
+      if (row) return toEventRecord(row);
+      const existing = await db.query("SELECT 1 FROM events WHERE id = $1", [eventId]);
+      return existing.rows.length > 0 ? "changed" : null;
     },
 
     async remove(eventId: string, token: string): Promise<boolean> {

@@ -271,6 +271,64 @@ describe("capability-based events", () => {
     });
     expect(response.statusCode).toBe(400);
   }, 20_000);
+
+  describe("a change based on a version that is no longer stored", () => {
+    const version = (nonce: string, ciphertext = nonce) => ({ ...ENVELOPE, nonce, ciphertext });
+    const put = (token: string, id: string, capability: string, envelope: unknown, expectedNonce?: unknown) =>
+      app.inject({
+        method: "PUT",
+        url: `/events/${id}`,
+        headers: auth(token, capability),
+        payload: { envelope, expectedNonce },
+      });
+    const storedNonce = async (id: string) =>
+      (await db.query("SELECT envelope->>'nonce' AS nonce FROM events WHERE id = $1", [id])).rows[0]?.nonce;
+
+    it("is refused, and changes nothing", async () => {
+      const alice = await registerUser(app, "alice");
+      const { event, editToken } = await createEvent(alice.token);
+      const save = (nonce: string, expected?: unknown) => put(alice.token, event.id, editToken, version(nonce), expected);
+
+      expect((await save("b25l", ENVELOPE.nonce)).statusCode).toBe(200);
+      const before = (await db.query("SELECT * FROM events WHERE id = $1", [event.id])).rows;
+      expect((await save("dHdv", ENVELOPE.nonce)).statusCode).toBe(409);
+      expect((await db.query("SELECT * FROM events WHERE id = $1", [event.id])).rows).toEqual(before);
+
+      // Without the field, as scripts do, it always replaces.
+      expect((await save("dHdv")).statusCode).toBe(200);
+      expect(await storedNonce(event.id)).toBe("dHdv");
+      for (const odd of ["", 7, null, {}, "a".repeat(129)]) expect((await save("dGhyZWU=", odd)).statusCode).toBe(400);
+      expect(await storedNonce(event.id)).toBe("dHdv");
+    });
+
+    it("answers 404, never 409, without a working edit capability", async () => {
+      const alice = await registerUser(app, "alice");
+      const { event, viewToken, editToken } = await createEvent(alice.token);
+      for (const capability of [viewToken, "wrong"]) {
+        for (const nonce of [ENVELOPE.nonce, "b3RoZXI="]) {
+          expect((await put(alice.token, event.id, capability, version("bmV3"), nonce)).statusCode).toBe(404);
+        }
+      }
+      await app.inject({ method: "DELETE", url: `/events/${event.id}`, headers: auth(alice.token, editToken) });
+      expect((await put(alice.token, event.id, editToken, version("bmV3"), "b3RoZXI=")).statusCode).toBe(404);
+    });
+
+    it("lets only one of many saves at once succeed", async () => {
+      const alice = await registerUser(app, "alice");
+      const { event, editToken } = await createEvent(alice.token);
+      let current = ENVELOPE.nonce;
+      for (let round = 0; round < 10; round++) {
+        const nonces = Array.from({ length: 8 }, (_, i) => Buffer.from(`${round}-${i}`).toString("base64"));
+        const codes = (
+          await Promise.all(nonces.map((nonce) => put(alice.token, event.id, editToken, version(nonce), current)))
+        ).map((r) => r.statusCode);
+        expect(codes.filter((code) => code === 200)).toHaveLength(1);
+        expect(codes.filter((code) => code === 409)).toHaveLength(7);
+        current = nonces[codes.indexOf(200)]!;
+        expect(await storedNonce(event.id)).toBe(current);
+      }
+    });
+  });
 });
 
 describe("keyring", () => {
