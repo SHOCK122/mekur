@@ -277,6 +277,34 @@ export async function setCheckoffPointer(session: Session, file: ItemAccess, gon
   return checkoffPointerIn({ entries }) ?? file;
 }
 
+/** The entry that says since when what isn't done stays on the list. */
+const CARRY_KIND = "carry";
+
+function isCarryEntry(entry: unknown): entry is HasItemKind & { from: unknown } {
+  return typeof entry === "object" && entry !== null && (entry as HasItemKind).itemKind === CARRY_KIND;
+}
+
+export function readCarryFrom(value: unknown): Date | null {
+  const time = typeof value === "string" ? new Date(value) : null;
+  return time && !Number.isNaN(time.getTime()) ? time : null;
+}
+
+/** Since when things this account hasn't done are carried along: `start`,
+ * unless it was set before. What was there before the app could check things
+ * off would all count as missed otherwise. */
+export async function carryingFrom(session: Session, start: Date): Promise<Date> {
+  const read = (entries: readonly unknown[]) => readCarryFrom(entries.find(isCarryEntry)?.from);
+  const known = read((await knownKeyring(session)).entries);
+  if (known) return known;
+  const entries = await mutateKeyring(session, (entries) => {
+    const existing = (entries as unknown[]).find(isCarryEntry);
+    if (read(entries)) return entries;
+    const next = { itemKind: CARRY_KIND, eventId: CARRY_KIND, ...existing, from: start.toISOString() } as unknown as KeyringEntry;
+    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  });
+  return read(entries) ?? start;
+}
+
 export function newEventKey(): string {
   return generateSymmetricKey();
 }

@@ -17,6 +17,9 @@ export interface CheckoffsState {
   /** Whether an item, or an occurrence of it, is done. */
   isDone: DoneLookup;
   isChecked: (what: Checkable) => boolean;
+  /** Whether they were read from the server since the page was opened. Until
+   * then, what is done may not look it. */
+  read: boolean;
   /** Why check-offs can't be read or saved. Not set for being offline: they
    * are kept on this device then, and saved later. */
   problem: string | null;
@@ -36,6 +39,7 @@ const isPassing = (err: unknown) => err instanceof ApiError || err instanceof Ty
 export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
   const [checkoffs, setCheckoffs] = useState<Checkoffs>(() => ({ file: knownCheckoffs(session), older: [] }));
   const [problem, setProblem] = useState<string | null>(null);
+  const [read, setRead] = useState(false);
   const latestRef = useRef(checkoffs);
   const openRef = useRef(true);
   /** The older files that something on screen may be in. */
@@ -69,13 +73,18 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
   const sync = useCallback(async () => {
     try {
       // Nobody gets a file before checking something off.
-      if (!(await usesCheckoffs(session))) return;
+      if (!(await usesCheckoffs(session))) {
+        if (openRef.current) setRead(true);
+        return;
+      }
       const { file } = await syncCheckoffs(session);
       // What was checked off meanwhile.
       applyChanges(file, waitingChanges(session));
       show({ file });
       await readNeeded();
-      if (openRef.current) setProblem(null);
+      if (!openRef.current) return;
+      setProblem(null);
+      setRead(true);
     } catch (err) {
       // They keep waiting, and signing out says so.
       if (openRef.current && !isPassing(err)) setProblem(err instanceof Error ? err.message : String(err));
@@ -120,6 +129,7 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
   return {
     isDone: useMemo(() => doneLookup(checkoffs, need), [checkoffs, need]),
     isChecked: useCallback((what) => isChecked(checkoffs, what), [checkoffs]),
+    read,
     problem,
     setDone,
   };

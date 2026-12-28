@@ -32,6 +32,8 @@ interface Known {
   series: SeriesRule[];
   /** The last is the current one. */
   eras: HistoryEra[];
+  /** The names worked out so far. */
+  names: Map<number, string>;
 }
 
 /** Whether a monthly or yearly rule falls on one day in each. */
@@ -83,7 +85,7 @@ function about(event: SeriesFields): Known | null {
       const last = eras.at(-1);
       // A version that doesn't know about this may have changed the repeat.
       const fits = last?.unit === unitOf(series[0]!);
-      found = { series, eras: fits ? eras : [...eras, newEra(nextId(eras), series, start)] };
+      found = { series, eras: fits ? eras : [...eras, newEra(nextId(eras), series, start)], names: new Map() };
     }
     known.set(event, found);
   }
@@ -119,7 +121,20 @@ function timeAt(series: SeriesRule[], occurrence: Date): string {
 export function occurrenceKey(event: SeriesFields, occurrence: Date): string {
   const found = about(event);
   if (!found) return "";
-  const { series, eras } = found;
+  const { names } = found;
+  const at = occurrence.getTime();
+  let name = names.get(at);
+  if (name === undefined) {
+    // Scrolling through years of something frequent would keep them all.
+    if (names.size >= MAX_NAMES) names.clear();
+    names.set(at, (name = nameFor(found, occurrence)));
+  }
+  return name;
+}
+
+const MAX_NAMES = 5_000;
+
+function nameFor({ series, eras }: Known, occurrence: Date): string {
   const current = eras.at(-1)!;
   let at = eras.length - 1;
   while (at > 0 && eras[at]!.since && occurrence.getTime() < new Date(eras[at]!.since!).getTime()) at--;
@@ -160,6 +175,23 @@ function keyIn(era: HistoryEra, series: SeriesRule[], occurrence: Date, current:
 }
 
 const listKey = (era: HistoryEra, index: number) => `${era.id}~${index.toString(36)}`;
+
+/** What is counted apart: a series, or each of its times of day. Null for an
+ * item that doesn't repeat. */
+export function countedApart(event: SeriesFields) {
+  const found = about(event);
+  if (!found) return null;
+  const { series, eras } = found;
+  const since = eras.at(-1)!.since;
+  return {
+    /** By the hour or minute, so it isn't one thing a day. */
+    withinDay: unitOf(series[0]!) === "time",
+    /** When this repeat was chosen, if it wasn't the first. */
+    since: since ? new Date(since) : null,
+    times: series.length,
+    timeOf: (occurrence: Date) => (series.length > 1 ? timeAt(series, occurrence) : ""),
+  };
+}
 
 // --- When the item changes ---------------------------------------------------
 

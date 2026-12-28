@@ -2,6 +2,8 @@ import type { Checkable } from "../lib/checkoffs.js";
 
 export interface JustChecked extends Checkable {
   title: string;
+  /** The key its row has when it isn't done. */
+  row: string;
   done: boolean;
   /** Not after undoing it. */
   canUndo: boolean;

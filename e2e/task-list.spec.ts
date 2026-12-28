@@ -70,9 +70,9 @@ test("today's list: order, keyboard, details, deleting and midnight", async ({ p
   await expect.poll(() => titles(page)).toEqual(["Pills", "Swimming"]);
   await expect(row(page, "Swimming")).toBeFocused();
 
-  // Like a laptop waking up the next day.
+  // Like a laptop waking up the next day. Pills wasn't done, so it stays.
   await page.clock.fastForward(12 * 3_600_000 + 60_000);
-  await expect.poll(() => titles(page)).toEqual(["Tomorrow"]);
+  await expect.poll(() => titles(page)).toEqual(["Pills", "Tomorrow"]);
   await expect(row(page, "Tomorrow")).toBeFocused();
 });
 

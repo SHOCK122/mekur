@@ -99,7 +99,8 @@ drop what is wrong without losing the item.
 | What is on today's list, and in what order | `lib/taskList.ts` | #130, then #131, #135, #136, #142 |
 | Drawing the list | `components/TaskList.tsx` | #130 |
 | Deadlines: when due, how near, overdue | `lib/deadline.ts` | #132, #146 |
-| Done, undone, dismissed, missed counts | `lib/checkoffs.ts` | #133, #134, #135, #145, #152, #154 |
+| Done, undone, dismissed | `lib/checkoffs.ts` | #133, #134, #145, #152, #154 |
+| Missed counts | `lib/missed.ts` | #135, #145 |
 | Reading and saving check-off files | `lib/stateFile.ts` | #150, #151, #153, #159 |
 | Tags and which are shown | `lib/tags.ts` | #138, #139 |
 | Nesting | `lib/nesting.ts` | #141, #142 |
