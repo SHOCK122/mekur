@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
-import { validateRepeat } from "../lib/recurrence.js";
+import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface NewEventFormProps {
@@ -129,12 +129,12 @@ function PickedEventDialog({
         draft={draft}
         onDraft={onDraft}
         start={start}
+        // Unchanged, it is exactly the time that was picked: the field
+        // can't tell a repeated hour's two passes apart.
+        exactStart={start === toLocalInput(pickedStart, true) ? pickedStart : undefined}
         onStart={setStart}
         onSubmit={async (content) => {
-          // Unchanged, it is exactly the time that was picked: the field
-          // can't tell a repeated hour's two passes apart.
-          const unchanged = start === toLocalInput(pickedStart, true);
-          const saved = await onSubmit(unchanged ? { ...content, startTime: pickedStart.toISOString() } : content);
+          const saved = await onSubmit(content);
           if (saved) onClose();
           return saved;
         }}
@@ -156,6 +156,8 @@ interface EventFormProps {
   draft: Draft;
   onDraft: (changes: Partial<Draft>) => void;
   start: string;
+  /** The instant `start` stands for, when that is known more exactly. */
+  exactStart?: Date;
   onStart: (value: string) => void;
   onSubmit: (content: Omit<EventContent, "rank">) => Promise<boolean>;
   titleRef?: React.Ref<HTMLInputElement>;
@@ -163,12 +165,26 @@ interface EventFormProps {
   children?: ReactNode;
 }
 
-function EventForm({ draft, onDraft, start, onStart, onSubmit, titleRef, inDialog = false, children }: EventFormProps) {
+function EventForm({
+  draft,
+  onDraft,
+  start,
+  exactStart,
+  onStart,
+  onSubmit,
+  titleRef,
+  inDialog = false,
+  children,
+}: EventFormProps) {
   const { title, end, continuous, recurrence } = draft;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const headingId = useId();
-  const startDate = dateFromLocalInput(start);
+  const startDate = exactStart ?? dateFromLocalInput(start);
+  // A weekly repeat starts on one of its days. With no start given, that is
+  // counted from now, as on saving.
+  const typedStart = (startDate ?? new Date()).toISOString();
+  const startsAt = startingOnChosenDay({ startTime: typedStart }, recurrence).startTime;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -178,8 +194,8 @@ function EventForm({ draft, onDraft, start, onStart, onSubmit, titleRef, inDialo
 
     // An event needs only a title: it starts now unless told otherwise,
     // and with no end is a moment, or continuous if asked.
-    const startTime = fromLocalInput(start) ?? new Date().toISOString();
-    const endTime = fromLocalInput(end);
+    const typed = { startTime: (startDate ?? new Date()).toISOString(), endTime: fromLocalInput(end) };
+    const { startTime, endTime } = startingOnChosenDay(typed, recurrence);
     const invalid = validateTimes(startTime, endTime) ?? validateRepeat(startTime, recurrence);
     if (invalid) {
       setError(invalid);
@@ -258,7 +274,13 @@ function EventForm({ draft, onDraft, start, onStart, onSubmit, titleRef, inDialo
         </label>
       )}
 
-      <RecurrenceFields value={recurrence} onChange={(next) => onDraft({ recurrence: next })} start={startDate} />
+      <RecurrenceFields
+        value={recurrence}
+        onChange={(next) => onDraft({ recurrence: next })}
+        start={startDate}
+        movedStart={startsAt !== typedStart ? startsAt : undefined}
+        hasEnd={Boolean(end)}
+      />
 
       {error && (
         <p className="auth-error" role="alert">

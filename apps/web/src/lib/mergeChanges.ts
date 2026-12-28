@@ -6,6 +6,10 @@ import {
   exceptionsFollowingStart,
   followStart,
   movedSeries,
+  movedWithStart,
+  sameWeekdays,
+  startingOnChosenDay,
+  startingOnNewDays,
   validateRepeat,
   withClockChange,
 } from "./recurrence.js";
@@ -115,6 +119,10 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
  *   worked out again from what is stored now.
  * - A repeat that only gained or lost its time zone wasn't chosen here:
  *   the stored one gains or loses it too, and keeps the rest.
+ * - Weekdays chosen here without a new start move the start that is stored
+ *   now to one of them, and its end along with it.
+ * - A start and weekdays changed apart may not match: the series then starts
+ *   at its first occurrence. Which occurrences it has stays the same.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
  * end before the start or a repeat with no occurrence left.
@@ -129,6 +137,11 @@ export function mergeChanges(
   const seriesAsKnown = (["startTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"] as const).every(
     (field) => same(base[field], latest[field])
   );
+  // Whether other weekdays were chosen here, and the start wasn't.
+  const newDays =
+    "recurrence" in changes &&
+    startTime === undefined &&
+    !sameWeekdays(base.recurrence, changes.recurrence, new Date(base.startTime));
 
   if (!seriesAsKnown && (startTime !== undefined || "recurrence" in changes)) {
     const from = new Date(latest.startTime);
@@ -139,23 +152,29 @@ export function mergeChanges(
     const moved = untilMoved(base, changes);
     const carried = moved && changes.recurrence ? { ...changes.recurrence, until: base.recurrence?.until } : changes.recurrence;
     const clock = base.recurrence && carried && clockChangeOnly(base.recurrence, carried, baseStart, newStart);
-    const followed = base.recurrence && followStart(base.recurrence, baseStart, newStart);
+    // How the repeat followed the start: as in the edit panel, or with its
+    // chosen weekdays, as on the timeline.
+    const follow = [followStart, movedWithStart].find(
+      (by) => base.recurrence && same(carried, by(base.recurrence, baseStart, newStart))
+    );
     // The repeat was changed by hand, not only by following the start or
     // changing its clock.
-    const ownRule = "recurrence" in changes && !clock && !same(carried, followed);
+    const ownRule = "recurrence" in changes && !clock && !follow;
     if (!ownRule) {
       delete merged.recurrence;
       if (latest.recurrence) {
         merged.recurrence = clock
           ? withClockChange(latest.recurrence, clock, from, to)
-          : followStart(latest.recurrence, from, to);
+          : (follow ?? followStart)(latest.recurrence, from, to);
       }
     }
     // Along with the start or the repeat, exceptions only change by
     // following them. Those stored now do so instead.
     delete merged.skippedOccurrences;
     delete merged.occurrenceOverrides;
-    const start = startTime ?? latest.startTime;
+    const start =
+      startTime ??
+      (newDays ? startingOnNewDays(latest, latest.recurrence, merged.recurrence).startTime : latest.startTime);
     const rule = latest.recurrence && merged.recurrence;
     // The end stored now moves too, if it still has to. Moving back only
     // concerns the end that was moved, not one chosen on the other device.
@@ -186,12 +205,22 @@ export function mergeChanges(
     const endTime = mergedEnd(base, changes, latest);
     if ("endTime" in changes || !sameTime(endTime, latest.endTime)) merged.endTime = endTime;
   }
-  const result = { ...latest, ...merged };
+  let result = { ...latest, ...merged };
   if ("startTime" in changes || "endTime" in changes) {
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
   }
   // Each device's change is fine on its own, but not together.
-  if (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes || "skippedOccurrences" in changes)) {
+  if (newDays || (!seriesAsKnown && ("startTime" in changes || "recurrence" in changes || "skippedOccurrences" in changes))) {
+    let aligned = result;
+    if (newDays) aligned = startingOnNewDays(result, latest.recurrence, result.recurrence);
+    else if ("startTime" in changes || "recurrence" in changes) {
+      aligned = startingOnChosenDay(result, result.recurrence, true);
+    }
+    if (aligned !== result) {
+      result = aligned;
+      merged.startTime = aligned.startTime;
+      if (aligned.endTime !== undefined) merged.endTime = aligned.endTime;
+    }
     if (validateRepeat(result.startTime, result.recurrence, result.skippedOccurrences)) throw new ChangedElsewhereError();
   }
   return merged;

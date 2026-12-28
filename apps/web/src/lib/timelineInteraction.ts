@@ -421,8 +421,9 @@ const CHANGED_FIELDS = [
  * monthly/yearly pattern follows a moved start ("the third Tuesday",
  * dragged a day later, becomes "the third Wednesday"), exactly as in the
  * editor; otherwise the moved start wouldn't be an occurrence of its own
- * series and would vanish mid-drag. A daily or weekly series gains its
- * time zone, if it had none. Skips and moves follow too
+ * series and would vanish mid-drag. Chosen weekdays move along too
+ * (movedWithStart). A daily or weekly series gains its time zone, if it had
+ * none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
  * them. Moved past its end, a series keeps one occurrence (movedSeries).
  *

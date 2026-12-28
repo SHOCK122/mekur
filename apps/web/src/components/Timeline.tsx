@@ -25,7 +25,7 @@ import {
   type Orientation,
   type Viewport,
 } from "../lib/timeline.js";
-import { expandOccurrences, startingUnderPointer, type Occurrence } from "../lib/recurrence.js";
+import { describeRecurrence, expandOccurrences, startingUnderPointer, weekdaysOf, type Occurrence } from "../lib/recurrence.js";
 import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
 import { TimelineLabels } from "./TimelineLabels.js";
@@ -1008,7 +1008,17 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
         ? startingUnderPointer(pending ? applyTimelineChange(latest, pending.preview, null) : latest, shown, asked)
         : asked;
 
-    const next = applyAdjustment(adjustment, event, name, targetName(event, null), current, settle);
+    // Chosen weekdays move along with a series, which its new time alone
+    // doesn't say.
+    const daysAfter = (change: TimelineChange): string => {
+      const before = pending ? applyTimelineChange(latest, pending.preview, null) : latest;
+      if (occurrence || !before.recurrence?.byDay || !["DAILY", "WEEKLY"].includes(before.recurrence.freq)) return "";
+      const { recurrence } = applyTimelineChange(latest, change, null);
+      if (!recurrence || weekdaysOf(recurrence, null).join() === weekdaysOf(before.recurrence, null).join()) return "";
+      return ` ${describeRecurrence(recurrence)}.`;
+    };
+
+    const next = applyAdjustment(adjustment, event, name, targetName(event, null), current, settle, daysAfter);
     if (!next) return;
     if (adjustment.kind !== "rank") keepInView(event.id, occurrence, adjustment, current, next.asked);
 
@@ -1081,7 +1091,8 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     name: string,
     seriesName: string,
     current: TimelineChange,
-    settle: (asked: TimelineChange) => TimelineChange
+    settle: (asked: TimelineChange) => TimelineChange,
+    daysAfter: (change: TimelineChange) => string
   ): { asked: TimelineChange; change: TimelineChange } | null {
     const stepMs = keyboardStepMs(spanSeconds * 1000);
     const format = (iso: string) =>
@@ -1125,7 +1136,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
       setAnnouncement(
         `${capitalise(name)} moved to ${format(moved.startTime)}${
           moved.endTime ? ` until ${format(moved.endTime)}` : ""
-        }.`
+        }.${daysAfter(moved)}`
       );
       return { asked, change: moved };
     }
@@ -1141,7 +1152,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     const resized = settle(asked);
     setAnnouncement(
       adjustment.edge === "start"
-        ? `${capitalise(name)} starts ${format(resized.startTime)}.`
+        ? `${capitalise(name)} starts ${format(resized.startTime)}.${daysAfter(resized)}`
         : `${capitalise(name)} ends ${format(resized.endTime!)}.`
     );
     return { asked, change: resized };

@@ -35,7 +35,7 @@ planner in one, private without making a fuss about it. See
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.
 - **Recurring events** — any interval ("every 37 minutes", "every 2
-  weeks"), with an optional end date. Skip a single occurrence and restore
+  weeks") or chosen days of the week, with an optional end date. Skip a single occurrence and restore
   it later.
 - **Priority and importance** — stacking order uses fractional ranks (one
   write per reorder, no ties); "important" is a separate flag that changes

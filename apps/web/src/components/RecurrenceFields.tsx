@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { RecurrenceRule } from "@schedule-app/shared";
+import type { RecurrenceRule, Weekday } from "@schedule-app/shared";
 import {
+  WEEKDAYS_FROM_MONDAY,
+  WEEKDAY_NAMES,
+  WORKDAYS,
   describeRecurrence,
   followStart,
   patternZone,
   repeatPatterns,
   usesPattern,
+  weekdaysOf,
   withLocalTime,
   withPattern,
   withUnit,
@@ -59,12 +63,64 @@ function IntervalInput({ value, onChange }: { value: number; onChange: (value: n
   );
 }
 
+/** The days of a weekly repeat. At least one stays chosen: `onChange` is
+ * never given an empty list, and `onSay` says why nothing changed. */
+function WeekdayFields({
+  days,
+  onChange,
+  onSay,
+}: {
+  days: Weekday[];
+  onChange: (days: Weekday[]) => void;
+  onSay: (message: string) => void;
+}) {
+  return (
+    <fieldset className="repeat-days">
+      <legend>Repeat on</legend>
+      {WEEKDAYS_FROM_MONDAY.map((day) => {
+        const chosen = days.includes(day);
+        const last = chosen && days.length === 1;
+        return (
+          <label key={day}>
+            <input
+              type="checkbox"
+              checked={chosen}
+              // Not natively disabled, which would lose focus.
+              aria-disabled={last || undefined}
+              aria-label={WEEKDAY_NAMES[day]}
+              onChange={() => {
+                if (last) onSay("At least one day stays chosen.");
+                else onChange(chosen ? days.filter((d) => d !== day) : WEEKDAYS_FROM_MONDAY.filter((d) => d === day || days.includes(d)));
+              }}
+            />
+            {WEEKDAY_NAMES[day].slice(0, 3)}
+          </label>
+        );
+      })}
+      <button
+        type="button"
+        className="header-link"
+        onClick={() => {
+          onChange(WORKDAYS);
+          onSay("Monday to Friday chosen.");
+        }}
+      >
+        Weekdays
+      </button>
+    </fieldset>
+  );
+}
+
 interface RecurrenceFieldsProps {
   value: RecurrenceRule | undefined;
   onChange: (value: RecurrenceRule | undefined) => void;
   /** The event's start, which the monthly/yearly choices are derived
    * from ("the third Tuesday"). Null while the start field is unusable. */
   start: Date | null;
+  /** Where a weekly repeat will start instead, when `start` isn't on one of
+   * its days (see startingOnChosenDay). */
+  movedStart?: string;
+  hasEnd: boolean;
 }
 
 /**
@@ -72,19 +128,18 @@ interface RecurrenceFieldsProps {
  * offer exactly the same options. A single toggle reveals the interval,
  * unit and optional end date; turning it off clears the rule. Monthly and
  * yearly repeats also choose a pattern derived from the start: the same
- * date, "the third Tuesday", "the last Friday", "the last day".
+ * date, "the third Tuesday", "the last Friday", "the last day". Weekly ones
+ * choose their days.
  *
  * Fields this editor doesn't expose (`byDay` on other units, `count`) are
- * carried through untouched, so editing the interval of an existing "every
- * weekday" rule doesn't silently drop its weekdays. Changing the unit to or
- * from monthly/yearly does reset the pattern: "the third Tuesday" means
- * nothing weekly, and a weekly rule's weekdays would read as "every
- * Tuesday of the month".
+ * carried through untouched, so editing the interval of a rule from another
+ * client doesn't silently change its days. Changing the unit does reset
+ * them, and the pattern: "the third Tuesday" means nothing weekly.
  *
  * Any edit gives a daily or weekly rule without a time zone this device's,
  * so that it keeps its local time all year (see withLocalTime).
  */
-export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsProps) {
+export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }: RecurrenceFieldsProps) {
   const enabled = value !== undefined;
   // Read in the rule's own zone: editing someone else's "first Monday"
   // from another time zone still means their Monday.
@@ -109,9 +164,34 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startMs]);
 
+  // Something to say about the last press on the days.
+  const [notice, setNotice] = useState("");
+  // Not by the time: in a new event the start follows the clock.
+  const startDay = start?.toDateString();
+  useEffect(() => setNotice(""), [startDay]);
+  /** Any other change here makes the notice old. */
+  const change = (rule: RecurrenceRule | undefined) => {
+    setNotice("");
+    onChange(rule);
+  };
+  // Named on the clock the days are read on.
+  const note =
+    value && movedStart
+      ? `Starts ${new Intl.DateTimeFormat(undefined, {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          timeZone: patternZone(value),
+        }).format(new Date(movedStart))}, the next chosen day.${hasEnd ? " The end moves with it." : ""}`
+      : "";
+
   /** `rule` was edited here. Its weekdays are still those of the last
    * usable start, which is what previousStart holds. */
-  const edit = (rule: RecurrenceRule) => onChange(withLocalTime(rule, start ?? previousStart.current));
+  const edit = (rule: RecurrenceRule) => change(withLocalTime(rule, start ?? previousStart.current));
+
+  const startNow = start ?? previousStart.current;
+  // Days without a zone are in UTC; show the local ones they stand for.
+  const weekly = value?.freq === "WEEKLY" ? (startNow ? withLocalTime(value, startNow) : value) : null;
 
   return (
     <div className="recurrence-fields">
@@ -119,7 +199,7 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
         type="button"
         className="repeat-toggle"
         aria-expanded={enabled}
-        onClick={() => (enabled ? onChange(undefined) : edit({ freq: "DAILY", interval: 1 }))}
+        onClick={() => (enabled ? change(undefined) : edit({ freq: "DAILY", interval: 1 }))}
       >
         {enabled ? "Repeating ▾" : "Repeat ▸"}
       </button>
@@ -134,7 +214,7 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
             Unit
             <select
               value={value.freq}
-              onChange={(e) => onChange(withUnit(value, e.target.value as Unit, start ?? previousStart.current))}
+              onChange={(e) => change(withUnit(value, e.target.value as Unit, start ?? previousStart.current))}
               aria-label="Repeat unit"
             >
               {UNITS.map((unit) => (
@@ -151,7 +231,7 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
                 value={chosen?.key ?? "current"}
                 onChange={(e) => {
                   const pattern = patterns.find((p) => p.key === e.target.value);
-                  if (pattern) onChange(withPattern(value, pattern.fields));
+                  if (pattern) change(withPattern(value, pattern.fields));
                 }}
                 aria-label="Repeat on"
               >
@@ -167,6 +247,13 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
               </select>
             </label>
           )}
+          {weekly && (
+            <WeekdayFields
+              days={weekdaysOf(weekly, startNow)}
+              onChange={(byDay) => edit({ ...weekly, byDay })}
+              onSay={setNotice}
+            />
+          )}
           <label className="inline-label">
             Until <span className="field-hint">(optional)</span>
             <input
@@ -176,6 +263,13 @@ export function RecurrenceFields({ value, onChange, start }: RecurrenceFieldsPro
               aria-label="Repeat until"
             />
           </label>
+        </div>
+      )}
+      {/* There before it has anything to say, so that it is announced. */}
+      {value && (
+        <div role="status" className="field-hint">
+          {weekly && notice && <p>{notice}</p>}
+          {note && <p>{note}</p>}
         </div>
       )}
     </div>

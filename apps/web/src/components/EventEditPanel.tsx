@@ -8,6 +8,9 @@ import {
   describeRecurrence,
   exceptionsFollowingStart,
   findOverride,
+  sameWeekdays,
+  startingOnChosenDay,
+  startingOnNewDays,
   validateRepeat,
   withOverride,
   withoutOverride,
@@ -102,6 +105,16 @@ export function EventEditPanel({
   const [occurrenceEnd, setOccurrenceEnd] = useState(initialOccurrenceEnd);
   // What the repeat patterns are derived from; untouched, the exact start.
   const startDate = start === initialStart ? new Date(event.startTime) : dateFromLocalInput(start);
+  // A weekly repeat starts on one of its days. Only once the start or the
+  // days are changed: opening an event moves nothing.
+  const onChosenDay = <T extends { startTime: string; endTime?: string }>(times: T): T => {
+    if (start !== initialStart) return startingOnChosenDay(times, recurrence);
+    const before = opened.recurrence;
+    if (recurrence === before || sameWeekdays(before, recurrence, new Date(opened.startTime))) return times;
+    return startingOnNewDays(times, before, recurrence);
+  };
+  const typedStart = startDate?.toISOString();
+  const startsAt = typedStart && onChosenDay({ startTime: typedStart }).startTime;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Drives both the opening and closing animation; closing waits for it to
@@ -143,8 +156,11 @@ export function EventEditPanel({
       setError("Give the event a title.");
       return;
     }
-    const startTime = start === initialStart ? event.startTime : fromLocalInput(start);
-    const endTime = end === initialEnd ? event.endTime : fromLocalInput(end);
+    const typedStartTime = start === initialStart ? event.startTime : fromLocalInput(start);
+    const typedEndTime = end === initialEnd ? event.endTime : fromLocalInput(end);
+    const { startTime, endTime } = typedStartTime
+      ? onChosenDay({ startTime: typedStartTime, endTime: typedEndTime })
+      : { startTime: undefined, endTime: typedEndTime };
     // Skips and moves follow a moved start, and a repeat that gains its
     // time zone, where the rule allows it.
     const repeatChanged = JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence);
@@ -166,9 +182,15 @@ export function EventEditPanel({
     // one-off.
     const changes: Partial<EventContent> = {};
     if (title !== (opened.title ?? "")) changes.title = title.trim();
-    if (start !== initialStart) changes.startTime = startTime;
+    if (start !== initialStart) {
+      changes.startTime = startTime;
+      if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
+    } else if (end !== initialEnd) {
+      // If new days move the start, that wasn't typed here. Saving moves the
+      // times that are stored by then (see mergeChanges).
+      changes.endTime = typedEndTime;
+    }
     Object.assign(changes, exceptions);
-    if (end !== initialEnd) changes.endTime = endTime;
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
     if (important !== Boolean(opened.important)) changes.important = important;
@@ -339,9 +361,21 @@ export function EventEditPanel({
             </label>
 
             {readOnly ? (
-              event.recurrence && <p className="event-recurrence">{describeRecurrence(event.recurrence)}</p>
+              event.recurrence && (
+                <p className="event-recurrence">
+                  {describeRecurrence(event.recurrence, new Date(event.startTime))}
+                </p>
+              )
             ) : (
-              !onlyThisOne && <RecurrenceFields value={recurrence} onChange={setRecurrence} start={startDate} />
+              !onlyThisOne && (
+                <RecurrenceFields
+                  value={recurrence}
+                  onChange={setRecurrence}
+                  start={startDate}
+                  movedStart={startsAt !== typedStart ? startsAt : undefined}
+                  hasEnd={Boolean(end)}
+                />
+              )
             )}
           </fieldset>
 
