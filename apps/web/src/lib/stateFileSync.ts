@@ -3,7 +3,7 @@ import type { EncryptedEnvelope } from "@schedule-app/shared";
 import { EVENT_CACHE_PREFIX } from "./eventCache.js";
 import { apiFetch, ApiError } from "./http.js";
 import { checkoffPointerIn, knownKeyring, loadKeyring, newEventKey, setCheckoffPointer, type ItemAccess } from "./keyring.js";
-import type { Session } from "./session.js";
+import { loadSession, type Session } from "./session.js";
 import {
   addHistory,
   applyChanges,
@@ -123,7 +123,10 @@ function readCopy(userId: string): Copy | null {
   }
 }
 
+/** Only while this account is signed in here: a save that ends after signing
+ * out stores nothing. */
 function keepCopy(userId: string, copy: Copy): void {
+  if (loadSession()?.userId !== userId) return;
   try {
     localStorage.setItem(copyKey(userId), JSON.stringify(copy));
   } catch {

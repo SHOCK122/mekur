@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptEnvelope, encryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
-import { saveSession, type Session } from "../src/lib/session.js";
+import { clearSession, type Session } from "../src/lib/session.js";
 import { dayKey, MAX_FILE_BYTES, type CheckState } from "../src/lib/stateFile.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
@@ -16,7 +16,7 @@ async function device() {
   const { stateIn, archivesFor } = await import("../src/lib/stateFile.js");
   const { clearEventCaches } = await import("../src/lib/eventCache.js");
   const { listEvents } = await import("../src/lib/events.js");
-  let storage: Record<string, string> = {};
+  let storage: Record<string, string> = { "schedule-app:session": JSON.stringify(session) };
   const swap = (next: Record<string, string>) => {
     const before = { ...localStorage };
     localStorage.clear();
@@ -70,7 +70,6 @@ const offline = () => {
 beforeEach(() => {
   localStorage.clear();
   session = testSession();
-  saveSession(session);
   server = keyringServer(session);
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => server.fetch(url, init)));
 });
@@ -216,6 +215,15 @@ describe("the waiting list", () => {
     expect(await a.waiting()).toBe(1);
     await a.sync();
     expect(await a.full("SECRET-OTHER")).toBe("done");
+  });
+
+  it("a save that ends after signing out leaves nothing readable behind", async () => {
+    const a = await device();
+    await a.check("SECRET-ITEM");
+    once("afterSave", clearSession);
+    await a.sync();
+    expect(JSON.stringify(a.storage())).not.toContain("SECRET");
+    expect(await (await device()).full("SECRET-ITEM")).toBe("done");
   });
 
   it("says so when the device can't keep a change", async () => {
