@@ -361,7 +361,8 @@ export function nextStamp(now: number, file: StateFile, waiting: readonly Stamp[
   const see = (stamp: Stamp) => {
     if (stamp.time > last.time || (stamp.time === last.time && stamp.count > last.count)) last = stamp;
   };
-  see({ time: file.foldedUntil, count: 0 });
+  // Later than what was folded: a change from that very moment is late.
+  see({ time: file.foldedUntil + 1, count: 0 });
   for (const { log } of file.sections.values()) {
     for (const { change } of log) see(change);
   }
