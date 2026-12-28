@@ -44,7 +44,7 @@ In December 2026 the product direction was written down in
 combining a to-do list, a calendar and a planner. Its priorities set the
 order of the open work below:
 
-1. **Tasks MVP**, web only, target 2027-01-22 (missing it is fine).
+1. **Tasks MVP**, web only, target mid-February 2027 (missing it is fine).
 2. **Phase 9**: sync efficiency and offline writes.
 3. **Floating task list and timed reminders.**
 4. **Mobile, desktop and watch apps.**
@@ -764,6 +764,19 @@ worth of dead code and fixes what the model switch broke.
       start, also when the start is moved past the end, and one whose
       settings match no date before the end. The same check stops two
       devices' changes from adding up to one.
+- [x] **Bug (#175): other ways to lose an event the same way.**
+      - A series moved past its end on the timeline keeps one occurrence:
+        its end moves to the end of that day (`movedSeries`), which is
+        announced, and Undo puts it back. The edit form refuses this
+        instead, because there both values are in view.
+      - The last occurrence can't be skipped, only the series deleted. If
+        two devices skip the last two, the second one is told.
+      - A skip left from before **Repeat** was turned off no longer hides
+        the event.
+      - Series that already had no occurrence are listed under the timeline
+        with an **Open** button (`HiddenEvents.tsx`), so they can be
+        corrected or deleted. They are found on the device; nothing stored
+        is changed.
       - Not covered (#175): events saved this way before the fix, and series that
         lose their last occurrence on the timeline (see the known
         limitation about `until` above).
@@ -790,7 +803,7 @@ worth of dead code and fixes what the model switch broke.
       everyone it's shared with, with no confirmation. Found in the
       Phase 7 review and left out of that PR.
 
-## Tasks MVP (target 2027-01-22, web only)
+## Tasks MVP (target mid-February 2027, web only)
 
 From `docs/PRODUCT.md`. Everything new lives inside encrypted event
 content or the encrypted keyring: the server must learn nothing it doesn't
@@ -833,6 +846,11 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Simplification: text is always formatted in the Gregorian calendar,
         because the lines are at the starts of its months and years. On the
         night clocks go back, the repeated hour's two labels read the same.
+- [x] **A timeline as wide as the window** (#119), in every layout, with a
+      margin of 12 to 64px. The header, forms and messages stay at most
+      35rem wide, along the same left edge. On phones the margins and the
+      card's padding are smaller, which gives the timeline about 330px instead of
+      284px at 390px.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

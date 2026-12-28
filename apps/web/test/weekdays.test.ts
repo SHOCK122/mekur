@@ -202,6 +202,17 @@ describe("moving a series on the timeline", () => {
     expect(mergeChanges(base, changes, moved).recurrence).toEqual(weekly(["TU", "TH"]));
   });
 
+  it("moved past its end, keeps one occurrence, also when another device changed the days meanwhile", () => {
+    const base: EventContent = { title: "Gym", startTime: jan(4), recurrence: weekly(["MO", "WE"], { until: jan(7) }) };
+    const moved = drag(base, 8);
+    expect(moved.recurrence!.byDay).toEqual(["TU", "TH"]);
+    expect(days(moved)).toEqual([12]);
+    const latest = { ...base, recurrence: weekly(["MO", "FR"], { until: jan(9) }) };
+    const merged = { ...latest, ...mergeChanges(base, changedFields(base, moved), latest) };
+    expect(merged.recurrence!.byDay).toEqual(["TU", "SA"]);
+    expect(days(merged)).toEqual([12]);
+  });
+
   it("starts on a chosen day when another device changed the days meanwhile", () => {
     for (const interval of [1, 2]) {
       const base: EventContent = {

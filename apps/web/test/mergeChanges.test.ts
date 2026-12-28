@@ -136,4 +136,19 @@ describe("mergeChanges", () => {
       expect(both(standup, { recurrence: { freq: "DAILY", interval: 3 } }, mine)).toMatchObject(mine);
     }
   });
+
+  it("refuses skips on both devices that leave no occurrence", () => {
+    const two = { ...standup, recurrence: { ...standup.recurrence!, until: day(2, 23) } };
+    const skip = (d: number) => ({ skippedOccurrences: [day(d)] });
+    expect(both(two, {}, skip(1)).skippedOccurrences).toEqual([day(1)]);
+    expect(() => both(two, skip(2), skip(1))).toThrow(ChangedElsewhereError);
+  });
+
+  it("keeps a repeat changed elsewhere when the series is dragged past its end here", () => {
+    const two = { ...standup, recurrence: { ...standup.recurrence!, until: day(2, 23) } };
+    const mine = drag(two, day(5), day(5, 10));
+    expect(mine.recurrence!.until).not.toBe(day(2, 23));
+    const longer = { freq: "DAILY" as const, interval: 2, until: day(9, 23) };
+    expect(both(two, { recurrence: longer }, mine)).toMatchObject({ startTime: day(5), recurrence: longer });
+  });
 });

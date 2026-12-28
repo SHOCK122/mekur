@@ -113,7 +113,9 @@ export function expandOccurrences(
 
   if (!event.recurrence) {
     if (!overlapsWindow(start, end, rangeStart, rangeEnd)) return [];
-    return [{ start, end, skipped: isSkipped(start), recurrenceId: start, moved: false }].filter(keep);
+    // Skips belong to a series. One left from before the repeat was turned
+    // off doesn't hide the event.
+    return [{ start, end, skipped: false, recurrenceId: start, moved: false }];
   }
 
   // How long before the window an occurrence may start and still be in
@@ -392,19 +394,55 @@ export function firstOccurrence(event: SeriesFields): Date | null {
   return first;
 }
 
+/** Whether an event is anywhere on the timeline. A series that ends too
+ * early, or has every occurrence skipped, isn't. */
+export function hasOccurrence(event: SeriesFields): boolean {
+  return firstOccurrence(event) !== null;
+}
+
 /**
  * Checks the repeat of an event starting at `startTime`. Returns an error
  * message, or null if it happens at least once. A series that never does
- * would be saved and then be nowhere on the timeline, so it couldn't be
- * opened again.
+ * would be saved and then be nowhere on the timeline.
  */
-export function validateRepeat(startTime: string, recurrence: RecurrenceRule | undefined): string | null {
+export function validateRepeat(
+  startTime: string,
+  recurrence: RecurrenceRule | undefined,
+  skippedOccurrences?: string[]
+): string | null {
   if (!recurrence) return null;
-  const start = new Date(startTime);
-  if (recurrence.until && new Date(recurrence.until) < start) return "The repeat can't end before the event starts.";
-  return firstOccurrence({ startTime, recurrence })
-    ? null
+  if (recurrence.until && new Date(recurrence.until) < new Date(startTime)) {
+    return "The repeat can't end before the event starts.";
+  }
+  if (hasOccurrence({ startTime, recurrence, skippedOccurrences })) return null;
+  return hasOccurrence({ startTime, recurrence })
+    ? "Every occurrence is skipped. Restore one, or change how the event repeats or when that ends."
     : "With these settings the event never happens. Change how it repeats, or when that ends.";
+}
+
+/**
+ * What else changes in a series that is moved to `startTime` on the
+ * timeline: its rule (movedWithStart, unless `recurrence` gives the rule the
+ * move was worked out for), its exceptions
+ * (exceptionsFollowingStart), and its end when the series is moved past
+ * it. The end then moves just far enough for one occurrence, because with
+ * none the event would be gone from the timeline.
+ */
+export function movedSeries(
+  event: SeriesFields,
+  startTime: string,
+  recurrence = event.recurrence && movedWithStart(event.recurrence, new Date(event.startTime), new Date(startTime))
+): Exceptions & Pick<SeriesFields, "recurrence"> {
+  if (!recurrence) return {};
+  const exceptions = exceptionsFollowingStart(event, startTime, recurrence);
+  const moved = { ...event, ...exceptions, startTime, recurrence };
+  if (!recurrence.until || hasOccurrence(moved)) return { ...exceptions, recurrence };
+  const first = firstOccurrence({ ...moved, recurrence: { ...recurrence, until: undefined } });
+  if (!first) return { ...exceptions, recurrence };
+  // Through the end of that day, as "Repeat until" saves it.
+  const until = new Date(first);
+  until.setHours(23, 59, 59, 0);
+  return { ...exceptions, recurrence: { ...recurrence, until: until.toISOString() } };
 }
 
 /** Adds an occurrence to a series' skip list, without duplicating it. */

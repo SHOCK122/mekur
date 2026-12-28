@@ -15,7 +15,7 @@ An everyday planner for ordinary people: a to-do list, a calendar and a
 planner in one, private without making a fuss about it. See
 [`docs/PRODUCT.md`](docs/PRODUCT.md). In order:
 
-1. **Tasks** (web, targeting late January 2027): goals, moments and
+1. **Tasks** (web, targeting mid-February 2027): goals, moments and
    events as one kind of item, nesting ("brush teeth" under "wake up"),
    checking off, missed counts, deadlines that rise as they near, tags
    (work, life, birthdays) and plain lists.
