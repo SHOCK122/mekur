@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decryptEnvelope, encryptEnvelope } from "@schedule-app/crypto";
 import type { EventContent } from "@schedule-app/shared";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
@@ -7,6 +8,7 @@ import { isDone } from "../src/lib/checkoffs.js";
 import { createEvent, listEvents } from "../src/lib/events.js";
 import { clearKeyringCache } from "../src/lib/keyring.js";
 import { saveSession, type Session } from "../src/lib/session.js";
+import { applyChanges, emptyFile, fold, readFile, writeFile } from "../src/lib/stateFile.js";
 import { addChange, knownCheckoffs, syncCheckoffs, waitingChanges } from "../src/lib/stateFileSync.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
@@ -182,11 +184,32 @@ describe("checking off in the list", () => {
     await waitFor(() => expect(waitingChanges(session)).toEqual([]));
     const { file } = server.contents<any>().entries.find((e: any) => e.itemKind === "checkoffs");
     expect(ids).not.toContain(file.eventId);
-    const { encryptEnvelope } = await import("@schedule-app/crypto");
     server.events.set(file.eventId, encryptEnvelope({ v: 2, sections: [] }, file.eventKey, "event"));
     fireEvent.click(box("Dentist"));
     await waitFor(() => expect(note()).toHaveTextContent(/newer version/));
     expect(waitingChanges(session)).toHaveLength(1);
+  });
+
+  it("finds what was checked off so long ago that it moved to an older file", async () => {
+    const { ids, unmount } = await open(task("Pills", 8), task("Dentist", 14));
+    fireEvent.click(box("Dentist"));
+    await waitFor(() => expect(waitingChanges(session)).toEqual([]));
+    unmount();
+    const { file } = server.contents<any>().entries.find((e: any) => e.itemKind === "checkoffs");
+    const older = emptyFile();
+    const long = { person: "me", by: "me", occurrence: "", count: 0, device: "d", time: Date.now() - 90 * 86_400_000 };
+    applyChanges(older, [{ id: "d.1", item: ids[0]!, state: "done", ...long }]);
+    older.clock = Date.now();
+    fold(older);
+    const archive = { eventId: "00000000-0000-4000-b000-000000000001", viewToken: "v", editToken: "e", eventKey: file.eventKey };
+    server.events.set(archive.eventId, encryptEnvelope(writeFile(older), file.eventKey, "event"));
+    const main = readFile(decryptEnvelope(server.events.get(file.eventId)!, file.eventKey), Date.now());
+    main.archives = [{ ...archive, years: [], lists: true }];
+    main.revision += 1;
+    server.events.set(file.eventId, encryptEnvelope(writeFile(main), file.eventKey, "event"));
+    render(<Harness />);
+    await waitFor(() => expect(doneToggle()).toHaveTextContent("Done (2)"));
+    expect(titles()).toEqual([]);
   });
 
   it("makes no file for someone who never checks anything off", async () => {

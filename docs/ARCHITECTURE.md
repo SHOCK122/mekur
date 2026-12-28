@@ -117,6 +117,10 @@ is just granting a capability. Candidate slots and voting will be optional
 additions to the same type (Phase 10), not a second type.
 
 ### What the server can still infer
+The private check-off file is one item that is saved whenever something is
+checked off. So until it is saved on a fixed schedule (#153, before the MVP),
+its modification times show when that happens, though not what it was.
+
 Honest accounting of the residual leak: row counts and timestamps
 (creation and modification times of events and keyrings), approximate
 keyring size, encrypted payload sizes, and traffic patterns. Timing
