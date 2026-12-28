@@ -5,6 +5,7 @@ import {
   SealedEnvelopeSchema,
   KeyringEnvelopeSchema,
   RecurrenceRuleSchema,
+  parseLocalTime,
   IsoDateTimeSchema,
   MAX_OCCURRENCE_OVERRIDES,
 } from "../src/index.js";
@@ -342,5 +343,34 @@ describe("validation carried over from zod 3", () => {
     const result = RecurrenceRuleSchema.safeParse({ freq: "WEEKLY", byDay: Array(100_000).fill("XX") });
     expect(result.error?.issues).toHaveLength(1);
     expect(result.error?.issues[0]?.path).toEqual(["byDay"]);
+  });
+});
+
+describe("several times a day", () => {
+  const rule = { freq: "DAILY", interval: 1, tzid: "America/New_York", extraTimes: ["21:15", "12:00:30.5"] };
+  const ok = (value: unknown) => RecurrenceRuleSchema.safeParse(value).success;
+
+  it("reads local times, and nothing else", () => {
+    expect(parseLocalTime("21:15")).toBe((21 * 60 + 15) * 60_000);
+    expect(parseLocalTime("00:00:01.05")).toBe(1050);
+    for (const bad of ["24:00", "7:30", "07:60", "07:30Z", "", 7, null]) expect(parseLocalTime(bad)).toBeNull();
+  });
+
+  it("takes up to eleven, each once, with a time zone, by the day or slower", () => {
+    expect(ok(rule)).toBe(true);
+    const hours = (n: number) => Array.from({ length: n }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+    expect(ok({ ...rule, extraTimes: hours(11) })).toBe(true);
+    expect(ok({ ...rule, extraTimes: hours(12) })).toBe(false);
+    expect(ok({ ...rule, extraTimes: ["21:15", "21:15:00"] })).toBe(false);
+    expect(ok({ ...rule, tzid: undefined })).toBe(false);
+    expect(ok({ ...rule, freq: "HOURLY" })).toBe(false);
+    for (const freq of ["WEEKLY", "MONTHLY", "YEARLY"]) expect(ok({ ...rule, freq })).toBe(true);
+  });
+
+  it("doesn't take the start's own time", () => {
+    const event = (startTime: string) => EventContentSchema.safeParse({ title: "Teeth", startTime, recurrence: rule }).success;
+    expect(event("2027-06-07T11:30:00.000Z")).toBe(true);
+    // 21:15 in New York.
+    expect(event("2027-06-08T01:15:00.000Z")).toBe(false);
   });
 });

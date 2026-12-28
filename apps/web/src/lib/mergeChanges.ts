@@ -13,6 +13,7 @@ import {
   validateRepeat,
   withClockChange,
 } from "./recurrence.js";
+import { hasExtraTimes } from "./seriesTimes.js";
 
 /** A change that no longer makes sense, because the event was changed on
  * another device meanwhile. Its message is for the person making it. */
@@ -105,6 +106,17 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
   return latest.endTime;
 }
 
+/** Whether `changes` set the start or the times of day of a series that has
+ * several, or another device did. Which time became which can't be told from
+ * the two versions, so such changes aren't merged. */
+function timesChangedApart(base: EventContent, changes: Partial<EventContent>, latest: EventContent): boolean {
+  if (changes.startTime === undefined && !("recurrence" in changes)) return false;
+  const mine = { ...base, ...changes };
+  if (![base, mine, latest].some(hasExtraTimes)) return false;
+  const times = (event: EventContent) => [new Date(event.startTime).getTime(), event.recurrence?.extraTimes ?? []];
+  return !same(times(base), times(mine)) || !same(times(base), times(latest));
+}
+
 /**
  * `changes` were made to `base`, the event as this device last read it.
  * Returns what to change in `latest`, the event as it is stored now, so
@@ -125,7 +137,8 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
  *   at its first occurrence. Which occurrences it has stays the same.
  *
  * Throws ChangedElsewhereError when the result makes no sense, such as an
- * end before the start or a repeat with no occurrence left.
+ * end before the start or a repeat with no occurrence left, and when the
+ * times of a series with several times of day changed (timesChangedApart).
  */
 export function mergeChanges(
   base: EventContent,
@@ -137,6 +150,7 @@ export function mergeChanges(
   const seriesAsKnown = (["startTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"] as const).every(
     (field) => same(base[field], latest[field])
   );
+  if (!seriesAsKnown && timesChangedApart(base, changes, latest)) throw new ChangedElsewhereError();
   // Whether other weekdays were chosen here, and the start wasn't.
   const newDays =
     "recurrence" in changes &&

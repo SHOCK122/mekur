@@ -650,6 +650,37 @@ worth of dead code and fixes what the model switch broke.
         the same week (Monday to Sunday) once moved, the days after the
         week's end land in the series' next weeks, not where they were
         dropped. A rule can't say otherwise without its own week start.
+- [x] **Several times a day for one item** (#98): the data and how it
+      behaves. The editor and the descriptions are #101, so for now nothing
+      in the app adds a time.
+      - `extraTimes` in the repeat rule holds up to 11 local times besides
+        the start's, for daily to yearly repeats. It needs `tzid`. An entry
+        that can't be used is dropped when read, and the rest still work.
+      - Each time is its own `rrule` rule, and the results are merged. The
+        500 limit is for the item: the rules after the first only look as
+        far as the 500th occurrence so far. `RRuleSet` runs its rules one
+        after the other, so it can't stop early.
+      - Every time falls on the same days and lasts as long. On the first
+        day, times before the start's don't take place. `count` counts
+        days, so adding a time doesn't end a repeat sooner.
+      - Monthly and yearly rules without a `count` now start near the
+        window too, instead of walking from the first occurrence.
+      - Moving one (`lib/seriesTimes.ts`): another time of day changes only
+        that time; another day moves them all. An "every day" repeat moved
+        past midnight by less than 24 hours is the exception: only that time
+        changes. Typing a new date in the panel always moves them all.
+      - Skips and moves belong to one time and follow it. The earliest
+        first occurrence becomes the start. Where that would add an
+        occurrence on the first day, it is skipped, and so is listed under
+        "Skipped".
+      - A time that lands on another (to the minute) becomes one with it, and
+        the timeline and the panel say so. An occurrence is then skipped
+        only if both were; of two moved ones, the time already there wins.
+      - A change to the times isn't merged with one another device made to
+        the same series: it asks to look again and repeat it.
+      - Known limitation: the arrow keys start on the first occurrence in
+        view, so to move the evening one the view has to be moved past the
+        morning. #101 adds a field for each time.
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on
