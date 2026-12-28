@@ -528,6 +528,13 @@ button[aria-disabled="true"]:not(.header-link) {
   align-items: center;
 }
 
+/* Their background is gone then, which is all that made them buttons. */
+@media (forced-colors: active) {
+  .delete-choice-actions button {
+    border: 1px solid ButtonText;
+  }
+}
+
 /* ---- Timeline ---- */
 
 /* The list beside the timeline when both have room, otherwise above it.
