@@ -825,6 +825,11 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Simplification: text is always formatted in the Gregorian calendar,
         because the lines are at the starts of its months and years. On the
         night clocks go back, the repeated hour's two labels read the same.
+- [x] **A timeline as wide as the window** (#119), in every layout, with a
+      margin of 12 to 64px. The header, forms and messages stay at most
+      35rem wide, along the same left edge. On phones the margins and the
+      card's padding are smaller, which gives the timeline about 330px instead of
+      284px at 390px.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

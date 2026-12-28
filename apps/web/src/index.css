@@ -33,7 +33,26 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 3rem 1.25rem;
+  /* The sides in px and vw, so that larger text doesn't take room from the
+     content. */
+  padding: clamp(1.25rem, 6vw, 3rem) clamp(12px, 4vw, 64px);
+}
+
+/* The timeline grows with the window. Everything that is read or filled in
+   stays at --readable-width, along the same left edge. */
+.app-authenticated {
+  --readable-width: 35rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-header,
+.session-ended,
+.schedule > .offline-banner,
+.schedule > .empty-state,
+.schedule > .event-form,
+.schedule > .auth-error {
+  max-width: var(--readable-width);
 }
 
 h1 {
@@ -139,9 +158,8 @@ button[aria-disabled="true"]:not(.header-link) {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 2rem;
+  padding: clamp(12px, 3vw, 32px);
   width: 100%;
-  max-width: 560px;
 }
 
 /* minmax(0, ...) rather than 1fr: a bare 1fr can't shrink below its
@@ -151,9 +169,7 @@ button[aria-disabled="true"]:not(.header-link) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
-  padding-bottom: 1.5rem;
-  margin-bottom: 1.5rem;
-  border-bottom: 1px solid var(--border);
+  margin-top: 1.25rem;
 }
 
 .added-note {
@@ -219,7 +235,12 @@ button[aria-disabled="true"]:not(.header-link) {
 .inline-label {
   display: flex;
   flex-direction: column;
+  max-width: 100%;
   gap: 0.3rem;
+}
+
+.inline-label select {
+  min-width: 0;
 }
 
 .inline-label select,
@@ -290,12 +311,12 @@ button[aria-disabled="true"]:not(.header-link) {
 
 .app-header {
   width: 100%;
-  max-width: 560px;
   margin-bottom: 1.25rem;
 }
 
 .app-header-identity {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.75rem;
 }
@@ -306,13 +327,15 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 .app-header-user {
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: 0.85rem;
 }
 
 .app-header-actions {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0 1rem;
   margin-top: 0.35rem;
 }
 
@@ -413,6 +436,7 @@ button[aria-disabled="true"]:not(.header-link) {
 .share-form,
 .join-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
@@ -421,6 +445,10 @@ button[aria-disabled="true"]:not(.header-link) {
 .share-form .inline-label,
 .join-form .inline-label {
   flex: 1;
+}
+
+.join-form .inline-label {
+  flex-basis: min(9rem, 100%);
 }
 
 .share-code-value {
@@ -466,7 +494,6 @@ button[aria-disabled="true"]:not(.header-link) {
 
 .timeline {
   width: 100%;
-  max-width: 900px;
 }
 
 .timeline-controls {
@@ -479,6 +506,7 @@ button[aria-disabled="true"]:not(.header-link) {
 
 .timeline-control-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
 }
@@ -1098,10 +1126,6 @@ button[aria-disabled="true"]:not(.header-link) {
 
 /* ---- Full-bleed timeline ---- */
 
-.timeline {
-  max-width: none;
-}
-
 .timeline-viewport {
   height: min(60vh, 520px);
 }
@@ -1263,7 +1287,7 @@ button[aria-disabled="true"]:not(.header-link) {
 .error-notice,
 .unreadable-events {
   width: 100%;
-  max-width: 560px;
+  max-width: 35rem;
   margin-bottom: 1.25rem;
   padding: 1rem;
   background: var(--surface);
