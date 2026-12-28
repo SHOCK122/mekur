@@ -29,6 +29,8 @@ import { expandOccurrences, startingUnderPointer, type Occurrence } from "../lib
 import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
 import { TimelineLabels } from "./TimelineLabels.js";
+import { TimelineNames, lineAt } from "./TimelineNames.js";
+import { placeNames } from "../lib/timelineNames.js";
 import { useZoom } from "../hooks/useZoom.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import {
@@ -66,6 +68,19 @@ const MIN_LANE_SIZE = 28;
  * same lane, so two names never run together even when they'd only
  * touch. */
 const LABEL_GAP_PX = 8;
+/** In vertical layouts names are beside the events, so lanes only have to
+ * be wide enough to click, tap and drag, and so does the shortest event
+ * along time. 24px is the least WCAG 2.5.8 asks for. */
+const MIN_TARGET_PX = 24;
+const TARGET_GAP_PX = 2;
+/** Names beside a vertical timeline: one line each, and never more than
+ * about half the width. */
+const NAME_HEIGHT_REM = 1.6;
+const NAMES_WIDTH_REM = 17;
+const NAMES_WIDTH_SHARE = 0.55;
+/** The names move away from the base by this many lanes at once, so that
+ * they don't jump for every lane that comes or goes. */
+const NAMES_LANE_STEP = 4;
 /** No gridline's label is longer than this. */
 const LONGEST_LABEL_REM = 10;
 /** Keyboard nudges are saved once the keys go quiet for this long, so
@@ -115,6 +130,12 @@ interface DragState {
   mode: DragMode;
   startX: number;
   startY: number;
+  pointerType: string;
+  /** Moved further than a click may. Until then nothing changes. */
+  moved: boolean;
+  /** From the pointer to the middle of the event's lane, in px: a name
+   * beside a vertical timeline isn't in the lane it is dragged from. */
+  laneShift: number;
   original: { startTime: string; endTime?: string };
   /** The series as it was when picked up, and which of its occurrences was,
    * which is the one that stays under the pointer. Null when the drag
@@ -248,6 +269,11 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   const [pan, setPan] = useState<{ startX: number; startY: number; startCentre: number } | null>(
     null
   );
+  const stackRef = useRef<HTMLDivElement>(null);
+  /** The last press on an event became a drag, so its click isn't one. */
+  const draggedRef = useRef(false);
+  /** The event whose name has focus, which always gets room. */
+  const [focusedName, setFocusedName] = useState<string | null>(null);
   /** The press on an empty spot, until its click: a click unless it moved
    * too far. */
   const pressRef = useRef<{ pointerType: string; moved: boolean } | null>(null);
@@ -353,7 +379,8 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   const msPerPx =
     (spanSeconds * 1000) /
     Math.max(1, timeAxisSize(orientation, { ...viewportSize, laneSize: MIN_LANE_SIZE }));
-  const labelGapMs = LABEL_GAP_PX * msPerPx;
+  const vertical = orientation.axis === "vertical";
+  const labelGapMs = (vertical ? TARGET_GAP_PX : LABEL_GAP_PX) * msPerPx;
   const labelSize = (event: { title?: string; important?: boolean }): LabelSize =>
     measuredLabels.get(labelKey(event)) ??
     estimateLabelSize(event.title, Boolean(event.important), fontPx);
@@ -396,8 +423,10 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
         // edge of the view.
         const endMs = seriesEndMs(occurrences, event.continuous);
 
-        // The name sits on the first visible occurrence, at `startMs`.
-        const label = labelSize(event);
+        // The name sits on the first visible occurrence, at `startMs`. In
+        // a vertical layout it is beside the timeline, and only the event
+        // itself needs room.
+        const label = vertical ? { along: MIN_TARGET_PX, across: MIN_TARGET_PX } : labelSize(event);
         const labelMs = label.along * msPerPx;
         return { id: event.id, event, occurrences, startMs, endMs, rank: rank!, labelMs, label };
       })
@@ -406,7 +435,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     return assignLanes(series, viewEnd.getTime(), labelGapMs);
     // labelSize derives from measuredLabels and fontPx; labelGapMs from
     // msPerPx.
-  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, measuredLabels, fontPx]);
+  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx]);
 
   /**
    * Measures the rendered labels after layout, so lane assignment uses
@@ -419,7 +448,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
    */
   const renderedLabels = placements.map((p) => labelKey(p.item.event)).sort().join("\n");
   useLayoutEffect(() => {
-    const container = containerRef.current;
+    const container = stackRef.current;
     if (!container) return;
     const labels = Array.from(container.querySelectorAll<HTMLElement>("[data-label-key]"));
 
@@ -428,15 +457,14 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
         const current = rootFontPx();
         return current === previous ? previous : current;
       });
+      // Names beside a vertical timeline have a set size.
+      if (vertical) return;
       const measured = new Map<string, LabelSize>();
       for (const label of labels) {
         const box = label.getBoundingClientRect();
         // No layout (jsdom), or not displayed: keep the estimate.
         if (box.width <= 0 || box.height <= 0) continue;
-        // Vertical layouts set the text sideways, running along time.
-        const [along, across] =
-          orientation.axis === "horizontal" ? [box.width, box.height] : [box.height, box.width];
-        measured.set(label.dataset.labelKey!, { along: Math.ceil(along), across: Math.ceil(across) });
+        measured.set(label.dataset.labelKey!, { along: Math.ceil(box.width), across: Math.ceil(box.height) });
       }
       setMeasuredLabels((previous) => {
         const changed = [...measured].some(([key, size]) => {
@@ -482,19 +510,55 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   );
   const grid = useMemo(() => gridLines(gridView), [gridView]);
 
+  const nameHeight = NAME_HEIGHT_REM * fontPx;
+  const inUse = drag?.eventId ?? focusedName;
+  const names = useMemo(
+    () =>
+      vertical
+        ? placeNames(
+            placements.map(({ item }) => ({
+              id: item.id,
+              recurrenceId: item.occurrences[0]!.recurrenceId,
+              startMs: item.occurrences[0]!.start.getTime(),
+              rank: item.rank,
+            })),
+            {
+              startMs: viewStart.getTime(),
+              endMs: viewEnd.getTime(),
+              lengthPx: viewportSize.height,
+              direction: orientation.direction,
+            },
+            nameHeight,
+            inUse
+          )
+        : null,
+    [vertical, placements, viewStart, viewEnd, viewportSize.height, orientation.direction, nameHeight, inUse]
+  );
+
   const eventOrder = useMemo(() => new Map(events.map((e, i) => [e.id, i])), [events]);
+
+  const inEventOrder = useMemo(
+    () => [...placements].sort((a, b) => (eventOrder.get(a.item.id) ?? 0) - (eventOrder.get(b.item.id) ?? 0)),
+    [placements, eventOrder]
+  );
 
   const lanes = laneCount(placements);
   // Every lane is at least as thick as the thickest label on screen, so
   // names in neighbouring lanes can't overlap.
   const laneSize = laneSizeFor(
     placements.map((p) => p.item.label.across),
-    MIN_LANE_SIZE
+    vertical ? MIN_TARGET_PX : MIN_LANE_SIZE
   );
   const stackExtent = lanes * laneSize;
-  const stackAxisSize =
-    orientation.axis === "horizontal" ? viewportSize.height : viewportSize.width;
+  const namesWidth = vertical
+    ? Math.round(Math.min(viewportSize.width * NAMES_WIDTH_SHARE, NAMES_WIDTH_REM * fontPx))
+    : 0;
+  /** The part of the stack axis that events can be seen in. */
+  const stackAxisSize = vertical ? viewportSize.width - namesWidth : viewportSize.height;
   const overflowing = stackExtent > stackAxisSize;
+  const namesOffset = overflowing
+    ? stackAxisSize
+    : Math.min(Math.ceil(Math.max(1, lanes) / NAMES_LANE_STEP) * NAMES_LANE_STEP * laneSize, stackAxisSize);
   const placedLanes = placements.map((p) => p.lane);
   const hidden = overflowing
     ? stackOverflow(placedLanes, laneSize, stackAxisSize, stackOffset)
@@ -510,7 +574,9 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     laneSize,
   };
   if (orientation.axis === "vertical") {
-    viewport.width = Math.max(viewportSize.width, stackExtent);
+    // Room at the end, so that the last lanes can scroll out from under the
+    // names.
+    viewport.width = Math.max(viewportSize.width, stackExtent + namesWidth);
   }
 
   /**
@@ -547,7 +613,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   const [showing, setShowing] = useState<{ eventId: string } | null>(null);
   useLayoutEffect(() => {
     if (!showing) return;
-    const labels = canvasRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [];
+    const labels = stackRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [];
     const label = Array.from(labels).find((l) => l.dataset.eventId === showing.eventId);
     // Focusing also scrolls to it, in the stack and on the page.
     (label ?? containerRef.current)?.focus();
@@ -556,6 +622,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   useImperativeHandle(ref, () => ({
     isInView: (eventId) => {
       const placed = placements.find((p) => p.item.id === eventId);
+      if (names) return names.placed.has(eventId) && placed!.item.occurrences[0]!.start <= viewEnd;
       return (
         placed !== undefined &&
         nameInView({ ...placed.item, lane: placed.lane }, viewEnd.getTime(), msPerPx, {
@@ -639,8 +706,15 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     e.stopPropagation();
     commitNudge();
     (e.target as Element).setPointerCapture?.(e.pointerId);
+    draggedRef.current = false;
     // A moved occurrence is changed on its own.
     const occurrence = moved ? recurrenceId : null;
+    const lane = placements.find((p) => p.item.id === event.id)?.lane;
+    const canvasLeft = canvasRef.current?.getBoundingClientRect().left;
+    const laneShift =
+      vertical && lane !== undefined && canvasLeft !== undefined
+        ? rectFor(0, 0, lane, orientation, viewport).left + laneSize / 2 - (e.clientX - canvasLeft)
+        : 0;
     // Build on any change still being saved, not the stale stored copy.
     const current = latestTimes(event, occurrence);
     setDrag({
@@ -649,6 +723,9 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
       mode,
       startX: e.clientX,
       startY: e.clientY,
+      pointerType: e.pointerType,
+      moved: false,
+      laneShift,
       original: current,
       picked: moved ? null : { series: withInFlight(event, savingRef.current), occurrence: recurrenceId },
       preview: null,
@@ -658,12 +735,12 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   function beginPan(e: React.PointerEvent) {
     // Only the background pans; presses that land on an event are handled
     // by that event's own drag handlers.
-    if (e.target !== e.currentTarget && !(e.target as Element).classList.contains("timeline-canvas")) {
-      return;
-    }
+    const background = (e.target as Element).classList;
+    const empty = background.contains("timeline-canvas") || background.contains("timeline-names");
+    if (e.target !== containerRef.current && !empty) return;
     // Of several fingers, none is a click.
     pressRef.current =
-      !e.button && e.isPrimary && e.target !== e.currentTarget
+      !e.button && e.isPrimary && empty
         ? { pointerType: e.pointerType, moved: false }
         : null;
     setPan({ startX: e.clientX, startY: e.clientY, startCentre: centre });
@@ -713,6 +790,8 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
       return;
     }
     if (!drag) return;
+    if (!drag.moved && isClick(e.clientX - drag.startX, e.clientY - drag.startY, drag.pointerType)) return;
+    draggedRef.current = true;
     const deltaMs = timeDeltaFromDrag(
       e.clientX - drag.startX,
       e.clientY - drag.startY,
@@ -729,6 +808,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
       const next = underPointer(resizeEvent(drag.original, drag.mode.edge, deltaMs));
       setDrag({
         ...drag,
+        moved: true,
         preview: { ...next, endTime: next.endTime ?? undefined },
       });
       return;
@@ -743,7 +823,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     let rank: string | undefined;
     if (bounds) {
       const targetLane = laneFromPointer(
-        e.clientX - bounds.left,
+        e.clientX - bounds.left + drag.laneShift,
         e.clientY - bounds.top,
         orientation,
         viewport
@@ -752,6 +832,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     }
     setDrag({
       ...drag,
+      moved: true,
       preview: { ...moved, endTime: moved.endTime ?? undefined, ...(rank ? { rank } : {}) },
     });
   }
@@ -972,6 +1053,22 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
    * start, and arrows across the axis re-rank it. Changes preview at once,
    * are announced, and are saved together once the keys go quiet.
    */
+  /** A click on an event, on its name or on the event itself. */
+  function handleEventClick(e: React.MouseEvent<HTMLElement>, event: DecryptedEvent, occurrence: Occurrence) {
+    // `detail` is 0 for a click made with the keyboard.
+    if (e.detail > 0 && draggedRef.current) return;
+    // Starting a drag cancels the press's default action, which includes
+    // focusing the button. Whatever opens from here gives focus back to
+    // what had it, so it has to be the event's name.
+    const names = stackRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [];
+    Array.from(names)
+      .find((name) => name.dataset.eventId === event.id)
+      ?.focus({ preventScroll: true });
+    // Which occurrence it is, not where it is now: a moved one is skipped
+    // or moved again by the start the series gives it.
+    void openEvent(event, e.currentTarget.getBoundingClientRect(), occurrence.recurrenceId);
+  }
+
   function handleEventKeyDown(e: React.KeyboardEvent, event: DecryptedEvent, labelled: Occurrence) {
     if (!event.canEdit || !onChangeEvent) return;
     const adjustment = keyboardAdjustment(e.key, e, orientation);
@@ -1172,7 +1269,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   // `preventDefault` does nothing: the wheel would zoom *and* scroll the
   // stack, jerking the view away from the base mid-zoom.
   useEffect(() => {
-    const element = containerRef.current;
+    const element = stackRef.current;
     if (!element) return;
     const handleWheel = (e: WheelEvent) => {
       if (e.deltaY === 0) return;
@@ -1185,6 +1282,65 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
 
   function handlePan(fractionOfSpan: number) {
     setCentre((current) => current + spanSeconds * 1000 * fractionOfSpan);
+  }
+
+  /** An event's name, on its first occurrence in view: what is clicked,
+   * focused and read out for the whole series. */
+  function renderName(event: DecryptedEvent, occurrence: Occurrence) {
+    const shape = occurrenceShape(occurrence.end, event.continuous);
+    // The key help describes what the arrow keys will change, which is kept
+    // while the name has focus even if it passes to another occurrence.
+    const keysMoveOccurrence =
+      keyTarget?.eventId === event.id ? keyTarget.occurrence !== null : occurrence.moved;
+    return (
+      <button
+        type="button"
+        className="event-modal-label"
+        data-label-key={labelKey(event)}
+        data-event-id={event.id}
+        aria-describedby={
+          [
+            shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,
+            event.canEdit && onChangeEvent
+              ? keysMoveOccurrence
+                ? movedKeysHelpId
+                : keysHelpId
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
+        onPointerDown={(e) => beginDrag(e, event, { kind: "move" }, occurrence)}
+        onKeyDown={(e) => handleEventKeyDown(e, event, occurrence)}
+        // Each focus starts afresh from the occurrence the
+        // label is on (a label unmounted while focused
+        // never blurs).
+        onFocus={() => {
+          updateKeyTarget(null);
+          setFocusedName(event.id);
+        }}
+        onBlur={() => {
+          updateKeyTarget(null);
+          setFocusedName((current) => (current === event.id ? null : current));
+          commitNudge();
+        }}
+        onClick={(e) => handleEventClick(e, event, occurrence)}
+      >
+        {event.important && (
+          <>
+            <span className="visually-hidden">Important: </span>
+            <span aria-hidden="true" className="important-star">
+              &#9733;
+            </span>
+          </>
+        )}
+        {event.title?.trim() ? (
+          <span className="event-modal-title">{event.title}</span>
+        ) : (
+          <span className="event-modal-square" aria-label="Untitled event" />
+        )}
+      </button>
+    );
   }
 
   return (
@@ -1331,6 +1487,12 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
             } fit in the timeline; scroll it to see them.`
           : ""}
       </p>
+      {names !== null && names.leftOut > 0 && (
+        <p className="stack-overflow-note" data-testid="names-left-out">
+          {names.leftOut === 1 ? "1 name doesn't fit." : `${names.leftOut} names don't fit.`} Zoom in to see{" "}
+          {names.leftOut === 1 ? "it" : "them"}.
+        </p>
+      )}
       {overflowing && (
         <div className="stack-overflow-note">
           <span data-testid="stack-overflow-summary">{overflowSummary(hidden, sides)}</span>
@@ -1356,7 +1518,19 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
 
       <div className={`timeline-frame frame-base-${orientation.base}`}>
         <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
-        <div className="timeline-stack">
+        <div
+          className="timeline-stack"
+          ref={stackRef}
+          onPointerDownCapture={() => (pressRef.current = null)}
+          onPointerDown={beginPan}
+          onClick={handleClick}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={() => {
+            pressRef.current = null;
+            void handlePointerUp();
+          }}
+        >
         {/* Edge cues: a fade and a chevron on each edge with events hidden
             past it. Decorative; the note above says the same in words. */}
         {(["beyond", "towardBase"] as const).map((side) =>
@@ -1367,7 +1541,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
               style={
                 orientation.axis === "horizontal"
                   ? { right: scrollbarGutter }
-                  : { bottom: scrollbarGutter }
+                  : { bottom: scrollbarGutter, ...(side === "beyond" ? { [sides.beyond]: namesWidth } : {}) }
               }
               aria-hidden="true"
             >
@@ -1386,15 +1560,6 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
           role="group"
           aria-label="Timeline events"
           onScroll={handleScroll}
-          onPointerDownCapture={() => (pressRef.current = null)}
-          onPointerDown={beginPan}
-          onClick={handleClick}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={() => {
-            pressRef.current = null;
-            void handlePointerUp();
-          }}
         >
           <div
             className="timeline-canvas"
@@ -1432,12 +1597,30 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
               />
             )}
 
+            {/* From each event's start to the names. Under the events, so a
+                line behind other lanes never crosses what they show. */}
+            {names && (
+              <svg className="name-lines" width={viewport.width} height={viewportSize.height} aria-hidden="true">
+                <path
+                  d={placements
+                    .map(({ item, lane }) => {
+                      const at = names.placed.get(item.id);
+                      const from = (lane + 1) * laneSize;
+                      const to = overflowing ? viewport.width : namesOffset;
+                      if (!at || to <= from) return "";
+                      const [x1, x2] =
+                        orientation.base === "left" ? [from, to] : [viewport.width - from, viewport.width - to];
+                      return `M${x1} ${lineAt(at.startPx, viewportSize.height)}H${x2}`;
+                    })
+                    .join("")}
+                />
+              </svg>
+            )}
+
             {/* Rendered in the stable order of `events`, not rank order: if
                 re-ranking reordered the DOM, the focused label would be
                 moved and lose keyboard focus. */}
-            {[...placements]
-              .sort((a, b) => (eventOrder.get(a.item.id) ?? 0) - (eventOrder.get(b.item.id) ?? 0))
-              .map(({ item, lane }) => {
+            {inEventOrder.map(({ item, lane }) => {
               const { event, occurrences } = item;
               const openEnded = item.endMs === null;
               const toBase = fillToBase(lane, orientation, viewport.laneSize);
@@ -1467,6 +1650,11 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
                       orientation,
                       viewport
                     );
+                    // In a vertical layout the event itself is what is
+                    // dragged and clicked, so it reaches far enough from its
+                    // start to hit. Its fill keeps the real length.
+                    const targetHeight = Math.max(rect.height, vertical ? MIN_TARGET_PX : 2);
+                    const reversed = vertical && orientation.direction === "reverse";
                     // The name belongs to the series, not to each repeat, so
                     // only the first visible occurrence carries it.
                     const isFirst = index === 0;
@@ -1476,13 +1664,6 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
                     // they change only that occurrence.
                     const target = occurrence.moved ? occurrence.recurrenceId : null;
                     const what = targetName(event, target);
-                    // The key help describes what the arrow keys will
-                    // change, which is kept while the label has focus even
-                    // if the label passes to another occurrence.
-                    const keysMoveOccurrence =
-                      keyTarget?.eventId === event.id
-                        ? keyTarget.occurrence !== null
-                        : occurrence.moved;
 
                     return (
                       <div
@@ -1491,15 +1672,25 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
                           shape === "moment" ? " event-modal-moment" : ""
                         }${
                           event.important ? " event-modal-important" : ""
-                        }${occurrence.skipped ? " event-modal-skipped" : ""}`}
+                        }${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
                         style={{
                           left: rect.left,
-                          top: rect.top,
+                          top: rect.top - (reversed ? targetHeight - rect.height : 0),
                           width: Math.max(rect.width, 2),
-                          height: Math.max(rect.height, 2),
+                          height: targetHeight,
                         }}
                         data-testid={isFirst ? `event-modal-${event.id}` : undefined}
                         data-lane={lane}
+                        // In a vertical layout the name is elsewhere, and does
+                        // the same for everyone who can't point at this.
+                        {...(vertical && {
+                          onPointerDown: (e: React.PointerEvent) =>
+                            beginDrag(e, event, { kind: "move" }, occurrence),
+                          onClick: (e: React.MouseEvent<HTMLElement>) => {
+                            // Not on a resize handle.
+                            if (e.target === e.currentTarget) handleEventClick(e, event, occurrence);
+                          },
+                        })}
                       >
                         {/* The event stays in its lane; only its fill
                             reaches down to the base, and lets clicks
@@ -1510,7 +1701,13 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
                           }`}
                           // A moment's line stays in its own lane rather
                           // than crossing the events below it.
-                          style={shape === "moment" ? undefined : { [toBase.side]: -toBase.px }}
+                          style={{
+                            ...(shape === "moment" ? {} : { [toBase.side]: -toBase.px }),
+                            ...(vertical && {
+                              height: Math.max(rect.height, 2),
+                              marginTop: reversed ? "auto" : undefined,
+                            }),
+                          }}
                           aria-hidden="true"
                         />
 
@@ -1536,65 +1733,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
                           </>
                         )}
 
-                        {isFirst && (
-                          <button
-                            type="button"
-                            className="event-modal-label"
-                            data-label-key={labelKey(event)}
-                            data-event-id={event.id}
-                            aria-describedby={
-                              [
-                                shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,
-                                event.canEdit && onChangeEvent
-                                  ? keysMoveOccurrence
-                                    ? movedKeysHelpId
-                                    : keysHelpId
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" ") || undefined
-                            }
-                            onPointerDown={(e) => beginDrag(e, event, { kind: "move" }, occurrence)}
-                            onKeyDown={(e) => handleEventKeyDown(e, event, occurrence)}
-                            // Each focus starts afresh from the occurrence the
-                            // label is on (a label unmounted while focused
-                            // never blurs).
-                            onFocus={() => updateKeyTarget(null)}
-                            onBlur={() => {
-                              updateKeyTarget(null);
-                              commitNudge();
-                            }}
-                            onClick={(e) => {
-                              // Starting a drag cancels the press's default
-                              // action, which includes focusing the button.
-                              // Whatever opens from here gives focus back to
-                              // what had it, so it has to be this.
-                              e.currentTarget.focus({ preventScroll: true });
-                              void openEvent(
-                                event,
-                                e.currentTarget.getBoundingClientRect(),
-                                // Which occurrence it is, not where it is now:
-                                // a moved one is skipped or moved again by
-                                // the start the series gives it.
-                                occurrence.recurrenceId
-                              );
-                            }}
-                          >
-                            {event.important && (
-                              <>
-                                <span className="visually-hidden">Important: </span>
-                                <span aria-hidden="true" className="important-star">
-                                  &#9733;
-                                </span>
-                              </>
-                            )}
-                            {event.title?.trim() ? (
-                              <span className="event-modal-title">{event.title}</span>
-                            ) : (
-                              <span className="event-modal-square" aria-label="Untitled event" />
-                            )}
-                          </button>
-                        )}
+                        {isFirst && !vertical && renderName(event, occurrence)}
                       </div>
                     );
                   })}
@@ -1603,6 +1742,21 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
             })}
           </div>
         </div>
+        {names && (
+          <TimelineNames
+            names={inEventOrder.map(({ item }) => ({
+              id: item.id,
+              name: renderName(item.event, item.occurrences[0]!),
+            }))}
+            placed={names.placed}
+            nameHeight={nameHeight}
+            length={viewportSize.height}
+            base={orientation.base === "left" ? "left" : "right"}
+            offset={namesOffset}
+            width={namesWidth}
+            covering={overflowing}
+          />
+        )}
         </div>
       </div>
     </section>

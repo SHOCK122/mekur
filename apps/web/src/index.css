@@ -876,8 +876,6 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 .important-star {
-  /* Logical, so the gap stays between star and name when vertical layouts
-     set the name sideways. */
   margin-inline-end: 0.2rem;
 }
 
@@ -1081,17 +1079,124 @@ button[aria-disabled="true"]:not(.header-link) {
   text-align: right;
 }
 
-.timeline-vertical.direction-reverse .event-modal-label {
-  top: auto;
-  bottom: 0;
+/* ---- Names beside a vertical timeline ---- */
+
+/* Over the scrolling stack rather than in it, so names stay in view when it
+   scrolls sideways. */
+.timeline-names {
+  position: absolute;
+  top: 0;
+  z-index: 5;
+  /* A press between the names is one on the timeline. */
+  pointer-events: none;
 }
 
-/* In vertical layouts the name runs along the time axis, as it does in
-   horizontal ones, so it is one line thick and stays inside its lane.
-   Written across, a name wider than a lane covered the names in the
-   neighbouring lanes. */
-.timeline-vertical .event-modal-label {
-  writing-mode: vertical-rl;
+.timeline-names-covering {
+  background: var(--surface);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: pan-x;
+}
+
+.name-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.names-from-right .name-lines {
+  left: auto;
+  right: 0;
+}
+
+/* 5.02:1 on the timeline; lines that carry meaning need 3:1. */
+.name-lines path {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.timeline-name {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 0;
+  /* Moving one never lays out the others. */
+  contain: layout style;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.names-from-right .timeline-name {
+  left: 0;
+  right: 20px;
+  justify-content: flex-end;
+}
+
+.timeline-name .event-modal-label {
+  position: static;
+  display: block;
+  max-width: 100%;
+  min-height: 24px;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--surface);
+  pointer-events: auto;
+}
+
+/* In full, over the names around it. */
+.timeline-name:hover,
+.timeline-name:focus-within {
+  z-index: 1;
+}
+
+.timeline-name .event-modal-label:hover,
+.timeline-name .event-modal-label:focus-visible {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* No room: only for screen readers, until it gets focus and with it room. */
+.timeline-name-left-out {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The event itself is what is dragged and clicked, not only its name. */
+.timeline-vertical .event-modal {
+  cursor: pointer;
+}
+
+.timeline-vertical .event-modal-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+@media (forced-colors: active) {
+  .name-lines path {
+    stroke: CanvasText;
+  }
+
+  .event-modal-fill::before,
+  .event-modal-moment .event-modal-fill {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  /* Fills are dropped here, which left events without a shape. The outline
+     stays in the event's lane. */
+  .event-modal:not(.event-modal-moment) .event-modal-fill {
+    inset: 0 !important;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
 }
 
 /* Labels sit above the fills of neighbouring events so an extended name
