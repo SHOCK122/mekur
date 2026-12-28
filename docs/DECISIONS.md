@@ -4,6 +4,29 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-27: The MVP target moves to mid-February 2027
+
+**Decision:** The MVP target is mid-February 2027 instead of 2027-01-22.
+All planned features stay in it. It is still a target; missing it is fine.
+This replaces "MVP target" of 2026-12-19, apart from "web only".
+
+**Reason:** The owner's choice, to keep every planned feature.
+
+## 2026-12-27: The outside reviewer may merge PRs it has reviewed
+
+**Decision:** The outside reviewer (Cloud Claude) has access to the
+repository. It reads issues, PRs and checks, posts its own reviews, and may
+merge PRs it has reviewed once checks pass. It leaves these to the owner:
+
+- anything waiting on an owner decision
+- `packages/crypto`
+- changes to the project's rules
+
+What container Claude and the coordinator may merge doesn't change.
+
+**Reason:** Reviews no longer have to be passed on by hand, so a reviewed PR
+doesn't wait for someone to be around.
+
 ## 2026-12-27: Until the MVP, weaknesses are fixed in ordinary PRs
 
 **Decision:** Until the MVP is published, a weakness in mekur's own code is

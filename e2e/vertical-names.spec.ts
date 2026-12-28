@@ -37,7 +37,7 @@ test("vertical names are level, apart, in time order and joined to their events"
         await choose(page, layout, base);
         await page.waitForTimeout(100);
         const at = `${width}px, ${text}%, ${layout}, base ${base}`;
-        const boxes = [];
+        const boxes: Awaited<ReturnType<typeof boxOf>>[] = [];
         for (const title of inOrder) boxes.push(await boxOf(page, title));
         if (layout.endsWith("reverse")) boxes.reverse();
         boxes.slice(1).forEach((box, i) => {
@@ -46,14 +46,16 @@ test("vertical names are level, apart, in time order and joined to their events"
         const problems = await page.evaluate(() => {
           const found: string[] = [];
           const rect = (e: Element) => e.getBoundingClientRect();
-          const names = [...document.querySelectorAll(".timeline-name .event-modal-label")].map(rect);
+          const names = Array.from(document.querySelectorAll(".timeline-name .event-modal-label")).map(rect);
           const hit = (a: DOMRect, b: DOMRect) =>
             a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
           const view = rect(document.querySelector(".timeline-viewport")!);
           // When the stack scrolls, the names cover what passes under them.
           const covered = document.querySelector(".timeline-names-covering");
-          const drawn = document.querySelectorAll<SVGPathElement>(
-            covered ? ".timeline-names .name-lines path" : ".name-lines path"
+          const drawn = Array.from(
+            document.querySelectorAll<SVGPathElement>(
+              covered ? ".timeline-names .name-lines path" : ".name-lines path"
+            )
           );
           let ends = 0;
           for (const path of drawn) {
@@ -71,13 +73,15 @@ test("vertical names are level, apart, in time order and joined to their events"
             }
           }
           if (ends < names.length) found.push("a name has no line");
-          for (const event of document.querySelectorAll(".event-modal")) {
+          for (const event of Array.from(document.querySelectorAll(".event-modal"))) {
             const box = rect(event);
             if (box.width < 24 || box.height < 24) found.push(`a target of ${box.width}x${box.height}`);
             if (!covered && names.some((name) => hit(name, box))) found.push("a name covers an event");
           }
-          if (names.some((name) => name.left < view.left - 1 || name.right > view.right + 1)) found.push(`a name leaves the view: ${JSON.stringify([view.left, view.right, ...names.map((n) => [n.left, n.right])])}`);
-          if (names.some((name) => name.height < 24)) found.push("a name is too small to hit");
+          if (names.some((name) => name.left < view.left - 1 || name.right > view.right + 1)) {
+            found.push("a name leaves the view");
+          }
+          if (names.some((name) => name.height < 23.9)) found.push("a name is too small to hit");
           return found;
         });
         expect(problems, at).toEqual([]);

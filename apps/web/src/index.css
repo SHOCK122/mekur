@@ -1184,7 +1184,7 @@ button[aria-disabled="true"]:not(.header-link) {
     stroke: CanvasText;
   }
 
-  .event-modal-fill::before,
+  .timeline-viewport .event-modal-fill::before,
   .event-modal-moment .event-modal-fill {
     background: CanvasText;
     forced-color-adjust: none;
