@@ -26,8 +26,9 @@ interface EventEditPanelProps {
   /** The occurrence that was opened, by the start the series gives it.
    * With it, a repeating event offers to change just that occurrence. */
   occurrence?: Date;
-  /** Given only what was changed. Resolves true once saved. */
-  onSave: (changes: Partial<EventContent>) => Promise<boolean>;
+  /** Given only what was changed, and the event as the fields showed it
+   * when the panel opened. Resolves true once saved. */
+  onSave: (changes: Partial<EventContent>, shown: DecryptedEvent) => Promise<boolean>;
   /** Delete for everyone. Only offered with an edit capability. */
   onDelete: () => void;
   /** Remove from this schedule only. Offered when the event is view-only. */
@@ -139,7 +140,7 @@ export function EventEditPanel({
 
   async function save(changes: Partial<EventContent>, closeAfter: boolean) {
     setBusy(true);
-    const saved = await onSave(changes);
+    const saved = await onSave(changes, opened);
     setBusy(false);
     if (saved && closeAfter) requestClose();
   }

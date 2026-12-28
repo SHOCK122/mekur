@@ -91,3 +91,22 @@ test("saving an event deleted on another device says so", async ({ page, browser
   await expect(other.getByRole("alert")).toContainText("has been deleted");
   await expect(timelineItem(other, "Dentist")).toHaveCount(0);
 });
+
+test("the same field changed on both devices: the second person is told, and can replace it", async ({ page, browser }) => {
+  const other = await twoDevices(page, browser, "moe");
+  await timelineItem(other, "Dentist").click();
+  const panel = other.getByRole("dialog", { name: /^Edit / });
+  await panel.getByLabel("Title", { exact: true }).fill("Dentist at noon");
+  await rename(page, "Dentist, Elm Street");
+
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByRole("alert")).toContainText("changed the title");
+  // Nothing was overwritten, and what was typed is still there.
+  await expect(timelineItem(other, "Dentist, Elm Street")).toBeAttached();
+  await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("Dentist at noon");
+
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(timelineItem(other, "Dentist at noon")).toBeVisible();
+  await page.reload();
+  await expect(timelineItem(page, "Dentist at noon")).toBeVisible();
+});
