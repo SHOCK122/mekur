@@ -215,6 +215,15 @@ function writeLogEntry({ raw, change }: LogEntry): Fields {
   };
 }
 
+/** A change as it was kept on a device, or null when it can't be used. */
+export function readChange(raw: unknown): Change | null {
+  if (!isObject(raw)) return null;
+  const { id, item, occurrence, person, by, state, time, count, device } = raw;
+  if (![id, item, person, by, device].every(isText) || !(occurrence === "" || isText(occurrence))) return null;
+  if (!(state === "none" || state === "done" || state === "dismissed") || !isCount(time) || !isCount(count)) return null;
+  return { id, item, occurrence, person, by, state, time, count, device } as Change;
+}
+
 function readSection(raw: Fields): Section | null {
   const { item } = raw;
   if (!isText(item)) return null;
