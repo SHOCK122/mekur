@@ -757,10 +757,20 @@ worth of dead code and fixes what the model switch broke.
       - A change that no longer makes sense (an end before the new start,
         an occurrence the series no longer has, a deleted event) is not
         saved. The message says so, and the event is read again.
-      - Not covered: both devices changing the same field, where the last
-        save wins, and two saves at the same moment. #149 is for those, and
-        can run the same merge again after the server refuses a save.
+      - Both devices changing the same field, and two saves at the same
+        moment, were left to #149, below.
       - Each save now makes one more request.
+- [x] **Refuse a save based on an old version (#149).** `PUT /events/:id`
+      takes the `nonce` of the version a change is based on, and answers 409
+      if another one is stored. The app then reads the event again, merges
+      and retries, at most five times.
+      - The same field changed on both devices, to different values, is no
+        longer won by the last save. Nothing is saved, the message names the
+        field, and saving again replaces the other value.
+      - That holds for a form opened from the offline copy, or left open
+        while the event is read again: it remembers the version it showed.
+      - Not covered: a change on the timeline is compared with what this
+        device had last read when it is sent, a moment after it was made.
 - [x] **Bug (#93): a repeat that ended before it started was saved, and the
       event couldn't be reached again.** Both forms now refuse a series
       that never happens (`validateRepeat`): one that ends before the
@@ -908,6 +918,13 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
+- [ ] **The private check-off file** (#150, plan in
+      `docs/plans/checkoffs.md`), in three parts. Nothing uses it before
+      #133.
+      - [x] What is in it, which change wins, and how it stays small
+        (`lib/stateFile.ts`).
+      - [ ] Saving it, and the waiting list on the device.
+      - [ ] Signing out with changes still waiting.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").

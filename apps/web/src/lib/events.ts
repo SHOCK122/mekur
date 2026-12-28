@@ -58,6 +58,11 @@ interface EventList {
   unreadable: UnreadableEvent[];
 }
 
+/** With the nonce of each event's envelope, which tells its versions apart. */
+interface ReadEntries extends EventList {
+  nonces: Map<string, string>;
+}
+
 /**
  * Events under the capability model. Note there is no "list my events"
  * call: the server cannot answer that. The keyring supplies which events
@@ -65,14 +70,16 @@ interface EventList {
  */
 export async function listEvents(session: Session): Promise<EventList & { tags: TagDefinition[] }> {
   const keyring = await loadKeyring(session);
-  return { ...(await readEntries(session, keyring.entries)), tags: tagsIn(keyring) };
+  const { events, unreadable } = await readEntries(session, keyring.entries);
+  return { events, unreadable, tags: tagsIn(keyring) };
 }
 
-async function readEntries(session: Session, held: KeyringEntry[]): Promise<EventList> {
+async function readEntries(session: Session, held: KeyringEntry[]): Promise<ReadEntries> {
   const events: DecryptedEvent[] = [];
   const unreadable: UnreadableEvent[] = [];
+  const nonces = new Map<string, string>();
   const entries = held.filter(isPresentable);
-  if (entries.length === 0) return { events, unreadable };
+  if (entries.length === 0) return { events, unreadable, nonces };
 
   const body = await apiFetch(session, "/events/batch-read", {
     method: "POST",
@@ -100,13 +107,13 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Even
     const { eventId: id } = entry;
     const raw = decryptEnvelope(record.envelope, entry.eventKey);
     const content = readEventContent(raw);
+    nonces.set(id, record.envelope.nonce);
     if (content) {
       const canEdit = Boolean(entry.editToken);
       events.push({ ...content, id, updatedAt, canEdit, privateDetails: readDetails(entry.details) });
-    }
-    else unreadable.push({ id, updatedAt, title: titleOf(raw) });
+    } else unreadable.push({ id, updatedAt, title: titleOf(raw) });
   }
-  return { events, unreadable };
+  return { events, unreadable, nonces };
 }
 
 export async function createEvent(session: Session, content: EventContent): Promise<DecryptedEvent> {
@@ -136,14 +143,15 @@ async function editableEntry(session: Session, eventId: string, action: string):
   return entry;
 }
 
-/** An event as it is stored now. */
-async function readEvent(session: Session, eventId: string): Promise<DecryptedEvent> {
+/** An event as it is stored now, and which version that is. */
+async function readEvent(session: Session, eventId: string): Promise<{ event: DecryptedEvent; nonce: string }> {
   const { entries } = await knownKeyring(session);
-  const { events, unreadable } = await readEntries(
+  const { events, unreadable, nonces } = await readEntries(
     session,
     entries.filter((e) => isEntryFor(e, eventId))
   );
-  if (events[0]) return events[0];
+  const [event] = events;
+  if (event) return { event, nonce: nonces.get(event.id)! };
   throw new ChangedElsewhereError(
     unreadable.length > 0
       ? "This event was changed on another device and can't be read any more, so your change wasn't saved."
@@ -151,25 +159,40 @@ async function readEvent(session: Session, eventId: string): Promise<DecryptedEv
   );
 }
 
+/** How often a save starts again because another device got in between. */
+const SAVE_ATTEMPTS = 5;
+
 /**
  * Saves `changes`, made to `base`: the event as this device last read it.
  * They are applied to the event as it is stored now, so what another device
- * changed meanwhile stays (see mergeChanges).
+ * changed meanwhile stays (see mergeChanges). The server refuses the save if
+ * that is no longer the stored version, and then it starts again.
+ *
+ * Resolves to what was changed in the stored event.
  */
 export async function updateEvent(
   session: Session,
   base: DecryptedEvent,
   changes: Partial<EventContent>
-): Promise<void> {
+): Promise<Partial<EventContent>> {
   const eventId = base.id;
   const entry = await editableEntry(session, eventId, "edit");
-  const latest = await readEvent(session, eventId);
-  const content = toContent(latest, mergeChanges(base, changes, latest));
-  await apiFetch(session, `/events/${eventId}`, {
-    method: "PUT",
-    capability: entry.editToken,
-    body: { envelope: encryptEnvelope(content, entry.eventKey, "event") },
-  });
+  for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+    const { event: latest, nonce } = await readEvent(session, eventId);
+    const merged = mergeChanges(base, changes, latest);
+    const content = toContent(latest, merged);
+    try {
+      await apiFetch(session, `/events/${eventId}`, {
+        method: "PUT",
+        capability: entry.editToken,
+        body: { envelope: encryptEnvelope(content, entry.eventKey, "event"), expectedNonce: nonce },
+      });
+      return merged;
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 409)) throw err;
+    }
+  }
+  throw new Error("This event keeps being changed on another device, so your change wasn't saved. Try again.");
 }
 
 /** Deletes the event for everyone who holds it. */

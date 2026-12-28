@@ -23,6 +23,30 @@ export class ChangedElsewhereError extends Error {
   }
 }
 
+/** What people call the fields that both devices can have changed. */
+const FIELD_NAMES: Partial<Record<keyof EventContent, string>> = {
+  title: "title",
+  description: "description",
+  location: "location",
+  startTime: "start",
+  endTime: "end",
+  recurrence: "repeat",
+  important: "importance",
+  continuous: "“Continuous” setting",
+  rank: "place in the order",
+  skippedOccurrences: "skipped dates",
+  occurrenceOverrides: "moved dates",
+};
+
+/** The same field was changed on both devices, to different values. */
+function bothChanged(field: keyof EventContent): ChangedElsewhereError {
+  const name = FIELD_NAMES[field];
+  const what = name ? `the ${name} of this event` : "the same part of this event";
+  return new ChangedElsewhereError(
+    `Another device changed ${what} too, so your change wasn't saved. Look at it again, or repeat your change to replace the other one.`
+  );
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Exceptions are told apart by the instant of the occurrence they are for. */
@@ -34,17 +58,24 @@ const skipId = (skip: string) => instant(skip);
 const overrideId = (override: OccurrenceOverride) => instant(override.occurrence);
 
 /** `latest` with what was added, replaced and removed between `base` and
- * `next`. */
+ * `next`. Throws if that would undo something done to the same item since. */
 function mergeList<T>(
   base: T[] = [],
   next: T[] = [],
   latest: T[] = [],
-  idOf: (item: T) => number | string
+  idOf: (item: T) => number | string,
+  field: keyof EventContent
 ): { merged: T[]; added: T[] } {
   const before = new Map(base.map((item) => [idOf(item), item]));
   const kept = new Set(next.map(idOf));
   const put = next.filter((item) => !same(before.get(idOf(item)), item));
   const replaced = new Set(put.map(idOf));
+  const mine = new Map(next.map((item) => [idOf(item), item]));
+  const now = new Map(latest.map((item) => [idOf(item), item]));
+  for (const id of [...replaced, ...[...before.keys()].filter((id) => !kept.has(id))]) {
+    const changedThere = !same(before.get(id), now.get(id));
+    if (changedThere && !same(mine.get(id), now.get(id))) throw bothChanged(field);
+  }
   return {
     merged: [
       ...latest.filter((item) => !replaced.has(idOf(item)) && (kept.has(idOf(item)) || !before.has(idOf(item)))),
@@ -88,14 +119,21 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
   const endMoved = !sameTime(base.endTime, latest.endTime);
   if (changes.startTime === undefined) {
     // Only the end was changed here.
-    if (!startMoved || changes.endTime === undefined) return changes.endTime;
-    const movedWhole = sameTime(base.endTime && shifted(base.endTime, base.startTime, latest.startTime), latest.endTime);
-    if (movedWhole) return shifted(changes.endTime, base.startTime, latest.startTime);
-    if (!endMoved) return changes.endTime;
-    throw new ChangedElsewhereError();
+    const movedThere =
+      startMoved && sameTime(base.endTime && shifted(base.endTime, base.startTime, latest.startTime), latest.endTime);
+    if (movedThere) return changes.endTime && shifted(changes.endTime, base.startTime, latest.startTime);
+    if (!endMoved || sameTime(changes.endTime, latest.endTime)) return changes.endTime;
+    throw bothChanged("endTime");
   }
-  // Both were changed here, or this device's start is the only change.
-  if ("endTime" in changes) return changes.endTime;
+  if ("endTime" in changes) {
+    // Both were changed here.
+    if (!endMoved || sameTime(changes.endTime, latest.endTime)) return changes.endTime;
+    // An event moved here keeps the end chosen elsewhere, moved along.
+    const movedHere = sameTime(base.endTime && shifted(base.endTime, base.startTime, changes.startTime), changes.endTime);
+    if (!movedHere) throw bothChanged("endTime");
+    return latest.endTime && shifted(latest.endTime, base.startTime, changes.startTime);
+  }
+  // This device's start is the only change.
   if (!endMoved || latest.endTime === undefined) return latest.endTime;
   // Without an end, changing the start moves the event. Its new end, given
   // elsewhere, moves along.
@@ -110,7 +148,8 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
  * Returns what to change in `latest`, the event as it is stored now, so
  * that what another device changed since then stays.
  *
- * - A field changed on both devices gets this device's value.
+ * - A field changed on both devices, to different values, is refused: one
+ *   of the two would be lost without anyone being told.
  * - An event moved on one device keeps how long it lasts on the other
  *   (see mergedEnd).
  * - Skipped and moved occurrences are merged one by one.
@@ -124,14 +163,20 @@ function mergedEnd(base: EventContent, changes: Partial<EventContent>, latest: E
  * - A start and weekdays changed apart may not match: the series then starts
  *   at its first occurrence. Which occurrences it has stays the same.
  *
- * Throws ChangedElsewhereError when the result makes no sense, such as an
- * end before the start or a repeat with no occurrence left.
+ * Also throws ChangedElsewhereError when the result makes no sense, such as
+ * an end before the start or a repeat with no occurrence left.
  */
 export function mergeChanges(
   base: EventContent,
   changes: Partial<EventContent>,
   latest: EventContent
 ): Partial<EventContent> {
+  for (const field of Object.keys(changes) as (keyof EventContent)[]) {
+    // These four have rules of their own below.
+    if (["endTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"].includes(field)) continue;
+    const equal = field === "startTime" ? (a: unknown, b: unknown) => sameTime(a as string, b as string) : same;
+    if (!equal(base[field], latest[field]) && !equal(changes[field], latest[field])) throw bothChanged(field);
+  }
   const merged = { ...changes };
   const { startTime } = changes;
   const seriesAsKnown = (["startTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"] as const).every(
@@ -160,7 +205,10 @@ export function mergeChanges(
     // The repeat was changed by hand, not only by following the start or
     // changing its clock.
     const ownRule = "recurrence" in changes && !clock && !follow;
-    if (!ownRule) {
+    if (ownRule) {
+      const changedThere = !same(base.recurrence, latest.recurrence);
+      if (changedThere && !same(changes.recurrence, latest.recurrence)) throw bothChanged("recurrence");
+    } else {
       delete merged.recurrence;
       if (latest.recurrence) {
         merged.recurrence = clock
@@ -186,12 +234,12 @@ export function mergeChanges(
   } else if (!seriesAsKnown) {
     const added: string[] = [];
     if ("skippedOccurrences" in changes) {
-      const skips = mergeList(base.skippedOccurrences, changes.skippedOccurrences, latest.skippedOccurrences, skipId);
+      const skips = mergeList(base.skippedOccurrences, changes.skippedOccurrences, latest.skippedOccurrences, skipId, "skippedOccurrences");
       merged.skippedOccurrences = skips.merged;
       added.push(...skips.added);
     }
     if ("occurrenceOverrides" in changes) {
-      const moves = mergeList(base.occurrenceOverrides, changes.occurrenceOverrides, latest.occurrenceOverrides, overrideId);
+      const moves = mergeList(base.occurrenceOverrides, changes.occurrenceOverrides, latest.occurrenceOverrides, overrideId, "occurrenceOverrides");
       merged.occurrenceOverrides = moves.merged;
       added.push(...moves.added.map((move) => move.occurrence));
     }

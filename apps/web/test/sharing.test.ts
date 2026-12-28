@@ -111,9 +111,10 @@ describe("sendInvite", () => {
 
   it("seals the invite so the server sees no event id, token, key or sender", async () => {
     const fetchMock = stubInboxServer();
-    await sendInvite(session, target(false), capability);
+    // With hyphens: base64 has none, so it can't spell these by chance.
+    await sendInvite({ ...session, username: "ada-lovelace" }, target(false), capability);
     const body = fetchMock.mock.calls[0]![1].body as string;
-    for (const secret of ["EVENT-ID", "VIEW-TOKEN", "EVENT-KEY", session.identityPublicKey, "ada"]) {
+    for (const secret of ["EVENT-ID", "VIEW-TOKEN", "EVENT-KEY", session.identityPublicKey, "ada-lovelace"]) {
       expect(body).not.toContain(secret);
     }
   });

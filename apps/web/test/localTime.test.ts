@@ -261,9 +261,10 @@ describe("a zone gained or lost here, and a repeat changed on another device", (
     expect(result.skippedOccurrences).toEqual([ny("2027-03-24T19:00"), ny("2027-03-10T18:00")]);
   });
 
-  it("still uses a repeat chosen here", () => {
+  it("refuses a repeat chosen here when another was chosen there", () => {
     const mine = { recurrence: { ...zoned, interval: 4 } };
-    expect(both(pills, { recurrence: { ...daily, interval: 3, until } }, mine).recurrence).toEqual(mine.recurrence);
+    expect(() => both(pills, { recurrence: { ...daily, interval: 3, until } }, mine)).toThrow(/the repeat/);
+    expect(both(pills, { title: "Vitamins" }, mine).recurrence).toEqual(mine.recurrence);
   });
 });
 

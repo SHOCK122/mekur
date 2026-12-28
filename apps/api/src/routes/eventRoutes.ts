@@ -10,6 +10,10 @@ import { BATCH_READ_LIMIT, type EventRepository } from "../repositories/eventRep
 import { isValidUuid } from "../lib/params.js";
 
 const EnvelopeBodySchema = z.object({ envelope: EncryptedEnvelopeSchema });
+const UpdateSchema = EnvelopeBodySchema.extend({
+  /** The nonce of the envelope this change is based on. */
+  expectedNonce: EncryptedEnvelopeSchema.shape.nonce.optional(),
+});
 const BatchReadSchema = z.object({
   events: z
     .array(z.object({ eventId: EventIdSchema, token: z.string().min(1).max(MAX_CAPABILITY_TOKEN_LENGTH) }))
@@ -79,12 +83,14 @@ export function registerEventRoutes(app: FastifyInstance, events: EventRepositor
     scoped.put<{ Params: { id: string } }>("/events/:id", async (request, reply) => {
       const t = target(request);
       if (!t) return reply.code(404).send({ error: "Not found" });
-      const parsed = EnvelopeBodySchema.safeParse(request.body);
+      const parsed = UpdateSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: "Invalid request", details: parsed.error.issues });
       }
-      const updated = await events.update(t.eventId, t.token, parsed.data.envelope);
+      const updated = await events.update(t.eventId, t.token, parsed.data.envelope, parsed.data.expectedNonce);
       if (!updated) return reply.code(404).send({ error: "Not found" });
+      // Only told to someone who may edit the event.
+      if (updated === "changed") return reply.code(409).send({ error: "Changed on another device" });
       return reply.send({ event: updated });
     });
 

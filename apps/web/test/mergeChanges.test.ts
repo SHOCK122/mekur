@@ -47,8 +47,6 @@ describe("mergeChanges", () => {
 
     it("moves an end given elsewhere along with a moment moved here", () => {
       expect(times(both(moment, { endTime: day(4, 10) }, { startTime: day(3) }))).toEqual([day(3), day(3, 10)]);
-      const movedToo = { startTime: day(5), endTime: day(5, 10) };
-      expect(times(both(moment, movedToo, { startTime: day(3) }))).toEqual([day(3), day(3, 10)]);
     });
 
     it("keeps both when only one edge was changed on each", () => {
@@ -64,9 +62,20 @@ describe("mergeChanges", () => {
       expect(() => both(base, { startTime: day(3), endTime: day(3, 15) }, { endTime: day(4, 11) })).toThrow(ChangedElsewhereError);
     });
 
-    it("takes the whole move made here", () => {
+    it("refuses a move made on both, unless to the same time", () => {
       const mine = { startTime: day(5), endTime: day(5, 10) };
-      expect(both(base, { startTime: day(3), endTime: day(3, 10) }, mine)).toMatchObject(mine);
+      expect(() => both(base, { startTime: day(3), endTime: day(3, 10) }, mine)).toThrow(/the start/);
+      expect(both(base, mine, mine)).toMatchObject(mine);
+    });
+
+    it("moves an end changed elsewhere along with an event moved here", () => {
+      const mine = { startTime: day(5), endTime: day(5, 10) };
+      expect(times(both(base, { endTime: day(4, 12) }, mine))).toEqual([day(5), day(5, 12)]);
+      expect(times(both(base, { endTime: undefined }, mine))).toEqual([day(5), undefined]);
+      // Moved and made longer here: two different ends.
+      expect(() => both(base, { endTime: day(4, 12) }, { startTime: day(5), endTime: day(5, 11) })).toThrow(/the end/);
+      expect(() => both(base, { endTime: day(4, 12) }, { endTime: day(4, 11) })).toThrow(/the end/);
+      expect(both(base, { endTime: day(4, 12) }, { endTime: day(4, 12) }).endTime).toBe(day(4, 12));
     });
   });
 
@@ -80,7 +89,7 @@ describe("mergeChanges", () => {
     expect(both(base, { skippedOccurrences: [day(3)] }, skip).skippedOccurrences).toEqual([day(3), day(4)]);
   });
 
-  it("keeps occurrences moved on both devices; the same one goes where it was moved here", () => {
+  it("keeps occurrences moved on both devices, but refuses two moves of the same one", () => {
     const move = (d: number, h: number) => ({
       occurrenceOverrides: withOverride(undefined, new Date(day(d)), { startTime: day(d, h) }),
     });
@@ -88,7 +97,11 @@ describe("mergeChanges", () => {
       { occurrence: day(2), startTime: day(2, 14) },
       { occurrence: day(3), startTime: day(3, 15) },
     ]);
-    expect(both(standup, move(2, 14), move(2, 15)).occurrenceOverrides).toEqual([{ occurrence: day(2), startTime: day(2, 15) }]);
+    expect(() => both(standup, move(2, 14), move(2, 15))).toThrow(/changed the moved dates of this event too/);
+    expect(both(standup, move(2, 14), move(2, 14)).occurrenceOverrides).toEqual([{ occurrence: day(2), startTime: day(2, 14) }]);
+    // Put back here, moved again there.
+    const moved = { ...standup, ...move(2, 14) };
+    expect(() => both(moved, move(2, 15), { occurrenceOverrides: [] })).toThrow(ChangedElsewhereError);
   });
 
   it("takes along an occurrence skipped elsewhere when the series moves here", () => {
@@ -116,7 +129,24 @@ describe("mergeChanges", () => {
   it("uses a repeat chosen here together with a new start", () => {
     const recurrence = { freq: "WEEKLY" as const, interval: 2 };
     const mine = { startTime: day(2), endTime: day(2, 10), recurrence, ...exceptionsFollowingStart(standup, day(2), recurrence) };
-    expect(both(standup, { recurrence: { freq: "DAILY", interval: 3 } }, mine).recurrence).toEqual(recurrence);
+    expect(both(standup, { title: "Daily" }, mine).recurrence).toEqual(recurrence);
+    expect(() => both(standup, { recurrence: { freq: "DAILY", interval: 3 } }, mine)).toThrow(/the repeat/);
+    expect(both(standup, { recurrence }, { recurrence }).recurrence).toEqual(recurrence);
+  });
+
+  it("refuses a field changed on both devices, and says which", () => {
+    const cases: [Partial<EventContent>, Partial<EventContent>, RegExp][] = [
+      [{ title: "A" }, { title: "B" }, /the title/],
+      [{ location: "A" }, { location: undefined }, /the location/],
+      [{ rank: "a1" }, { rank: "b1" }, /place in the order/],
+      [{ continuous: true }, { continuous: undefined, title: "B" }, /Continuous/],
+      [{ later: 1 } as never, { later: 2 } as never, /changed the same part of this event too/],
+    ];
+    const base = { ...dentist, location: "Here", rank: "V", continuous: false };
+    for (const [theirs, mine, message] of cases) {
+      expect(() => both(base, theirs, mine)).toThrow(message);
+      expect(both(base, theirs, theirs)).toMatchObject(theirs);
+    }
   });
 
   it("refuses what no longer makes sense", () => {
