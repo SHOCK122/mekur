@@ -49,6 +49,18 @@ jobs:
       - name: Test
         run: npm run test --workspace=${{ matrix.workspace }}
 
+  test-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Test
+        run: npm run test:scripts
+
   build-docker-images:
     runs-on: ubuntu-latest
     needs: test

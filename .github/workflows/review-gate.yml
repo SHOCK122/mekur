@@ -1,0 +1,41 @@
+name: Review gate
+
+# Reports the commit status "Reviewed": whether a PR has the review labels
+# that docs/AGENTS.md ("Who merges") asks for.
+#
+# pull_request_target runs the copy of this file on main, with a token that
+# can write, so a PR can't change its own check. That is only safe while
+# nothing from the PR is checked out or run here. Keep it that way.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions: {}
+
+# One run at a time per PR, and none dropped: a dropped run could be the one
+# that removes outside-review-ok after a new commit.
+concurrency:
+  group: review-gate-${{ github.event.pull_request.number }}
+  queue: max
+
+jobs:
+  report:
+    name: Report review labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the script from main
+      pull-requests: write # read the PR's labels, remove outside-review-ok
+      statuses: write # report the result
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check the labels
+        run: node .github/scripts/review-gate.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
