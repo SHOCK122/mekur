@@ -326,10 +326,9 @@ describe("Timeline", () => {
       expect(parseFloat(fill.style.bottom)).toBe(-28);
     });
 
-    it("places each label in its own lane when the base is on the left", async () => {
-      // Regression: the label sat at the corner of a modal that reached
-      // the base, and with the base on the left that corner *is* the base,
-      // so every overlapping event's name was drawn at the same place.
+    it("places each event in its own lane when the base is on the left", async () => {
+      // Regression: events reached the base, so with the base on the left
+      // every overlapping one was drawn, and clicked, at the same place.
       const user = userEvent.setup();
       render(
         <Timeline
@@ -344,10 +343,10 @@ describe("Timeline", () => {
       await user.selectOptions(screen.getByLabelText(/^layout$/i), "vertical:forward");
       await user.selectOptions(screen.getByLabelText(/^base$/i), "left");
       const lefts = ["a", "b"].map((id) => parseFloat(screen.getByTestId(`event-modal-${id}`).style.left));
-      expect(lefts.sort((x, y) => x - y)).toEqual([0, 28]);
+      expect(lefts.sort((x, y) => x - y)).toEqual([0, 24]);
       for (const id of ["a", "b"]) {
-        // The label is anchored inside its own modal, not offset from it.
-        expect(within(screen.getByTestId(`event-modal-${id}`)).getByRole("button").style.left).toBe("");
+        // What is clicked fills that lane, and no more.
+        expect(screen.getByTestId(`event-modal-${id}`).style.width).toBe("24px");
       }
     });
 

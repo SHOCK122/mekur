@@ -863,6 +863,23 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         is panning (`isClick`).
       - The dialog and the form on the page share what is typed, but not the
         start, so the one on the page keeps following the clock.
+- [x] **Horizontal names beside vertical timelines** (#121), each joined by a
+      line to its event's start (`lib/timelineNames.ts`,
+      `TimelineNames.tsx`). This replaces the sideways names of Phase 8.
+      - Names that would overlap are moved apart along time by the least
+        squared distance that keeps them in time order (isotonic
+        regression), so lines never cross names or each other. Events in
+        progress come first, at the edge of the view.
+      - Names are in a layer over the stack, so they stay in view when it
+        scrolls sideways. They take up to 55% of the width, and long ones
+        are cut short until hovered or focused.
+      - Lanes and events are at least 24px, only enough to hit. The event
+        itself can be dragged and clicked, not just its name.
+      - When there are more names than fit, the lowest ranked are left out
+        and a note says how many. They stay in the page for screen readers
+        and the keyboard, and get room when focused.
+      - Dragging an event no longer opens it when let go, in any layout.
+      - In forced colours, events have an outline in every layout.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to
