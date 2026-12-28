@@ -102,6 +102,11 @@ export function addChange(
   }
 }
 
+/** Forgets what hasn't been saved, for good. Only when the person says so. */
+export function discardWaiting(userId: string): void {
+  for (const key of waitingKeys(userId)) localStorage.removeItem(key);
+}
+
 // --- The copy on this device -----------------------------------------------
 
 /** Removed along with the events when signing out. */
@@ -372,6 +377,11 @@ export async function readOlder(session: Session, archives: readonly Archive[]):
     files.push(file);
   }
   return files;
+}
+
+/** For signing out. */
+export function forgetOlderFiles(): void {
+  olderFiles.clear();
 }
 
 const queues = new Map<string, Promise<unknown>>();
