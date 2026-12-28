@@ -925,7 +925,9 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         (`lib/stateFile.ts`).
       - [x] Saving it, and the waiting list on the device
         (`lib/stateFileSync.ts`).
-      - [ ] Signing out with changes still waiting.
+      - [x] Signing out with changes still waiting: it saves them first, or
+        asks (`SignOutDialog.tsx`). What was kept is saved after signing in
+        again.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").
