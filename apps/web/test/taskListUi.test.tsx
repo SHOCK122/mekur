@@ -77,6 +77,11 @@ describe("the task list", () => {
     expect(screen.getByText("Nothing on today.")).toBeVisible();
   });
 
+  it("names an item without a title, or with a blank one", () => {
+    render(<List events={[event("a", at(9), { title: undefined }), event("b", at(10), { title: "  " })]} />);
+    expect(titles()).toEqual(["Untitled event", "Untitled event"]);
+  });
+
   it("doesn't take focus when it is elsewhere", () => {
     const { rerender } = render(<List events={abc} />);
     act(() => row("b").focus());
