@@ -635,6 +635,9 @@ worth of dead code and fixes what the model switch broke.
         Removing the start's day from an existing "every few weeks" repeat
         keeps the weeks it falls in. When two devices change the start and
         the days apart, the merged series starts at its first occurrence.
+        A start that only moved to a new day isn't saved as if it was typed:
+        saving moves the times that are stored by then, so a time changed on
+        another device stays (`startingOnNewDays`).
       - Moved on the timeline, every occurrence moves as far as the one
         picked up, so the days move too: "Tuesday and Thursday" a day later
         is "Wednesday and Friday" (`movedWithStart`). The keyboard announces

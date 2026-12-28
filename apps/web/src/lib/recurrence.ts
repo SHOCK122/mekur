@@ -1228,6 +1228,17 @@ export function startingOnChosenDay<T extends { startTime: string; endTime?: str
   return moved;
 }
 
+/** startingOnChosenDay for a series whose rule was changed from `before` to
+ * `after`, and whose start was not chosen again: as long as it repeats every
+ * so many weeks as before, it stays in the weeks it is in. */
+export function startingOnNewDays<T extends { startTime: string; endTime?: string }>(
+  times: T,
+  before: RecurrenceRule | undefined,
+  after: RecurrenceRule | undefined
+): T {
+  return startingOnChosenDay(times, after, before?.freq === "WEEKLY" && before.interval === after?.interval);
+}
+
 /**
  * A daily, weekly or faster rule for a series starting at `start`, read in
  * `zone` (undefined: UTC) instead of on its own clock. Its weekdays are

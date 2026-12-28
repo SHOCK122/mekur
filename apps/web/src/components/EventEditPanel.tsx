@@ -10,6 +10,7 @@ import {
   findOverride,
   sameWeekdays,
   startingOnChosenDay,
+  startingOnNewDays,
   validateRepeat,
   withOverride,
   withoutOverride,
@@ -107,14 +108,10 @@ export function EventEditPanel({
   // A weekly repeat starts on one of its days. Only once the start or the
   // days are changed: opening an event moves nothing.
   const onChosenDay = <T extends { startTime: string; endTime?: string }>(times: T): T => {
+    if (start !== initialStart) return startingOnChosenDay(times, recurrence);
     const before = opened.recurrence;
-    const sameStart = start === initialStart;
-    if (sameStart && (recurrence === before || sameWeekdays(before, recurrence, new Date(opened.startTime)))) {
-      return times;
-    }
-    // The start wasn't chosen again, so the weeks it repeats in stay.
-    const sameWeeks = sameStart && before?.freq === "WEEKLY" && before.interval === recurrence?.interval;
-    return startingOnChosenDay(times, recurrence, sameWeeks);
+    if (recurrence === before || sameWeekdays(before, recurrence, new Date(opened.startTime))) return times;
+    return startingOnNewDays(times, before, recurrence);
   };
   const typedStart = startDate?.toISOString();
   const startsAt = typedStart && onChosenDay({ startTime: typedStart }).startTime;
@@ -185,10 +182,15 @@ export function EventEditPanel({
     // one-off.
     const changes: Partial<EventContent> = {};
     if (title !== (opened.title ?? "")) changes.title = title.trim();
-    const startMoved = startTime !== typedStartTime;
-    if (start !== initialStart || startMoved) changes.startTime = startTime;
+    if (start !== initialStart) {
+      changes.startTime = startTime;
+      if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
+    } else if (end !== initialEnd) {
+      // If new days move the start, that wasn't typed here. Saving moves the
+      // times that are stored by then (see mergeChanges).
+      changes.endTime = typedEndTime;
+    }
     Object.assign(changes, exceptions);
-    if (end !== initialEnd || (startMoved && endTime)) changes.endTime = endTime;
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
     if (important !== Boolean(opened.important)) changes.important = important;
