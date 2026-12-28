@@ -59,7 +59,7 @@ import {
   type TimelineChange,
 } from "../lib/timelineInteraction.js";
 import type { EventContent } from "@schedule-app/shared";
-import type { DecryptedEvent } from "../lib/events.js";
+import type { ScheduledEvent } from "../lib/events.js";
 
 /** The smallest lane size. Lanes grow past it when the text is larger
  * (see `laneSizeFor`). */
@@ -109,7 +109,8 @@ export interface TimelineHandle {
 
 interface TimelineProps {
   ref?: Ref<TimelineHandle>;
-  events: DecryptedEvent[];
+  /** Only what has a start. */
+  events: ScheduledEvent[];
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
   onEditEvent: (eventId: string, origin: DOMRect | null, occurrenceStart: Date) => void;
@@ -140,7 +141,7 @@ interface DragState {
   /** The series as it was when picked up, and which of its occurrences was,
    * which is the one that stays under the pointer. Null when the drag
    * changes one occurrence. */
-  picked: { series: DecryptedEvent; occurrence: Date } | null;
+  picked: { series: ScheduledEvent; occurrence: Date } | null;
   /** Preview of the change, applied visually before it is saved so the
    * drag feels immediate rather than waiting on a round trip. */
   preview: TimelineChange | null;
@@ -221,14 +222,14 @@ function editsText(target: EventTarget): boolean {
 }
 
 /** An event including any change still being saved. */
-function withInFlight<T extends DecryptedEvent>(event: T, saving: ReadonlyMap<string, Saving>): T {
+function withInFlight<T extends ScheduledEvent>(event: T, saving: ReadonlyMap<string, Saving>): T {
   const inFlight = saving.get(event.id)?.fields;
   return inFlight ? { ...event, ...inFlight } : event;
 }
 
 /** What a change applies to, in words, for labels and announcements:
  * the event, or one moved occurrence of it. */
-function targetName(event: DecryptedEvent, occurrence: Date | null): string {
+function targetName(event: ScheduledEvent, occurrence: Date | null): string {
   const title = event.title?.trim() || "untitled event";
   return occurrence ? `this occurrence of ${title}` : title;
 }
@@ -697,7 +698,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
 
   function beginDrag(
     e: React.PointerEvent,
-    event: DecryptedEvent,
+    event: ScheduledEvent,
     mode: DragMode,
     { recurrenceId, moved }: Occurrence
   ) {
@@ -878,7 +879,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
   /** The times a drag or nudge starts from: the series', or one
    * occurrence's, including any change still being saved. */
   function latestTimes(
-    event: DecryptedEvent,
+    event: ScheduledEvent,
     occurrence: Date | null
   ): { startTime: string; endTime?: string } {
     const latest = withInFlight(event, savingRef.current);
@@ -1004,7 +1005,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     updateUndo(null);
     const saved = events.find((e) => e.id === entry.eventId);
     if (!saved) {
-      setAnnouncement("Can't undo: that event is no longer on your schedule.");
+      setAnnouncement("Can't undo: that event is no longer on the timeline.");
       return;
     }
     const current = withInFlight(saved, savingRef.current);
@@ -1041,7 +1042,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
 
   /** Opens an event, first waiting for any of its changes still being
    * saved so the editor doesn't start from (and save back) stale times. */
-  async function openEvent(event: DecryptedEvent, origin: DOMRect, occurrenceStart: Date) {
+  async function openEvent(event: ScheduledEvent, origin: DOMRect, occurrenceStart: Date) {
     commitNudge();
     if (savingRef.current.has(event.id)) await saveChain.current;
     onEditEvent(event.id, origin, occurrenceStart);
@@ -1054,7 +1055,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
    * are announced, and are saved together once the keys go quiet.
    */
   /** A click on an event, on its name or on the event itself. */
-  function handleEventClick(e: React.MouseEvent<HTMLElement>, event: DecryptedEvent, occurrence: Occurrence) {
+  function handleEventClick(e: React.MouseEvent<HTMLElement>, event: ScheduledEvent, occurrence: Occurrence) {
     // `detail` is 0 for a click made with the keyboard.
     if (e.detail > 0 && draggedRef.current) return;
     // Starting a drag cancels the press's default action, which includes
@@ -1069,7 +1070,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     void openEvent(event, e.currentTarget.getBoundingClientRect(), occurrence.recurrenceId);
   }
 
-  function handleEventKeyDown(e: React.KeyboardEvent, event: DecryptedEvent, labelled: Occurrence) {
+  function handleEventKeyDown(e: React.KeyboardEvent, event: ScheduledEvent, labelled: Occurrence) {
     if (!event.canEdit || !onChangeEvent) return;
     const adjustment = keyboardAdjustment(e.key, e, orientation);
     if (!adjustment) return;
@@ -1184,7 +1185,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
    * series. Null when there was nothing to do. */
   function applyAdjustment(
     adjustment: KeyboardAdjustment,
-    event: DecryptedEvent,
+    event: ScheduledEvent,
     name: string,
     seriesName: string,
     current: TimelineChange,
@@ -1297,7 +1298,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
 
   /** An event's name, on its first occurrence in view: what is clicked,
    * focused and read out for the whole series. */
-  function renderName(event: DecryptedEvent, occurrence: Occurrence) {
+  function renderName(event: ScheduledEvent, occurrence: Occurrence) {
     const shape = occurrenceShape(occurrence.end, event.continuous);
     // The key help describes what the arrow keys will change, which is kept
     // while the name has focus even if it passes to another occurrence.

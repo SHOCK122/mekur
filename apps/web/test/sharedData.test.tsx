@@ -277,7 +277,7 @@ describe("in the app", () => {
 
   it("lists what can't be displayed, and removes it only after asking", async () => {
     const good = stored(1, { title: "Offsite", startTime: soon() });
-    const noStart = stored(2, { title: "No start" });
+    const noStart = stored(2, { title: "No start", startTime: "someday" });
     const otherKey = stored(3, { title: "Hidden", startTime: soon() });
     server(
       [good, noStart, otherKey],

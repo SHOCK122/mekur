@@ -100,7 +100,7 @@ test("the list is beside the timeline when there is room, and above it otherwise
     const at = `${width}px, ${text}% text`;
     const m = await page.evaluate(() => {
       const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
-      const ul = document.querySelector(".task-list ul")!;
+      const ul = document.querySelector(".task-list-rows")!;
       return {
         list: box(".task-list").toJSON() as DOMRect,
         ul: ul.getBoundingClientRect().toJSON() as DOMRect,

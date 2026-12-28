@@ -164,6 +164,15 @@ export const OccurrenceOverrideSchema = z
   });
 export type OccurrenceOverride = z.infer<typeof OccurrenceOverrideSchema>;
 
+/** What an item can only have together with a start. */
+export const START_FIELDS = [
+  "endTime",
+  "continuous",
+  "recurrence",
+  "skippedOccurrences",
+  "occurrenceOverrides",
+] as const;
+
 /**
  * The plaintext shape of an event, as it exists only on the client after
  * decryption. This is what gets encrypted into an EncryptedEnvelope before
@@ -174,7 +183,9 @@ export const EventContentSchema = z
     title: z.string().min(1).max(500),
     description: z.string().max(10_000).optional(),
     location: z.string().max(500).optional(),
-    startTime: IsoDateTimeSchema,
+    /** Without a start the item is a goal: it is on no day, and none of
+     * START_FIELDS apply. */
+    startTime: IsoDateTimeSchema.optional(),
     /** Optional. With no end, an item is a **moment** by default: it
      * happens at its start and doesn't run on. */
     endTime: IsoDateTimeSchema.optional(),
@@ -222,12 +233,23 @@ export const EventContentSchema = z
   .refine(
     // Only meaningful when an end exists; an open-ended event cannot end
     // before it starts.
-    (event) => event.endTime === undefined || new Date(event.endTime) > new Date(event.startTime),
+    (event) =>
+      event.endTime === undefined ||
+      event.startTime === undefined ||
+      new Date(event.endTime) > new Date(event.startTime),
     {
       message: "endTime must be after startTime",
       path: ["endTime"],
     }
-  );
+  )
+  .superRefine((event, ctx) => {
+    if (event.startTime !== undefined) return;
+    for (const field of START_FIELDS) {
+      if (event[field] !== undefined && event[field] !== false) {
+        ctx.addIssue({ code: "custom", path: [field], message: "needs a start" });
+      }
+    }
+  });
 export type EventContent = z.infer<typeof EventContentSchema>;
 
 /**

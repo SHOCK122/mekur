@@ -182,3 +182,52 @@ describe("mergeChanges", () => {
     expect(both(two, { recurrence: longer }, mine)).toMatchObject({ startTime: day(5), recurrence: longer });
   });
 });
+
+describe("mergeChanges without a start", () => {
+  const goal: EventContent = { title: "Learn Spanish" };
+  const removed = { startTime: undefined, endTime: undefined, recurrence: undefined };
+  const refused = (base: EventContent, theirs: Partial<EventContent>, mine: Partial<EventContent>) =>
+    expect(() => both(base, theirs, mine), JSON.stringify([theirs, mine])).toThrow(ChangedElsewhereError);
+
+  it("keeps what each device changed about a goal", () => {
+    expect(both(goal, { important: true }, { title: "Spanish" })).toEqual({ title: "Spanish", important: true });
+    expect(both(goal, { important: true }, { startTime: day(1), endTime: day(1, 10) })).toMatchObject({
+      important: true, startTime: day(1), endTime: day(1, 10),
+    });
+    refused(goal, { title: "French" }, { title: "Spanish" });
+  });
+
+  it("removes a start with everything that needs one", () => {
+    const { startTime, endTime, recurrence, title } = both(standup, { title: "Daily" }, removed);
+    expect([title, startTime, endTime, recurrence]).toEqual(["Daily", undefined, undefined, undefined]);
+    // Something stored that this device never sent along.
+    expect(both({ ...dentist, continuous: false }, {}, { startTime: undefined })).toEqual({ title: "Dentist" });
+  });
+
+  it("refuses to remove a start when another device changed what would go with it", () => {
+    refused(standup, { startTime: day(2) }, removed);
+    refused(standup, { endTime: day(1, 11) }, removed);
+    refused(standup, { skippedOccurrences: [day(3)] }, removed);
+    refused(dentist, { recurrence: { freq: "DAILY", interval: 1 } }, { startTime: undefined, endTime: undefined });
+  });
+
+  it("refuses a change that needs a start another device removed", () => {
+    refused(standup, removed, { startTime: day(2), endTime: day(2, 10) });
+    refused(standup, removed, { endTime: day(1, 11) });
+    refused(standup, removed, { skippedOccurrences: [day(3)] });
+    refused(standup, removed, { occurrenceOverrides: [{ occurrence: day(3), startTime: day(3, 11) }] });
+    expect(both(standup, removed, { title: "Daily" }).title).toBe("Daily");
+  });
+
+  it("merges starts given on both devices only when they are the same", () => {
+    refused(goal, { startTime: day(1) }, { startTime: day(2) });
+    expect(both(goal, { startTime: day(1), endTime: day(1, 10) }, { startTime: day(1) }).endTime).toBe(day(1, 10));
+    refused(goal, { startTime: day(1), endTime: day(1, 10) }, { startTime: day(1), endTime: day(1, 11) });
+    // Fine apart, but not together.
+    refused(
+      goal,
+      { startTime: day(3), recurrence: { freq: "DAILY", interval: 1, until: day(2) } },
+      { startTime: day(3), important: true }
+    );
+  });
+});

@@ -44,6 +44,22 @@ describe("EncryptedEnvelopeSchema", () => {
 });
 
 describe("EventContentSchema", () => {
+  it("needs no start, but whatever belongs to one does", () => {
+    const goal = { title: "Learn Spanish" };
+    expect(EventContentSchema.parse(goal)).toEqual(goal);
+    expect(EventContentSchema.safeParse({ ...goal, important: true, continuous: false }).success).toBe(true);
+    const at = "2027-01-05T09:00:00.000Z";
+    for (const more of [
+      { endTime: at },
+      { continuous: true },
+      { recurrence: { freq: "DAILY", interval: 1 } },
+      { skippedOccurrences: [at] },
+      { occurrenceOverrides: [{ occurrence: at, startTime: at }] },
+    ]) {
+      expect(EventContentSchema.safeParse({ ...goal, ...more }).success, JSON.stringify(more)).toBe(false);
+    }
+  });
+
   it("accepts valid plaintext event content", () => {
     const content = {
       title: "Team sync",

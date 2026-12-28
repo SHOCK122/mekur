@@ -1,4 +1,5 @@
 import type { DecryptedEvent } from "./events.js";
+import { hasStart } from "./eventContent.js";
 import { expandOccurrences } from "./recurrence.js";
 
 /** One local day: `start` is in it, `end` is the start of the next one. */
@@ -14,7 +15,19 @@ export function localDay(now: Date): Day {
   return { start: midnight(0), end: midnight(1) };
 }
 
-/** One row of the list. Later issues add kinds: goals, groups, children. */
+/** One row of the list. Later issues add kinds: groups, children. */
+export type ListRow = TaskRow | GoalRow;
+
+/** Something with no time. */
+export interface GoalRow {
+  kind: "goal";
+  /** The same as for a task that doesn't repeat, so that an item which gets
+   * a start, or loses it, is still the same row. */
+  key: string;
+  eventId: string;
+  title: string;
+}
+
 export interface TaskRow {
   kind: "task";
   /** Stays the same while the order changes: the event's id and which
@@ -34,6 +47,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
   // The range given to expandOccurrences includes its end.
   const lastMoment = new Date(day.end.getTime() - 1);
   for (const event of events) {
+    if (!hasStart(event)) continue;
     const add = (recurrenceId: Date, start: Date, end: Date | null) =>
       rows.push({
         kind: "task",
@@ -59,6 +73,15 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
       (a.end ?? a.start).getTime() - (b.end ?? b.start).getTime() ||
       (a.key < b.key ? -1 : 1)
   );
+}
+
+/** What has no time, in the order it was added. */
+export function goalRows(events: DecryptedEvent[]): GoalRow[] {
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return events
+    .filter((event) => !hasStart(event))
+    .sort((a, b) => order(a.rank ?? "", b.rank ?? "") || order(a.id, b.id))
+    .map(({ id, title }) => ({ kind: "goal", key: id, eventId: id, title }));
 }
 
 /** Says when a row is scheduled, as seen from `day`. Only what happens in
