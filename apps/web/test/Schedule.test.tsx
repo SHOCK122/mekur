@@ -178,7 +178,7 @@ describe("Schedule", () => {
 
       await user.click(screen.getByRole("button", { name: "Done" }));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Dinner" })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Dinner" })).toHaveFocus());
     });
 
     it("moves focus to Cancel in the delete question, and back to the event on cancelling", async () => {
@@ -193,7 +193,7 @@ describe("Schedule", () => {
 
       await user.click(screen.getByRole("button", { name: "Cancel" }));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Gym" })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Gym" })).toHaveFocus());
     });
 
     it.each(["Skip this one", "Delete whole series"])("keeps focus on the timeline after '%s'", async (choice) => {
@@ -203,7 +203,7 @@ describe("Schedule", () => {
       await user.click(await screen.findByRole("button", { name: "Gym" }));
       await user.click(screen.getByRole("button", { name: /^delete$/i }));
       await user.click(screen.getByRole("button", { name: choice }));
-      expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus());
     });
   });
 
@@ -222,7 +222,7 @@ describe("Schedule", () => {
       await user.click(screen.getByRole("button", { name: choice }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       // The stub doesn't store updates, so the event keeps its old title.
-      expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus());
       const saved = lastEventUpdate(fetchMock, session.encryptionKey)?.title;
       expect(saved).toBe(choice === "Save" ? "Late lunch" : undefined);
     });
@@ -236,7 +236,7 @@ describe("Schedule", () => {
       render(<Harness />);
       await user.click(await screen.findByRole("button", { name: "Lunch" }));
       await user.click(screen.getByRole("button", { name: choice }));
-      expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole("group", { name: "Timeline events" })).toHaveFocus());
     });
   });
 
@@ -343,7 +343,7 @@ describe("adding an event outside the visible part of the timeline", () => {
     const { user } = await setup();
     await add(user, "Birthday card", new Date(Date.now() + 3 * DAY));
     await user.click(await form().findByRole("button", { name: "Show" }));
-    expect(screen.getByRole("button", { name: "Birthday card" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Birthday card" })).toHaveFocus());
     expect(note()).toBeEmptyDOMElement();
     expect(show()).toBeNull();
   });
@@ -403,6 +403,6 @@ describe("adding an event outside the visible part of the timeline", () => {
     await screen.findByRole("button", { name: "Busy 0" });
     await add(user, "Lunch", new Date(Date.now() + HOUR));
     await user.click(await form().findByRole("button", { name: "Show" }));
-    expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Lunch" })).toHaveFocus());
   });
 });

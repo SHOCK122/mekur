@@ -153,4 +153,7 @@ test("in invite mode, registration needs a valid code", async ({ page }) => {
   await codeField.fill(await createInviteCode());
   await page.getByRole("button", { name: "Create account" }).click();
   await expectSignedIn(page, carol);
+  // Requests may still be under way, and forwarding one after the test has
+  // ended fails it.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
