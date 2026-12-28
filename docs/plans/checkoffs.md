@@ -126,8 +126,9 @@ change it has already seen. No change can be later than the moment the
 server stored it, so a later time comes from a wrong clock and becomes that
 moment. Every device that reads this version finds the same, which it
 wouldn't with its own clock. The file remembers the latest such moment, in
-case the server's clock is wrong for a while. The 30 days are counted from it
-too.
+case the server's clock is behind for a while. A time more than a day beyond
+both the file and the device isn't believed, in case that clock is ahead. The
+30 days are counted from the latest such moment too.
 
 **Offline for more than 30 days.** The change may be older than
 `foldedUntil`, so there is no time to compare with. Then the stronger state

@@ -34,13 +34,16 @@ const FIELD_NAMES: Partial<Record<keyof EventContent, string>> = {
   important: "importance",
   continuous: "“Continuous” setting",
   rank: "place in the order",
+  skippedOccurrences: "skipped dates",
+  occurrenceOverrides: "moved dates",
 };
 
 /** The same field was changed on both devices, to different values. */
-function bothChanged(field?: keyof EventContent): ChangedElsewhereError {
-  const name = (field && FIELD_NAMES[field]) ?? "same part of it";
+function bothChanged(field: keyof EventContent): ChangedElsewhereError {
+  const name = FIELD_NAMES[field];
+  const what = name ? `the ${name} of this event` : "the same part of this event";
   return new ChangedElsewhereError(
-    `Another device changed the ${name} of this event too, so your change wasn't saved. Look at it again, or repeat your change to replace the other one.`
+    `Another device changed ${what} too, so your change wasn't saved. Look at it again, or repeat your change to replace the other one.`
   );
 }
 
@@ -60,7 +63,8 @@ function mergeList<T>(
   base: T[] = [],
   next: T[] = [],
   latest: T[] = [],
-  idOf: (item: T) => number | string
+  idOf: (item: T) => number | string,
+  field: keyof EventContent
 ): { merged: T[]; added: T[] } {
   const before = new Map(base.map((item) => [idOf(item), item]));
   const kept = new Set(next.map(idOf));
@@ -70,7 +74,7 @@ function mergeList<T>(
   const now = new Map(latest.map((item) => [idOf(item), item]));
   for (const id of [...replaced, ...[...before.keys()].filter((id) => !kept.has(id))]) {
     const changedThere = !same(before.get(id), now.get(id));
-    if (changedThere && !same(mine.get(id), now.get(id))) throw bothChanged();
+    if (changedThere && !same(mine.get(id), now.get(id))) throw bothChanged(field);
   }
   return {
     merged: [
@@ -230,12 +234,12 @@ export function mergeChanges(
   } else if (!seriesAsKnown) {
     const added: string[] = [];
     if ("skippedOccurrences" in changes) {
-      const skips = mergeList(base.skippedOccurrences, changes.skippedOccurrences, latest.skippedOccurrences, skipId);
+      const skips = mergeList(base.skippedOccurrences, changes.skippedOccurrences, latest.skippedOccurrences, skipId, "skippedOccurrences");
       merged.skippedOccurrences = skips.merged;
       added.push(...skips.added);
     }
     if ("occurrenceOverrides" in changes) {
-      const moves = mergeList(base.occurrenceOverrides, changes.occurrenceOverrides, latest.occurrenceOverrides, overrideId);
+      const moves = mergeList(base.occurrenceOverrides, changes.occurrenceOverrides, latest.occurrenceOverrides, overrideId, "occurrenceOverrides");
       merged.occurrenceOverrides = moves.merged;
       added.push(...moves.added.map((move) => move.occurrence));
     }

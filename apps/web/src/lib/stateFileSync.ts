@@ -163,6 +163,18 @@ interface Stored {
 
 const savedTime = (updatedAt: unknown) => Date.parse(String(updatedAt)) || 0;
 
+/**
+ * When a version was saved, as far as that can be believed. The file keeps
+ * the latest time it was given for good, so a server clock that is far ahead
+ * for a moment would make every later change late. A day beyond both the file
+ * and this device is taken for that.
+ */
+function believable(savedAt: number, contents: unknown): number {
+  const { clock } = (contents ?? {}) as { clock?: unknown };
+  const known = Math.max(Date.now(), typeof clock === "number" ? clock : 0);
+  return savedAt > known + 24 * 3_600_000 ? known : savedAt;
+}
+
 async function createItem(session: Session, contents: unknown): Promise<ItemAccess> {
   const eventKey = newEventKey();
   // The same key id as an event's, so nothing in the database marks it.
@@ -184,7 +196,8 @@ async function readItem(session: Session, item: ItemAccess): Promise<Stored | nu
   }
   const stored = { nonce: event.envelope.nonce, savedAt: savedTime(event.updatedAt) };
   try {
-    return { ...stored, contents: decryptEnvelope(event.envelope, item.eventKey) };
+    const contents = decryptEnvelope(event.envelope, item.eventKey);
+    return { ...stored, savedAt: believable(stored.savedAt, contents), contents };
   } catch {
     return { ...stored, contents: undefined };
   }
@@ -281,7 +294,7 @@ async function trySync(session: Session): Promise<Checkoffs | null> {
       capability: item.editToken,
       body: { envelope: encryptEnvelope(contents, item.eventKey, "event"), expectedNonce: stored.nonce },
     });
-    savedAt = savedTime(event.updatedAt);
+    savedAt = believable(savedTime(event.updatedAt), contents);
   } catch (err) {
     // Without a clear refusal (an error from a proxy isn't one) it may have
     // been saved after all, and then the file points to the new archive.
