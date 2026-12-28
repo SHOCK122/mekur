@@ -47,6 +47,7 @@ same `keyId`, so the database doesn't mark them.
 ```
 file
   v, revision          format, and a count that only goes up
+  foldedUntil          log entries before this are in the history
   sections[]           private file: one for each item
                        group file: one for each item, encrypted separately
 section
@@ -58,7 +59,6 @@ section
   history[]            bitmaps, or a list
   log[]                whose state, changed by whom, occurrence, state,
                        when, device
-  foldedUntil          log entries before this are in the history
   nesting              group file only: shared sub-items, in order
 ```
 
@@ -68,8 +68,10 @@ repeat's own time zone, has a fixed position of 2 bits.
 - The position follows from the date alone, so nothing walks the series from
   its start. Weekly and monthly repeats leave gaps, which cost little: a
   year is 92 bytes.
-- `0` not done, `1` done, `2` dismissed. `3` is kept free, and read as not
-  done.
+- One year is one piece, so old years can move on by themselves.
+- `0` not done, `1` done, `2` dismissed. `3` is not done as well, but also
+  when an older file says otherwise. Without it, undoing something from a
+  year that has moved on would not last.
 - A changed repeat starts a new bitmap from that moment. The old one stays
   readable without knowing the old repeat.
 - One-off items, list entries, and repeats by the hour or minute use a list.
@@ -85,11 +87,20 @@ history, which keeps who and what, but not when.
 
 **Size.** A test with 20 daily items, 20 check-offs a day and 300 one-off
 items took about 25 KB after a year and 62 KB after five, before encryption.
-A list of dates would need about 250 KB a year.
+A list of dates would need about 250 KB a year. As built (#150), the same
+takes 68 KB after a year and 79 KB after five: the log of 30 days is most of
+it. Compressing it before encryption would help, if #153 needs smaller files.
 
 An item holds just under 96 KB (128 KB as base64, encryption included). When
-the private file is nearly full, its oldest years move to a second file,
-which is read only when someone scrolls back that far.
+the private file is full, its oldest years move to a second file, which is
+read only when someone scrolls back that far. One-off items that were checked
+off longest ago move as well. Because an old item can still be on screen, a
+file with such items is read along with the first. The log is shortened only
+when that isn't enough, and this year's bitmaps move last. The older file is
+saved before the first one, so an interruption leaves history in both, not in
+neither. An older file is never changed: a new one takes its place, with
+what the last one held if there is room. So an interrupted save can't leave
+one that disagrees.
 
 Group files fill up sooner, because each section is padded and encrypted by
 itself. In the same test, 10 items shared by 5 people took about 54 KB after
@@ -111,7 +122,13 @@ So every file has one line of versions, and folding happens in one place.
 
 **Which change wins?** For the same item, person and occurrence, the later
 one. Times come from a hybrid logical clock, so a slow clock can't undo a
-change it has already seen. Times too far in the future are capped.
+change it has already seen. No change can be later than the moment the
+server stored it, so a later time comes from a wrong clock and becomes that
+moment. Every device that reads this version finds the same, which it
+wouldn't with its own clock. The file remembers the latest such moment, in
+case the server's clock is behind for a while. A time more than a day beyond
+both the file and the device isn't believed, in case that clock is ahead. The
+30 days are counted from the latest such moment too.
 
 **Offline for more than 30 days.** The change may be older than
 `foldedUntil`, so there is no time to compare with. Then the stronger state
@@ -127,7 +144,9 @@ be, which is the smaller harm.
   is on the device too, so this protects no more than the events already
   stored there (Phase 11 in the roadmap). After signing out, the key is gone
   and the list can't be read.
-- One tab saves at a time (Web Locks). Each change has an id, so applying it
+- Each change is stored by itself, so two tabs can't undo each other.
+- One tab saves at a time (Web Locks; without HTTPS there are none, and the
+  server then refuses one of two saves). Each change has an id, so applying it
   twice changes nothing.
 - **Signing out** first tries to save. If that fails, the app says how many
   changes are still waiting. The person can stay signed in, sign out and keep
@@ -137,7 +156,10 @@ be, which is the smaller harm.
 
 **An older version from the server.** Each device remembers the highest
 `revision` it has seen. If the server sends a lower one, the device keeps
-its own copy and says so.
+its own copy and says so. Another device may have saved on top of the older
+version first, and then the count says nothing. So a device also puts back
+each change from its copy that is newer than `foldedUntil` and not in the
+log: it can't have been folded, so it was lost.
 
 **Fixed schedule and size (#153).** All files are saved after the app opens
 and every 5 minutes while it is open, changed or not. They are padded to

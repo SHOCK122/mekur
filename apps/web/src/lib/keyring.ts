@@ -1,6 +1,14 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
-import { EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
+import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
+import {
+  changedDetails,
+  changedTags,
+  readTags,
+  type ItemDetails,
+  type TagDefinition,
+} from "./itemDetails.js";
+import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
 
 /**
@@ -15,7 +23,7 @@ import type { Session } from "./session.js";
  * and merge-on-conflict below: a silently dropped write is data loss, not
  * an inconvenience.
  */
-export interface KeyringEntry {
+export interface KeyringEntry extends HasItemKind {
   eventId: string;
   /** Always present: the minimum needed to read the event. */
   viewToken: string;
@@ -25,11 +33,45 @@ export interface KeyringEntry {
    * per-user, so an event can be shared without sharing anything else. */
   eventKey: string;
   addedAt: string;
+  /** How this person organises the event. Private: read it with readDetails,
+   * and never put it in anything that is shared. */
+  details?: unknown;
+}
+
+/**
+ * The person's tags are kept in an entry of their own kind. Beside the
+ * entries they would be lost as soon as a device still running a version
+ * from before #137 saved the keyring: it writes back the entries and nothing
+ * else. The id isn't an event's. It is there because older versions expect
+ * every entry to have one.
+ */
+const TAGS_KIND = "tags";
+interface TagsEntry extends HasItemKind {
+  itemKind: typeof TAGS_KIND;
+  eventId: string;
+  tags: unknown;
+}
+
+function isTagsEntry(entry: unknown): entry is TagsEntry {
+  return typeof entry === "object" && entry !== null && (entry as HasItemKind).itemKind === TAGS_KIND;
 }
 
 export interface Keyring {
   entries: KeyringEntry[];
   version: number;
+  /** What a newer version keeps beside the entries. Never used here, and
+   * always written back. */
+  unknown?: Record<string, unknown>;
+}
+
+/** What is encrypted. Throws rather than guess: a keyring taken to be empty
+ * would be saved as one, and every event in it lost. */
+function readContents(raw: unknown): Pick<Keyring, "entries" | "unknown"> {
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    const { entries = [], ...unknown } = raw as { entries?: unknown };
+    if (Array.isArray(entries)) return Object.keys(unknown).length > 0 ? { entries, unknown } : { entries };
+  }
+  throw new Error("Your keyring can't be read, so nothing was changed. Reload the page to update the app.");
 }
 
 /**
@@ -49,11 +91,7 @@ export function clearKeyringCache(): void {
 export async function loadKeyring(session: Session): Promise<Keyring> {
   const body = await apiFetch(session, "/keyring");
   const keyring: Keyring = body.keyring
-    ? {
-        entries:
-          decryptEnvelope<{ entries: KeyringEntry[] }>(body.keyring, session.encryptionKey).entries ?? [],
-        version: body.version,
-      }
+    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version }
     : { entries: [], version: 0 };
   cache = { token: session.token, keyring };
   return keyring;
@@ -64,11 +102,17 @@ export async function knownKeyring(session: Session): Promise<Keyring> {
   return cache?.token === session.token ? cache.keyring : loadKeyring(session);
 }
 
+/** Whether an entry is for this event. Never for an entry of a kind this
+ * version doesn't know, whatever id that has. */
+export function isEntryFor(entry: KeyringEntry, eventId: string): boolean {
+  return isForEvent(entry) && isSameId(entry.eventId, eventId);
+}
+
 /** This account's entry for an event, from the cached keyring if one is
  * loaded. */
 export async function findEntry(session: Session, eventId: string): Promise<KeyringEntry | null> {
   const keyring = await knownKeyring(session);
-  return keyring.entries.find((e) => e.eventId === eventId) ?? null;
+  return keyring.entries.find((e) => isForEvent(e) && e.eventId === eventId) ?? null;
 }
 
 /**
@@ -85,13 +129,13 @@ export async function mutateKeyring(
   for (let attempt = 0; attempt < attempts; attempt++) {
     const current = await loadKeyring(session);
     const entries = await mutate(current.entries);
-    const envelope = encryptEnvelope({ entries }, session.encryptionKey, "keyring");
+    const envelope = encryptEnvelope({ ...current.unknown, entries }, session.encryptionKey, "keyring");
     try {
       const body = await apiFetch(session, "/keyring", {
         method: "PUT",
         body: { envelope, expectedVersion: current.version },
       });
-      cache = { token: session.token, keyring: { entries, version: body.version } };
+      cache = { token: session.token, keyring: { ...current, entries, version: body.version } };
       return entries;
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) throw err;
@@ -123,7 +167,7 @@ export async function addKeyringEntry(
   checks?: EntryChecks
 ): Promise<void> {
   await mutateKeyring(session, async (entries) => {
-    const existing = entries.find((e) => isSameId(e.eventId, entry.eventId));
+    const existing = entries.find((e) => isEntryFor(e, entry.eventId));
     if (!existing) return [...entries, { ...entry, addedAt: new Date().toISOString() }];
 
     const merged = { ...existing };
@@ -139,8 +183,9 @@ export async function addKeyringEntry(
   });
 }
 
-/** Whether an entry has the form a batch read asks for. */
+/** Whether an entry is for an event, in the form a batch read asks for. */
 export function isPresentable(entry: KeyringEntry): boolean {
+  if (!isForEvent(entry)) return false;
   const { eventId, viewToken } = entry;
   return (
     EventIdSchema.safeParse(eventId).success &&
@@ -151,7 +196,85 @@ export function isPresentable(entry: KeyringEntry): boolean {
 }
 
 export async function removeKeyringEntry(session: Session, eventId: string): Promise<void> {
-  await mutateKeyring(session, (entries) => entries.filter((e) => !isSameId(e.eventId, eventId)));
+  await mutateKeyring(session, (entries) => entries.filter((e) => !isEntryFor(e, eventId)));
+}
+
+/**
+ * Changes how this person organises an event. `change` gets what is stored
+ * now, and can be called again if another device saves at that moment, so it
+ * must change only what the person changed.
+ */
+export async function changeItemDetails(
+  session: Session,
+  eventId: string,
+  change: (details: ItemDetails) => ItemDetails
+): Promise<void> {
+  await mutateKeyring(session, (entries) => {
+    if (!entries.some((e) => isEntryFor(e, eventId))) throw new Error("This event is no longer on your schedule.");
+    return entries.map((entry) => {
+      if (!isEntryFor(entry, eventId)) return entry;
+      const { details: stored, ...rest } = entry;
+      const details = changedDetails(stored, change);
+      return details === undefined ? rest : { ...rest, details };
+    });
+  });
+}
+
+export function tagsIn(keyring: Keyring): TagDefinition[] {
+  return readTags((keyring.entries as unknown[]).find(isTagsEntry)?.tags);
+}
+
+/** Changes the person's tags. As with changeItemDetails, `change` may run
+ * more than once. */
+export async function changeTags(
+  session: Session,
+  change: (tags: TagDefinition[]) => TagDefinition[]
+): Promise<void> {
+  await mutateKeyring(session, (entries) => {
+    const existing = (entries as unknown[]).find(isTagsEntry);
+    const before = existing ?? { itemKind: TAGS_KIND, eventId: TAGS_KIND, tags: [] };
+    const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
+    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  });
+}
+
+/** What it takes to read and change an item. */
+export interface ItemAccess {
+  eventId: string;
+  viewToken: string;
+  editToken: string;
+  eventKey: string;
+}
+
+/** The entry that says where the check-off file is. As with the tags, the
+ * entry's own id isn't an event's, so older versions leave it alone. */
+const CHECKOFFS_KIND = "checkoffs";
+
+function isCheckoffsEntry(entry: unknown): entry is HasItemKind & { file: unknown } {
+  return typeof entry === "object" && entry !== null && (entry as HasItemKind).itemKind === CHECKOFFS_KIND;
+}
+
+export function checkoffPointerIn(keyring: Pick<Keyring, "entries">): ItemAccess | null {
+  const file = (keyring.entries as unknown[]).find(isCheckoffsEntry)?.file as Partial<ItemAccess> | null | undefined;
+  const usable =
+    EventIdSchema.safeParse(file?.eventId).success &&
+    CapabilityTokenSchema.safeParse(file?.viewToken).success &&
+    CapabilityTokenSchema.safeParse(file?.editToken).success &&
+    typeof file?.eventKey === "string";
+  return usable ? (file as ItemAccess) : null;
+}
+
+/** Points to `file`, unless another device already points to one that isn't
+ * `gone`. Returns the one that counts. */
+export async function setCheckoffPointer(session: Session, file: ItemAccess, gone?: string): Promise<ItemAccess> {
+  const entries = await mutateKeyring(session, (entries) => {
+    const existing = (entries as unknown[]).find(isCheckoffsEntry);
+    const current = checkoffPointerIn({ entries });
+    if (current && current.eventId !== gone) return entries;
+    const next = { itemKind: CHECKOFFS_KIND, eventId: CHECKOFFS_KIND, ...existing, file } as unknown as KeyringEntry;
+    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  });
+  return checkoffPointerIn({ entries }) ?? file;
 }
 
 export function newEventKey(): string {

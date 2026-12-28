@@ -1,16 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
+import { hasStart } from "../lib/eventContent.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
-import { taskRows } from "../lib/taskList.js";
+import { goalRows, taskRows } from "../lib/taskList.js";
 import { useToday } from "../hooks/useToday.js";
 import { TaskList, type TaskListHandle } from "./TaskList.js";
 import { Timeline, type TimelineHandle } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
-import { AddedNote } from "./AddedNote.js";
+import { AddedNote, when } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
@@ -32,11 +33,16 @@ interface Editing {
   occurrenceStart?: Date;
 }
 
-/** An event just added, and when it first happens. */
+/** An event just added, or one that got a start or lost it. */
 interface Added {
   eventId: string;
-  at: Date;
+  /** When it first happens. Null for a goal. */
+  at: Date | null;
+  text: string;
 }
+
+/** When it first happens. Null for a goal, and for a repeat that never does. */
+const firstTime = (event: DecryptedEvent) => (hasStart(event) ? firstOccurrence(event) : null);
 
 /**
  * The signed-in view: the timeline, the create form, and the dialogs that
@@ -65,21 +71,44 @@ export function Schedule({ session, data }: ScheduleProps) {
   // Once the timeline has drawn the new event. Only then: the note doesn't
   // come and go as the view moves.
   useEffect(() => {
-    if (added && timelineRef.current && !timelineRef.current.isInView(added.eventId)) setOutOfView(added);
+    if (!added) return;
+    if (!added.at || (timelineRef.current && !timelineRef.current.isInView(added.eventId))) setOutOfView(added);
   }, [added]);
 
   // Gone once it is no longer true: the event was deleted, or moved.
   const outOfViewEvent = outOfView && events.find((e) => e.id === outOfView.eventId);
   const noted =
-    outOfViewEvent && firstOccurrence(outOfViewEvent)?.getTime() === outOfView.at.getTime() ? outOfView : null;
+    outOfViewEvent &&
+    hasStart(outOfViewEvent) === (outOfView.at !== null) &&
+    firstTime(outOfViewEvent)?.getTime() === outOfView.at?.getTime()
+      ? outOfView
+      : null;
 
   async function create(content: EventContent): Promise<boolean> {
     setAdded(null);
     setOutOfView(null);
     const event = await data.create(content);
-    const at = event && firstOccurrence(event);
-    if (at) setAdded({ eventId: event.id, at });
+    const at = event && firstTime(event);
+    if (at) setAdded({ eventId: event.id, at, text: `Added for ${when(at)}` });
+    else if (event && !hasStart(event)) setAdded({ eventId: event.id, at: null, text: "Added to your goals" });
     return event !== null;
+  }
+
+  /** Set when the open event got a start or lost it, so it went elsewhere.
+   * Said once its panel is gone: nothing behind that is read out. */
+  const wentRef = useRef<Added | null>(null);
+
+  async function saveOpened(event: DecryptedEvent, changes: Partial<EventContent>, shown: DecryptedEvent) {
+    const saved = await data.change(event.id, changes, shown);
+    if (saved && "startTime" in changes) {
+      const next = { ...shown, ...changes };
+      const at = firstTime(next);
+      if (hasStart(shown) && !at) wentRef.current = { eventId: event.id, at: null, text: "Now one of your goals" };
+      else if (!hasStart(shown) && at) {
+        wentRef.current = { eventId: event.id, at, text: `Now on the timeline, ${when(at)}` };
+      }
+    }
+    return saved;
   }
 
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
@@ -90,13 +119,16 @@ export function Schedule({ session, data }: ScheduleProps) {
   const [pickedStart, setPickedStart] = useState<Date | null>(null);
 
   const today = useToday();
-  const rows = useMemo(() => taskRows(events, today), [events, today]);
+  const scheduled = useMemo(() => events.filter(hasStart), [events]);
+  const tasks = useMemo(() => taskRows(scheduled, today), [scheduled, today]);
+  const goals = useMemo(() => goalRows(events), [events]);
 
-  const hiddenEvents = useMemo(() => events.filter((e) => !hasOccurrence(e)), [events]);
+  const hiddenEvents = useMemo(() => scheduled.filter((e) => !hasOccurrence(e)), [scheduled]);
   // Skipping the only occurrence left would take the event off the
   // timeline while it is still stored.
   const skippable =
     pendingDelete?.occurrenceStart &&
+    hasStart(pendingDelete.event) &&
     hasOccurrence({
       ...pendingDelete.event,
       skippedOccurrences: withSkippedOccurrence(pendingDelete.event.skippedOccurrences, pendingDelete.occurrenceStart),
@@ -170,17 +202,18 @@ export function Schedule({ session, data }: ScheduleProps) {
             <TaskList
               ref={taskListRef}
               day={today}
-              rows={rows}
+              tasks={tasks}
+              goals={goals}
               onOpen={(row, origin) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
                 openedFromListRef.current = true;
-                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.recurrenceId });
+                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "task" ? row.recurrenceId : undefined });
               }}
             />
             <Timeline
               ref={timelineRef}
-              events={events}
+              events={scheduled}
               onEditEvent={(eventId, origin, occurrenceStart) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -215,9 +248,10 @@ export function Schedule({ session, data }: ScheduleProps) {
         nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
       >
         <AddedNote
-          at={noted?.at ?? null}
+          text={noted?.text ?? null}
           onShow={() => {
-            if (noted) timelineRef.current?.show(noted.eventId, noted.at);
+            if (noted?.at) timelineRef.current?.show(noted.eventId, noted.at);
+            else if (noted) taskListRef.current?.show(noted.eventId);
             setOutOfView(null);
           }}
         />
@@ -307,7 +341,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           origin={editing.origin}
           occurrence={editing.occurrenceStart}
           saveError={error}
-          onSave={(changes) => data.change(editingEvent.id, changes)}
+          onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {
             openerIsGoing();
@@ -321,6 +355,8 @@ export function Schedule({ session, data }: ScheduleProps) {
           onClose={() => {
             setEditing(null);
             data.clearError();
+            if (wentRef.current) setOutOfView(wentRef.current);
+            wentRef.current = null;
           }}
           returnFocus={returnFocus}
         />

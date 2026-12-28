@@ -528,6 +528,13 @@ button[aria-disabled="true"]:not(.header-link) {
   align-items: center;
 }
 
+/* Their background is gone then, which is all that made them buttons. */
+@media (forced-colors: active) {
+  .delete-choice-actions button {
+    border: 1px solid ButtonText;
+  }
+}
+
 /* ---- Timeline ---- */
 
 /* The list beside the timeline when both have room, otherwise above it.
@@ -570,14 +577,33 @@ button[aria-disabled="true"]:not(.header-link) {
 
 /* Above the timeline it scrolls by itself, so that the timeline is never
    far down. */
-.task-list ul {
+.task-list-rows {
   max-height: min(14rem, 40vh);
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.task-list-empty + .task-list-rows {
+  margin-top: 0.75rem;
+}
+
+.task-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-list h3 {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.task-list ul + h3 {
+  border-top: 1px solid var(--border);
 }
 
 .task-list li {
@@ -639,7 +665,7 @@ button[aria-disabled="true"]:not(.header-link) {
     contain: size;
   }
 
-  .task-list ul {
+  .task-list-rows {
     max-height: none;
   }
 
@@ -1192,6 +1218,10 @@ button[aria-disabled="true"]:not(.header-link) {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.85rem;
+}
+
+.no-time {
+  min-height: 24px;
 }
 
 .checkbox-label {

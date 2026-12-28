@@ -370,6 +370,11 @@ describe("changes on two devices", () => {
     const until = { recurrence: { ...teeth.recurrence!, until: ny("2027-07-01T23:59") } };
     expect(() => mergeChanges(teeth, until, theirs)).toThrow(ChangedElsewhereError);
   });
+  it("are refused with the message for the whole series when both moved the start", () => {
+    const mine = changedFields(teeth, dragged(teeth, "2027-06-10T07:30", "2027-06-10T08:00")) as Partial<EventContent>;
+    const theirs = dragged(teeth, "2027-06-10T07:30", "2027-06-10T09:00");
+    expect(() => mergeChanges(teeth, mine, theirs)).toThrow(/^This event was changed on another device/);
+  });
   it("are when the times stay", () => {
     const until = { recurrence: { ...teeth.recurrence!, until: ny("2027-07-01T23:59") } };
     expect({ ...skipped, ...mergeChanges(teeth, until, skipped) }).toEqual({ ...skipped, ...until });

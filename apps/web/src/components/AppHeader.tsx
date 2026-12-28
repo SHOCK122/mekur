@@ -25,10 +25,10 @@ interface AppHeaderProps {
  * connection's name wins over whatever name the sender put in the invite:
  * the key is verified, the name in the invite is only self-described. */
 function senderLabel(session: Session, invitation: Invitation): string {
-  if (invitation.payload.viaCode || !invitation.senderPublicKey) return "Someone";
+  if (invitation.from.viaCode || !invitation.senderPublicKey) return "Someone";
   const known = findConnection(session.userId, invitation.senderPublicKey);
   if (known) return known.displayName;
-  return invitation.payload.fromDisplayName ?? "Someone";
+  return invitation.from.fromDisplayName ?? "Someone";
 }
 
 export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps) {
@@ -138,8 +138,8 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     const name = senderLabel(session, invitation);
     saveConnection(session.userId, {
       publicKey: invitation.senderPublicKey,
-      displayName: invitation.payload.fromDisplayName ?? "Unknown",
-      username: invitation.payload.fromUsername,
+      displayName: invitation.from.fromDisplayName ?? "Unknown",
+      username: invitation.from.fromUsername,
       state,
     });
     // A block also discards what they sent: refreshInvitations deletes
@@ -241,19 +241,28 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
           <ul>
             {invitations.map((invitation) => (
               <li key={invitation.messageId} className="invitation">
-                <span>{senderLabel(session, invitation)} invited you to an event</span>
+                {invitation.payload ? (
+                  <span>{senderLabel(session, invitation)} invited you to an event</span>
+                ) : (
+                  <span>
+                    {senderLabel(session, invitation)} invited you to something this version of the app can&rsquo;t
+                    show. Reload the page to update the app, then accept it.
+                  </span>
+                )}
                 {/* aria-disabled: a natively disabled button loses focus. */}
                 <div className="invitation-actions">
-                  <button type="button" onClick={() => handleAccept(invitation)} aria-disabled={busy}>
-                    Accept
-                  </button>
+                  {invitation.payload && (
+                    <button type="button" onClick={() => handleAccept(invitation)} aria-disabled={busy}>
+                      Accept
+                    </button>
+                  )}
                   <button type="button" onClick={() => handleReject(invitation)} aria-disabled={busy}>
                     Reject
                   </button>
                   {/* No connect or block option for an anonymous invite: the
                       code existed so that no lasting identity was exchanged,
                       and there is nothing stable to connect to or block. */}
-                  {!invitation.payload.viaCode &&
+                  {!invitation.from.viaCode &&
                     invitation.senderPublicKey &&
                     !findConnection(session.userId, invitation.senderPublicKey) && (
                     <>

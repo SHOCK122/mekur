@@ -277,7 +277,7 @@ describe("in the app", () => {
 
   it("lists what can't be displayed, and removes it only after asking", async () => {
     const good = stored(1, { title: "Offsite", startTime: soon() });
-    const noStart = stored(2, { title: "No start" });
+    const noStart = stored(2, { title: "No start", startTime: "someday" });
     const otherKey = stored(3, { title: "Hidden", startTime: soon() });
     server(
       [good, noStart, otherKey],
@@ -304,7 +304,7 @@ describe("in the app", () => {
     const { saved } = server([event], [entryFor(event)]);
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("button", { name: /untitled event/i }));
+    await user.click(await screen.findByRole("button", { name: "Untitled event" }));
     const title = await screen.findByLabelText("Title");
     await user.type(title, "Named");
     await user.click(screen.getByRole("button", { name: "Save" }));

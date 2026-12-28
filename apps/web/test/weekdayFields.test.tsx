@@ -19,6 +19,9 @@ const chosen = () =>
     .filter((box) => box.checked)
     .map((box) => box.getAttribute("aria-label"));
 
+/** After the one about having no time. */
+const repeatStatus = () => screen.getAllByRole("status")[1]!;
+
 function newEvent(start: string, end = "") {
   const onCreate = vi.fn().mockResolvedValue(true);
   render(<NewEventForm onCreate={onCreate} nextRank={() => "a"} />);
@@ -71,12 +74,12 @@ describe("a new weekly repeat", () => {
     await user.keyboard(" ");
     expect(chosen()).toEqual(["Tuesday"]);
     expect(day("Tuesday")).toHaveFocus();
-    expect(screen.getAllByRole("status")[0]).toHaveTextContent("At least one day stays chosen.");
+    expect(repeatStatus()).toHaveTextContent("At least one day stays chosen.");
   });
 
   it("moves the start and end to the next chosen day, and says so", async () => {
     const { add } = newEvent("2027-01-02T09:00", "2027-01-02T10:30");
-    const status = screen.getByRole("status");
+    const status = repeatStatus();
     expect(status).toBeEmptyDOMElement();
     fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
     expect(chosen()).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]);
@@ -114,7 +117,7 @@ it("without a start, says which day the event starts on instead of today", async
     const { add } = newEvent("2027-01-05T09:00");
     fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "" } });
-    expect(screen.getByRole("status")).toHaveTextContent(/^Starts .*4.*, the next chosen day\.$/);
+    expect(repeatStatus()).toHaveTextContent(/^Starts .*4.*, the next chosen day\.$/);
     expect((await add()).startTime).toBe(local("2027-01-04T09:00"));
   } finally {
     vi.useRealTimers();
@@ -126,7 +129,7 @@ it.each<[string, () => void]>([
   ["start", () => fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "2027-01-06T09:00" } })],
 ])("what was said about the days goes once the %s is changed", (_, change) => {
   newEvent("2027-01-05T09:00");
-  const status = screen.getByRole("status");
+  const status = repeatStatus();
   fireEvent.click(within(group()).getByRole("button", { name: "Weekdays" }));
   expect(status).toHaveTextContent("Monday to Friday chosen.");
   change();
@@ -160,7 +163,7 @@ describe("a repeat without a time zone, on days with other names here", () => {
 
   it("changing only the title saves only the title", async () => {
     const save = edit({ freq: "WEEKLY", interval: 2, byDay: ["TU"] }, times);
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(repeatStatus()).toBeEmptyDOMElement();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim" } });
     expect(await save()).toEqual({ title: "Swim" });
   });
@@ -182,7 +185,7 @@ describe("editing the days", () => {
       { startTime: local("2027-01-08T09:00"), endTime: local("2027-01-08T10:00") }
     );
     fireEvent.click(day("Friday"));
-    expect(screen.getByRole("status")).toHaveTextContent(/^Starts .*20.*, the next chosen day\./);
+    expect(repeatStatus()).toHaveTextContent(/^Starts .*20.*, the next chosen day\./);
     const recurrence = { freq: "WEEKLY", interval: 2, byDay: ["WE"], tzid };
     const changes = await save();
     // The start wasn't typed, so it isn't passed on as if it was.
@@ -237,7 +240,7 @@ describe("editing the days", () => {
       });
     });
 
-    it("a day chosen by hand wins, and skips made there go along", async () => {
+    it("other days chosen there are refused, and skips made there go along", async () => {
       const monday = { ...base, recurrence: { ...base.recurrence!, byDay: ["MO" as const] } };
       const change = () => {
         const save = edit(monday.recurrence);
@@ -245,9 +248,8 @@ describe("editing the days", () => {
         fireEvent.click(day("Monday"));
         return save;
       };
-      const days = await both(change(), monday, { recurrence: { ...monday.recurrence, byDay: ["MO", "FR"] } });
-      expect(days.recurrence!.byDay).toEqual(["TU"]);
-      expect(days.startTime).toBe(local("2027-01-05T09:00"));
+      const theirs = { recurrence: { ...monday.recurrence, byDay: ["MO" as const, "FR" as const] } };
+      await expect(both(change(), monday, theirs)).rejects.toThrow(/the repeat/);
       cleanup();
       const skip = await both(change(), monday, { skippedOccurrences: [local("2027-01-11T09:00")] });
       expect(skip.skippedOccurrences).toEqual([local("2027-01-12T09:00")]);
@@ -272,7 +274,7 @@ describe("editing the days", () => {
   it("changing something else doesn't move a start that isn't on a chosen day", async () => {
     // From another client.
     const save = edit({ freq: "WEEKLY", interval: 1, byDay: ["WE"], tzid });
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(repeatStatus()).toBeEmptyDOMElement();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Swim" } });
     expect(await save()).toEqual({ title: "Swim" });
   });

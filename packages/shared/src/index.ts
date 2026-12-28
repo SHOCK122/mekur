@@ -211,6 +211,15 @@ function localTimeAt(instant: Date, timeZone: string): number {
   return (read("hour") * 3600 + read("minute") * 60 + read("second")) * 1000 + instant.getUTCMilliseconds();
 }
 
+/** What an item can only have together with a start. */
+export const START_FIELDS = [
+  "endTime",
+  "continuous",
+  "recurrence",
+  "skippedOccurrences",
+  "occurrenceOverrides",
+] as const;
+
 /**
  * The plaintext shape of an event, as it exists only on the client after
  * decryption. This is what gets encrypted into an EncryptedEnvelope before
@@ -221,7 +230,9 @@ export const EventContentSchema = z
     title: z.string().min(1).max(500),
     description: z.string().max(10_000).optional(),
     location: z.string().max(500).optional(),
-    startTime: IsoDateTimeSchema,
+    /** Without a start the item is a goal: it is on no day, and none of
+     * START_FIELDS apply. */
+    startTime: IsoDateTimeSchema.optional(),
     /** Optional. With no end, an item is a **moment** by default: it
      * happens at its start and doesn't run on. */
     endTime: IsoDateTimeSchema.optional(),
@@ -269,7 +280,10 @@ export const EventContentSchema = z
   .refine(
     // Only meaningful when an end exists; an open-ended event cannot end
     // before it starts.
-    (event) => event.endTime === undefined || new Date(event.endTime) > new Date(event.startTime),
+    (event) =>
+      event.endTime === undefined ||
+      event.startTime === undefined ||
+      new Date(event.endTime) > new Date(event.startTime),
     {
       message: "endTime must be after startTime",
       path: ["endTime"],
@@ -277,12 +291,20 @@ export const EventContentSchema = z
   )
   .refine(
     ({ startTime, recurrence }) => {
-      if (!recurrence?.extraTimes || !recurrence.tzid) return true;
+      if (!startTime || !recurrence?.extraTimes || !recurrence.tzid) return true;
       const start = localTimeAt(new Date(startTime), recurrence.tzid);
       return !recurrence.extraTimes.some((time) => parseLocalTime(time) === start);
     },
     { message: "the start's own time can't be an extra time", path: ["recurrence", "extraTimes"] }
-  );
+  )
+  .superRefine((event, ctx) => {
+    if (event.startTime !== undefined) return;
+    for (const field of START_FIELDS) {
+      if (event[field] !== undefined && event[field] !== false) {
+        ctx.addIssue({ code: "custom", path: [field], message: "needs a start" });
+      }
+    }
+  });
 export type EventContent = z.infer<typeof EventContentSchema>;
 
 /**
@@ -324,7 +346,8 @@ export const Base64KeySchema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkos
 
 /** What gives access to one event, as it arrives in an invitation or an
  * event code. Fields this version doesn't know are ignored: newer versions
- * may add some. */
+ * may add some. One of them, `itemKind`, says what it is for if that isn't an
+ * event, and has to be looked at first (`apps/web/src/lib/itemKind.ts`). */
 export const SharedCapabilitySchema = z.object({
   // One spelling per event, as the server writes it.
   eventId: EventIdSchema.toLowerCase(),

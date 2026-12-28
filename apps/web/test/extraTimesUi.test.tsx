@@ -5,6 +5,7 @@ import type { EventContent } from "@schedule-app/shared";
 import { EventEditPanel } from "../src/components/EventEditPanel.js";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
+import { mergeChanges } from "../src/lib/mergeChanges.js";
 
 /** One item at several times a day, on the timeline and in the panel. */
 const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -151,5 +152,22 @@ describe("the edit panel, for an item with several times a day", () => {
     type("Ends (optional)", "2027-06-07T21:20");
     expect(screen.getByText("It already repeats at this time. The two become one.").closest("[role=status]")).not.toBeNull();
     expect((await save()).recurrence).toEqual({ freq: "DAILY", interval: 1, tzid });
+  });
+
+  it("doesn't take a skip restored in the panel for another device's change", async () => {
+    const skipped = { ...teeth, skippedOccurrences: [at("2027-06-08T21:15")] };
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(
+      <EventEditPanel event={skipped} onSave={onSave} onDelete={vi.fn()} onLeave={vi.fn()} onShare={vi.fn()} onClose={vi.fn()} returnFocus={vi.fn()} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Restore/ }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const stored = { ...skipped, ...onSave.mock.calls[0]![0] };
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "2027-06-07T07:45" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    const [changes, shown] = onSave.mock.calls[1]!;
+    expect(mergeChanges(shown, changes, stored).startTime).toBe(at("2027-06-07T07:45"));
   });
 });

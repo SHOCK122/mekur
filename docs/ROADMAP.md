@@ -788,10 +788,20 @@ worth of dead code and fixes what the model switch broke.
       - A change that no longer makes sense (an end before the new start,
         an occurrence the series no longer has, a deleted event) is not
         saved. The message says so, and the event is read again.
-      - Not covered: both devices changing the same field, where the last
-        save wins, and two saves at the same moment. #149 is for those, and
-        can run the same merge again after the server refuses a save.
+      - Both devices changing the same field, and two saves at the same
+        moment, were left to #149, below.
       - Each save now makes one more request.
+- [x] **Refuse a save based on an old version (#149).** `PUT /events/:id`
+      takes the `nonce` of the version a change is based on, and answers 409
+      if another one is stored. The app then reads the event again, merges
+      and retries, at most five times.
+      - The same field changed on both devices, to different values, is no
+        longer won by the last save. Nothing is saved, the message names the
+        field, and saving again replaces the other value.
+      - That holds for a form opened from the offline copy, or left open
+        while the event is read again: it remembers the version it showed.
+      - Not covered: a change on the timeline is compared with what this
+        device had last read when it is sent, a moment after it was made.
 - [x] **Bug (#93): a repeat that ended before it started was saved, and the
       event couldn't be reached again.** Both forms now refuse a series
       that never happens (`validateRepeat`): one that ends before the
@@ -925,11 +935,30 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Simplification: a moment's mark is a 2px line in the text colour
         (17.74:1 on the timeline, 8.19:1 on an event's fill), with no
         separate dot or diamond; the label sits where one would go.
+- [x] **Kinds of items** (#164): a keyring entry, invitation or event code
+      for anything but an event says so in `itemKind`. This version knows no
+      kinds yet. It keeps such entries, and asks people to update for such
+      invitations and codes. Needed before goals and the check-off file.
+- [x] **Private details in the keyring** (#137): each event can have tags and
+      a parent there, and there is a list of tags. Nothing shows them yet.
+      They sync, are in the offline copy, and are never shared. The list is
+      an entry of its own kind, because devices from before this version
+      erase anything beside the entries.
 - [ ] **One item model.** Start, end and repeat all optional. No times is a
       goal; start with no end is a moment (above); start and end is an
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
+- [ ] **The private check-off file** (#150, plan in
+      `docs/plans/checkoffs.md`), in three parts. Nothing uses it before
+      #133.
+      - [x] What is in it, which change wins, and how it stays small
+        (`lib/stateFile.ts`).
+      - [x] Saving it, and the waiting list on the device
+        (`lib/stateFileSync.ts`).
+      - [x] Signing out with changes still waiting: it saves them first, or
+        asks (`SignOutDialog.tsx`). What was kept is saved after signing in
+        again.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").
@@ -946,6 +975,17 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         sleep and a changed clock or time zone.
       - A continuous item stays on the list after the day it started. Of a
         repeating one, only today's starts are listed.
+- [x] **Goals** (#131): items without a start time. "No time" is a choice when
+      adding and editing, and now stays the default.
+      - They are in the list after today's tasks, in the order they were
+        added, and nowhere on the timeline.
+      - An end, "Continuous", a repeat, skips and moves need a start
+        (`START_FIELDS`). Removing the start says which of them go with it.
+      - If another device changed one of those meanwhile, removing the start is
+        refused, and so is a change that needs a start another device removed
+        (`mergeWithoutStart`).
+      - A start that is there but can't be read isn't taken for a goal: the item
+        is listed as one that can't be displayed, as before.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
