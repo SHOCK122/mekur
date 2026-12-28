@@ -15,7 +15,7 @@ An everyday planner for ordinary people: a to-do list, a calendar and a
 planner in one, private without making a fuss about it. See
 [`docs/PRODUCT.md`](docs/PRODUCT.md). In order:
 
-1. **Tasks** (web, targeting late January 2027): goals, moments and
+1. **Tasks** (web, targeting mid-February 2027): goals, moments and
    events as one kind of item, nesting ("brush teeth" under "wake up"),
    checking off, missed counts, deadlines that rise as they near, tags
    (work, life, birthdays) and plain lists.
@@ -31,11 +31,13 @@ planner in one, private without making a fuss about it. See
 - **Timeline** — a real time axis from minutes to years, in four
   orientations, with a live present-time marker. Drag an event's edges to
   change its times, drag it away from the base to raise its priority.
+- **Today's list** — what is on today, in time order, beside the timeline
+  or above it on a phone.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.
 - **Recurring events** — any interval ("every 37 minutes", "every 2
-  weeks"), with an optional end date. Skip a single occurrence and restore
+  weeks") or chosen days of the week, with an optional end date. Skip a single occurrence and restore
   it later.
 - **Priority and importance** — stacking order uses fractional ranks (one
   write per reorder, no ties); "important" is a separate flag that changes

@@ -8,6 +8,9 @@ import {
   describeRecurrence,
   exceptionsFollowingStart,
   findOverride,
+  sameWeekdays,
+  startingOnChosenDay,
+  startingOnNewDays,
   validateRepeat,
   withOverride,
   withoutOverride,
@@ -102,6 +105,16 @@ export function EventEditPanel({
   const [occurrenceEnd, setOccurrenceEnd] = useState(initialOccurrenceEnd);
   // What the repeat patterns are derived from; untouched, the exact start.
   const startDate = start === initialStart ? new Date(event.startTime) : dateFromLocalInput(start);
+  // A weekly repeat starts on one of its days. Only once the start or the
+  // days are changed: opening an event moves nothing.
+  const onChosenDay = <T extends { startTime: string; endTime?: string }>(times: T): T => {
+    if (start !== initialStart) return startingOnChosenDay(times, recurrence);
+    const before = opened.recurrence;
+    if (recurrence === before || sameWeekdays(before, recurrence, new Date(opened.startTime))) return times;
+    return startingOnNewDays(times, before, recurrence);
+  };
+  const typedStart = startDate?.toISOString();
+  const startsAt = typedStart && onChosenDay({ startTime: typedStart }).startTime;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Drives both the opening and closing animation; closing waits for it to
@@ -143,9 +156,21 @@ export function EventEditPanel({
       setError("Give the event a title.");
       return;
     }
-    const startTime = start === initialStart ? event.startTime : fromLocalInput(start);
-    const endTime = end === initialEnd ? event.endTime : fromLocalInput(end);
-    const invalid = validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence) : null);
+    const typedStartTime = start === initialStart ? event.startTime : fromLocalInput(start);
+    const typedEndTime = end === initialEnd ? event.endTime : fromLocalInput(end);
+    const { startTime, endTime } = typedStartTime
+      ? onChosenDay({ startTime: typedStartTime, endTime: typedEndTime })
+      : { startTime: undefined, endTime: typedEndTime };
+    // Skips and moves follow a moved start, and a repeat that gains its
+    // time zone, where the rule allows it.
+    const repeatChanged = JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence);
+    const exceptions =
+      startTime && (start !== initialStart || repeatChanged)
+        ? exceptionsFollowingStart(event, startTime, recurrence)
+        : {};
+    const skips = exceptions.skippedOccurrences ?? event.skippedOccurrences;
+    const invalid =
+      validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence, skips) : null);
     if (invalid) {
       setError(invalid);
       return;
@@ -154,18 +179,22 @@ export function EventEditPanel({
     // rest. Clearing the end makes the event a moment (or continuous, if
     // ticked) rather than being an error; with an end, "continuous" no
     // longer applies and is dropped. Clearing the repeat makes it a
-    // one-off. Skips and moves follow a moved start where the rule allows
-    // it.
+    // one-off.
     const changes: Partial<EventContent> = {};
     if (title !== (opened.title ?? "")) changes.title = title.trim();
-    if (startTime && start !== initialStart) {
-      Object.assign(changes, { startTime }, exceptionsFollowingStart(event, startTime, recurrence));
+    if (start !== initialStart) {
+      changes.startTime = startTime;
+      if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
+    } else if (end !== initialEnd) {
+      // If new days move the start, that wasn't typed here. Saving moves the
+      // times that are stored by then (see mergeChanges).
+      changes.endTime = typedEndTime;
     }
-    if (end !== initialEnd) changes.endTime = endTime;
+    Object.assign(changes, exceptions);
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
     if (important !== Boolean(opened.important)) changes.important = important;
-    if (JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence)) changes.recurrence = recurrence;
+    if (repeatChanged) changes.recurrence = recurrence;
     if (Object.keys(changes).length === 0) {
       requestClose();
       return;
@@ -200,7 +229,8 @@ export function EventEditPanel({
     await save({ occurrenceOverrides }, true);
   }
 
-  const skipped = event.skippedOccurrences ?? [];
+  // Without a repeat, a skip left from before means nothing.
+  const skipped = event.recurrence ? (event.skippedOccurrences ?? []) : [];
 
   // Animate outward from where the event sits, so it's obvious which one
   // is being edited without pinning the panel to the timeline.
@@ -331,9 +361,21 @@ export function EventEditPanel({
             </label>
 
             {readOnly ? (
-              event.recurrence && <p className="event-recurrence">{describeRecurrence(event.recurrence)}</p>
+              event.recurrence && (
+                <p className="event-recurrence">
+                  {describeRecurrence(event.recurrence, new Date(event.startTime))}
+                </p>
+              )
             ) : (
-              !onlyThisOne && <RecurrenceFields value={recurrence} onChange={setRecurrence} start={startDate} />
+              !onlyThisOne && (
+                <RecurrenceFields
+                  value={recurrence}
+                  onChange={setRecurrence}
+                  start={startDate}
+                  movedStart={startsAt !== typedStart ? startsAt : undefined}
+                  hasEnd={Boolean(end)}
+                />
+              )
             )}
           </fieldset>
 

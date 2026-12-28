@@ -7,7 +7,7 @@ import {
   type RecurrenceRule,
   type Weekday,
 } from "@schedule-app/shared";
-import { wallClockAsUtc, wallClockConverter } from "./zonedTime.js";
+import { instantFromWallClock, wallClockAsUtc, wallClockConverter } from "./zonedTime.js";
 
 const FREQ_MAP: Record<RecurrenceRule["freq"], number> = {
   MINUTELY: RRule.MINUTELY,
@@ -113,7 +113,9 @@ export function expandOccurrences(
 
   if (!event.recurrence) {
     if (!overlapsWindow(start, end, rangeStart, rangeEnd)) return [];
-    return [{ start, end, skipped: isSkipped(start), recurrenceId: start, moved: false }].filter(keep);
+    // Skips belong to a series. One left from before the repeat was turned
+    // off doesn't hide the event.
+    return [{ start, end, skipped: false, recurrenceId: start, moved: false }];
   }
 
   // How long before the window an occurrence may start and still be in
@@ -194,6 +196,10 @@ function seriesRule(rule: RecurrenceRule, start: Date): SeriesRule | null {
   // only knows UTC, so it is handed wall-clock readings dressed as UTC
   // ("floating" times) and each result is mapped back to a real instant.
   // Without one, the rule runs in UTC as it always has.
+  //
+  // A local time the clocks skip is moved forward (02:30 becomes 03:30).
+  // RFC 5545 says both that (3.3.5) and to leave the occurrence out
+  // (3.3.10); a daily reminder shouldn't vanish for a day.
   const tz = recurrence.tzid;
   const toRule = tz ? (d: Date) => wallClockAsUtc(d, tz) : (d: Date) => d;
   const fromRule = tz ? wallClockConverter(tz) : (d: Date) => d;
@@ -334,6 +340,9 @@ function usableRule(recurrence: RecurrenceRule): RecurrenceRule {
     // Without its position, "the third Tuesday" would be every Tuesday.
     if (failing.has("bySetPos")) delete rule.byDay;
   }
+  // rrule reads an empty list as every day of the week, not as no choice.
+  if (rule.byDay?.length === 0) delete rule.byDay;
+  else if (rule.byDay) rule.byDay = [...new Set(rule.byDay)];
   usableRules.set(recurrence, rule);
   return rule;
 }
@@ -366,25 +375,74 @@ function everOccurs(options: Partial<ConstructorParameters<typeof RRule>[0]>, dt
   return occurs;
 }
 
+/** The first occurrence that isn't skipped, by the start the series gives
+ * it, or null when there is none. */
+export function firstOccurrence(event: SeriesFields): Date | null {
+  const start = new Date(event.startTime);
+  if (!event.recurrence) return start;
+  const series = seriesRule(event.recurrence, start);
+  if (!series) return null;
+  const skipped = new Set((event.skippedOccurrences ?? []).map((iso) => new Date(iso).getTime()));
+  let first: Date | null = null;
+  // Ends after at most one more step than there are skips.
+  new RRule({ ...series.ruleOptions, dtstart: series.dtstart }).all((ruleDate) => {
+    const date = series.fromRule(ruleDate);
+    if (skipped.has(date.getTime())) return true;
+    first = date;
+    return false;
+  });
+  return first;
+}
+
+/** Whether an event is anywhere on the timeline. A series that ends too
+ * early, or has every occurrence skipped, isn't. */
+export function hasOccurrence(event: SeriesFields): boolean {
+  return firstOccurrence(event) !== null;
+}
+
 /**
  * Checks the repeat of an event starting at `startTime`. Returns an error
  * message, or null if it happens at least once. A series that never does
- * would be saved and then be nowhere on the timeline, so it couldn't be
- * opened again.
+ * would be saved and then be nowhere on the timeline.
  */
-export function validateRepeat(startTime: string, recurrence: RecurrenceRule | undefined): string | null {
+export function validateRepeat(
+  startTime: string,
+  recurrence: RecurrenceRule | undefined,
+  skippedOccurrences?: string[]
+): string | null {
   if (!recurrence) return null;
-  const start = new Date(startTime);
-  if (recurrence.until && new Date(recurrence.until) < start) return "The repeat can't end before the event starts.";
-  const series = seriesRule(recurrence, start);
-  let occurs = false;
-  if (series) {
-    new RRule({ ...series.ruleOptions, dtstart: series.dtstart }).all(() => {
-      occurs = true;
-      return false;
-    });
+  if (recurrence.until && new Date(recurrence.until) < new Date(startTime)) {
+    return "The repeat can't end before the event starts.";
   }
-  return occurs ? null : "With these settings the event never happens. Change how it repeats, or when that ends.";
+  if (hasOccurrence({ startTime, recurrence, skippedOccurrences })) return null;
+  return hasOccurrence({ startTime, recurrence })
+    ? "Every occurrence is skipped. Restore one, or change how the event repeats or when that ends."
+    : "With these settings the event never happens. Change how it repeats, or when that ends.";
+}
+
+/**
+ * What else changes in a series that is moved to `startTime` on the
+ * timeline: its rule (movedWithStart, unless `recurrence` gives the rule the
+ * move was worked out for), its exceptions
+ * (exceptionsFollowingStart), and its end when the series is moved past
+ * it. The end then moves just far enough for one occurrence, because with
+ * none the event would be gone from the timeline.
+ */
+export function movedSeries(
+  event: SeriesFields,
+  startTime: string,
+  recurrence = event.recurrence && movedWithStart(event.recurrence, new Date(event.startTime), new Date(startTime))
+): Exceptions & Pick<SeriesFields, "recurrence"> {
+  if (!recurrence) return {};
+  const exceptions = exceptionsFollowingStart(event, startTime, recurrence);
+  const moved = { ...event, ...exceptions, startTime, recurrence };
+  if (!recurrence.until || hasOccurrence(moved)) return { ...exceptions, recurrence };
+  const first = firstOccurrence({ ...moved, recurrence: { ...recurrence, until: undefined } });
+  if (!first) return { ...exceptions, recurrence };
+  // Through the end of that day, as "Repeat until" saves it.
+  const until = new Date(first);
+  until.setHours(23, 59, 59, 0);
+  return { ...exceptions, recurrence: { ...recurrence, until: until.toISOString() } };
 }
 
 /** Adds an occurrence to a series' skip list, without duplicating it. */
@@ -408,6 +466,11 @@ export const MAX_CALENDAR_WALK = 10_000;
 
 const DAY_MS = 86_400_000;
 
+/** The last day a series is moved to. rrule stops after the year 9999, and
+ * an interval can be any whole number, so weeks counted with it can lie
+ * further out than a date can. */
+const LAST_WALL_TIME = Date.UTC(9999, 11, 31);
+
 type Exceptions = Pick<SeriesFields, "skippedOccurrences" | "occurrenceOverrides">;
 
 /**
@@ -415,17 +478,22 @@ type Exceptions = Pick<SeriesFields, "skippedOccurrences" | "occurrenceOverrides
  * `startTime`, so a skipped or moved occurrence stays skipped or moved.
  * Returns only the fields that change.
  *
- * `recurrence` is the series' rule after the move. It must be the rule as
- * it was, or -- for a monthly or yearly series -- its pattern following
- * the start (see followStart: "the third Tuesday", moved a day, becomes
- * "the third Wednesday"; see followsStart). If the rule was changed in
+ * A daily or weekly series that gains its time zone (see withLocalTime)
+ * takes them along too, whatever else about its rule changes and even when
+ * the start stays: its occurrences move by an hour for part of the year.
+ *
+ * For the rest, `recurrence` is the series' rule after the move. It must be
+ * the rule as it was, or one that followed the start (see followStart: "the
+ * third Tuesday", moved a day, becomes "the third Wednesday"; and
+ * movedWithStart, for chosen weekdays). If the rule was changed in
  * any other way, nothing is changed: which occurrence each exception
  * meant is then a guess.
  *
  * Where each exception goes, all on the rule's own (wall) clock:
  * - A fixed-length repeat with no day filter: moved by as much as the
- *   start. Exact, also across a change of clocks.
- * - A repeat on chosen weekdays: moved by the whole weeks the start moved
+ *   start. Exact, also across a change of clocks. The same when the chosen
+ *   weekdays moved along with the start.
+ * - A repeat whose chosen weekdays stayed: moved by the whole weeks the start moved
  *   plus the change in its time of day. The weekdays are the rule's, not
  *   the start's, so moving Monday's start to Tuesday leaves Wednesday's
  *   skip on Wednesday. Every few weeks, by the calendar weeks between the
@@ -448,8 +516,71 @@ export function exceptionsFollowingStart(
   startTime: string,
   recurrence: RecurrenceRule | undefined = event.recurrence
 ): Exceptions {
+  if (!event.recurrence || !recurrence) return {};
+  const zone = zoneOf(event.recurrence);
+  if (zone && losesZone(event.recurrence, recurrence) && !Number.isNaN(new Date(startTime).getTime())) {
+    // The other way round from gaining one: moved first, on the clock the
+    // series still has, as the rule without it is written for the new start.
+    const zoned = onClock(recurrence, new Date(startTime), zone) ?? recurrence;
+    const moved = exceptionsMovingStart(event, startTime, zoned);
+    const next = { ...event, ...moved, startTime, recurrence: zoned };
+    return { ...moved, ...exceptionsChangingClock(next, recurrence)?.exceptions };
+  }
+  const onNewClock = exceptionsChangingClock(event, recurrence);
+  if (!onNewClock) return exceptionsMovingStart(event, startTime, recurrence);
+  const { rule, exceptions } = onNewClock;
+  return {
+    ...exceptions,
+    ...exceptionsMovingStart({ ...event, ...exceptions, recurrence: rule }, startTime, recurrence),
+  };
+}
+
+/**
+ * What a daily or weekly series becomes when `after` is read on another
+ * clock than its own rule: the same rule on that clock, and its skips and
+ * moves, each with the occurrence it was for. Null when the clock stays.
+ *
+ * Without a zone a series keeps its distance to UTC, which is its start's
+ * all year, so each occurrence is found by that. The other way round
+ * happens when a change that added the zone is undone.
+ */
+function exceptionsChangingClock(
+  event: SeriesFields,
+  after: RecurrenceRule
+): { rule: RecurrenceRule; exceptions: Exceptions } | null {
+  const before = event.recurrence;
+  const start = new Date(event.startTime);
+  if (!before || !keepsLocalTime(before) || Number.isNaN(start.getTime())) return null;
+  const from = zoneOf(before);
+  const to = zoneOf(after);
+  if ((from === undefined) === (to === undefined)) return null;
+  // Hours and minutes count on from the start: nothing to carry along.
+  if (to === undefined && !keepsLocalTime(after)) return null;
+
+  const offset = clockOffset(start, from ?? to);
+  const carry = (iso: string): string => {
+    const time = new Date(iso);
+    if (Number.isNaN(time.getTime())) return iso;
+    const wall = from ? wallClockAsUtc(time, from) : new Date(time.getTime() + offset);
+    return (to ? instantFromWallClock(wall, to) : new Date(wall.getTime() - offset)).toISOString();
+  };
+  const exceptions: Exceptions = {};
+  if (Array.isArray(event.skippedOccurrences) && event.skippedOccurrences.length > 0) {
+    exceptions.skippedOccurrences = event.skippedOccurrences.map(carry);
+  }
+  if (Array.isArray(event.occurrenceOverrides) && event.occurrenceOverrides.length > 0) {
+    // They stay at the times they were moved to.
+    exceptions.occurrenceOverrides = event.occurrenceOverrides.map((o) =>
+      typeof o === "object" && o !== null ? { ...o, occurrence: carry(o.occurrence) } : o
+    );
+  }
+  return { rule: onClock(before, start, to) ?? before, exceptions };
+}
+
+/** exceptionsFollowingStart for a rule that stays on its clock. */
+function exceptionsMovingStart(event: SeriesFields, startTime: string, recurrence: RecurrenceRule): Exceptions {
   const rule = event.recurrence;
-  if (!rule || !recurrence) return {};
+  if (!rule) return {};
   const from = new Date(event.startTime);
   const to = new Date(startTime);
   const delta = to.getTime() - from.getTime();
@@ -508,8 +639,8 @@ export function exceptionsFollowingStart(
  * start one edit at a time (its fallbacks depend on the route), agrees; a
  * pattern deliberately changed to another kind is not carried over. */
 function followsStart(before: RecurrenceRule, from: Date, after: RecurrenceRule, to: Date): boolean {
-  if (JSON.stringify(before) === JSON.stringify(after)) return true;
-  if (JSON.stringify(followStart(before, from, to)) === JSON.stringify(after)) return true;
+  if (sameRule(before, after)) return true;
+  if (sameRule(followStart(before, from, to), after) || sameRule(movedWithStart(before, from, to), after)) return true;
   if (after.freq !== "MONTHLY" && after.freq !== "YEARLY") return false;
   const rest = (rule: RecurrenceRule) => {
     const copy: Partial<RecurrenceRule> = { ...rule };
@@ -602,6 +733,20 @@ function walkSlots(
   flush();
 }
 
+/** The calendar week a wall-clock reading is in, counted from Monday, as
+ * rrule does. 1970-01-01 was a Thursday. */
+function weekOf(wall: number): number {
+  return Math.floor((Math.floor(wall / DAY_MS) + 3) / 7);
+}
+
+/** Whether a daily or weekly series' chosen weekdays moved by as many days
+ * as its start, so that every occurrence moved alike. */
+function daysMovedAlong(before: SeriesRule, after: SeriesRule): boolean {
+  if (!before.recurrence.byDay || !after.recurrence.byDay || !keepsLocalTime(after.recurrence)) return false;
+  const moved = Math.floor(after.dtstart.getTime() / DAY_MS) - Math.floor(before.dtstart.getTime() / DAY_MS);
+  return shiftedDays(before.recurrence.byDay, moved).join() === inWeekOrder(after.recurrence.byDay).join();
+}
+
 /** Where each exception goes (see exceptionsFollowingStart): `place`
  * maps an id to its new instant, or undefined to leave it; `occurs` says
  * whether the new series has an occurrence at an id `place` left. */
@@ -625,6 +770,26 @@ function placement(
       return leave;
     }
     let shift = toWall - fromWall;
+    const fromWeek = weekOf(fromWall);
+    const toWeek = weekOf(toWall);
+    if (daysMovedAlong(oldSeries, newSeries)) {
+      const place = (iso: string) => {
+        const time = new Date(iso).getTime();
+        if (Number.isNaN(time)) return undefined;
+        const wall = oldSeries.toRule(new Date(time)).getTime();
+        let target = wall + shift;
+        if (recurrence.freq === "WEEKLY" && recurrence.interval > 1) {
+          // A day that crossed into the next week, unlike the start, is in
+          // one the series skips. Its occurrence is in the next one it
+          // doesn't (or the one before, the other way round).
+          const crossed = weekOf(target) - toWeek - (weekOf(wall) - fromWeek);
+          target += crossed * (recurrence.interval - 1) * WEEK_MS;
+          if (crossed && !(Math.abs(target) < LAST_WALL_TIME)) return undefined;
+        }
+        return newSeries.fromRule(new Date(target)).getTime();
+      };
+      return { place, occurs: (time) => seriesOccursAt(newSeries, time, undefined) };
+    }
     if (recurrence.byDay?.length) {
       if (recurrence.freq !== "WEEKLY" && recurrence.interval > 1) return leave;
       const fromDay = Math.floor(fromWall / DAY_MS);
@@ -632,9 +797,7 @@ function placement(
       // Whole weeks, plus the change in time of day. Every few weeks, the
       // calendar weeks (from Monday, rrule's default) between the starts,
       // since those decide which weeks the series falls in.
-      const mondayWeek = (day: number) => Math.floor((day + 3) / 7); // 1970-01-01 was a Thursday.
-      const weeks =
-        recurrence.interval > 1 ? mondayWeek(toDay) - mondayWeek(fromDay) : Math.trunc((toDay - fromDay) / 7);
+      const weeks = recurrence.interval > 1 ? toWeek - fromWeek : Math.trunc((toDay - fromDay) / 7);
       shift = weeks * 7 * DAY_MS + (toWall - toDay * DAY_MS) - (fromWall - fromDay * DAY_MS);
     }
     // Every readable id is placed, so `occurs` is never asked.
@@ -909,7 +1072,7 @@ function collectBounded(
   return { inProgress, inside };
 }
 
-const WEEKDAY_NAMES: Record<Weekday, string> = {
+export const WEEKDAY_NAMES: Record<Weekday, string> = {
   MO: "Monday",
   TU: "Tuesday",
   WE: "Wednesday",
@@ -973,7 +1136,278 @@ export interface RepeatPattern {
  * device's. A zone this runtime doesn't know (decrypted content is
  * untrusted) counts as none, as in expansion, rather than throwing. */
 export function patternZone(rule: RecurrenceRule | undefined): string {
-  return rule?.tzid && isValidTimeZone(rule.tzid) ? rule.tzid : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return (rule && zoneOf(rule)) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** The rule's zone, or undefined when it has none this runtime knows: it
+ * is then read in UTC. */
+function zoneOf(rule: RecurrenceRule): string | undefined {
+  return rule.tzid && isValidTimeZone(rule.tzid) ? rule.tzid : undefined;
+}
+
+/** Whether a rule repeats by the day or week, at a local time. (Months and
+ * years do too, but get their zone with their pattern; hours and minutes
+ * count on from the start.) */
+function keepsLocalTime(rule: RecurrenceRule): boolean {
+  return rule.freq === "DAILY" || rule.freq === "WEEKLY";
+}
+
+/** How far ahead of UTC the zone's clock is at `instant`, in ms. */
+function clockOffset(instant: Date, zone: string | undefined): number {
+  return zone ? wallClockAsUtc(instant, zone).getTime() - instant.getTime() : 0;
+}
+
+/** From Monday, as rrule's weeks are. */
+export const WEEKDAYS_FROM_MONDAY: Weekday[] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+/** The "Weekdays" choice. */
+export const WORKDAYS: Weekday[] = ["MO", "TU", "WE", "TH", "FR"];
+
+/** The days in the order of the week, each once. */
+function inWeekOrder(days: Iterable<Weekday>): Weekday[] {
+  const chosen = new Set(days);
+  return WEEKDAYS_FROM_MONDAY.filter((day) => chosen.has(day));
+}
+
+/** The weekdays `by` days later. */
+function shiftedDays(days: Weekday[], by: number): Weekday[] {
+  return inWeekOrder(days.map((day) => WEEKDAYS_FROM_MONDAY[(((WEEKDAYS_FROM_MONDAY.indexOf(day) + by) % 7) + 7) % 7]!));
+}
+
+/** The date in `zone` (undefined: UTC), as a number of days. */
+function dayOn(instant: Date, zone: string | undefined): number {
+  return Math.floor((instant.getTime() + clockOffset(instant, zone)) / DAY_MS);
+}
+
+/** The weekday in `zone` (undefined: UTC), or `ahead` days after it. 1970
+ * began on a Thursday. */
+function weekdayOn(instant: Date, zone: string | undefined, ahead = 0): Weekday {
+  return shiftedDays(["TH"], dayOn(instant, zone) + ahead)[0]!;
+}
+
+/** The weekdays a weekly rule falls on, from Monday: the chosen ones, or
+ * else its start's, in the rule's zone. Empty when neither is known. */
+export function weekdaysOf(rule: RecurrenceRule, start: Date | null): Weekday[] {
+  const chosen = usableRule(rule).byDay;
+  if (chosen) return inWeekOrder(chosen);
+  return start && !Number.isNaN(start.getTime()) ? [weekdayOn(start, zoneOf(rule))] : [];
+}
+
+/**
+ * The times of a weekly series, moved to the next chosen weekday if it
+ * doesn't start on one. rrule leaves out a start that doesn't match, so it
+ * would otherwise begin later than it says. The time of day and the
+ * duration stay.
+ *
+ * `keepWeeks`: a series every few weeks stays in the weeks it is in now,
+ * for one whose start was not chosen again. If those are out of reach (see
+ * LAST_WALL_TIME), the times stay as they are.
+ */
+export function startingOnChosenDay<T extends { startTime: string; endTime?: string }>(
+  times: T,
+  rule: RecurrenceRule | undefined,
+  keepWeeks = false
+): T {
+  const start = new Date(times.startTime);
+  if (rule?.freq !== "WEEKLY" || Number.isNaN(start.getTime())) return times;
+  const zone = zoneOf(rule);
+  const days = weekdaysOf(rule, start);
+  let ahead = 0;
+  while (ahead < 6 && !days.includes(weekdayOn(start, zone, ahead))) ahead++;
+  if (ahead === 0) return times;
+  const wall = start.getTime() + clockOffset(start, zone);
+  let target = wall + ahead * DAY_MS;
+  if (keepWeeks && weekOf(target) !== weekOf(wall)) target += (rule.interval - 1) * WEEK_MS;
+  if (!(target < LAST_WALL_TIME)) return times;
+  const next = zone ? instantFromWallClock(new Date(target), zone) : new Date(target);
+  const moved = { ...times, startTime: next.toISOString() };
+  if (times.endTime !== undefined) {
+    const end = new Date(new Date(times.endTime).getTime() + next.getTime() - start.getTime());
+    if (Number.isNaN(end.getTime())) return times;
+    moved.endTime = end.toISOString();
+  }
+  return moved;
+}
+
+/** startingOnChosenDay for a series whose rule was changed from `before` to
+ * `after`, and whose start was not chosen again: as long as it repeats every
+ * so many weeks as before, it stays in the weeks it is in. */
+export function startingOnNewDays<T extends { startTime: string; endTime?: string }>(
+  times: T,
+  before: RecurrenceRule | undefined,
+  after: RecurrenceRule | undefined
+): T {
+  return startingOnChosenDay(times, after, before?.freq === "WEEKLY" && before.interval === after?.interval);
+}
+
+/**
+ * A daily, weekly or faster rule for a series starting at `start`, read in
+ * `zone` (undefined: UTC) instead of on its own clock. Its weekdays are
+ * renamed where the date differs, so its occurrences stay on the days they
+ * fall on: 20:00 on a Friday in New York is a Saturday in UTC.
+ *
+ * Null when no rule says the same there: every few weeks, on days that end
+ * up in different weeks than they were in together.
+ */
+function onClock(rule: RecurrenceRule, start: Date, zone: string | undefined): RecurrenceRule | null {
+  const next: RecurrenceRule = { ...rule };
+  if (zone === undefined) delete next.tzid;
+  else next.tzid = zone;
+
+  const days = usableRule(rule).byDay;
+  if (!days?.length) return next;
+  const startDay = dayOn(start, zoneOf(rule));
+  const shift = dayOn(start, zone) - startDay;
+  if (shift === 0) return next;
+  const shifted = (weekday: number) => weekday + shift;
+  const weekdays = days.map((day) => WEEKDAYS_FROM_MONDAY.indexOf(day));
+  if (rule.freq === "WEEKLY" && rule.interval > 1) {
+    const changesWeek = (weekday: number) => Math.floor(shifted(weekday) / 7);
+    const startWeekday = (((startDay + 3) % 7) + 7) % 7; // 1970-01-01 was a Thursday.
+    if (weekdays.some((weekday) => changesWeek(weekday) !== changesWeek(startWeekday))) return null;
+  }
+  next.byDay = weekdays.map((weekday) => WEEKDAYS_FROM_MONDAY[(shifted(weekday) + 7) % 7]!);
+  return next;
+}
+
+/** Whether two versions of a series' rule, which starts at `start`, choose
+ * the same weekdays. Compared in local days, so that a rule that only
+ * gained its time zone (see withLocalTime) counts as the same. */
+export function sameWeekdays(a: RecurrenceRule | undefined, b: RecurrenceRule | undefined, start: Date): boolean {
+  // Weekly, every rule can be said in local days; every few weeks, not all
+  // can (see onClock), and which weeks doesn't matter here.
+  const days = (rule: RecurrenceRule | undefined) =>
+    rule?.freq === "WEEKLY" ? weekdaysOf(withLocalTime({ ...rule, interval: 1 }, start), null).join() : null;
+  return days(a) === days(b);
+}
+
+/** Whether two rules say the same, whatever order their fields are in. */
+function sameRule(a: RecurrenceRule, b: RecurrenceRule): boolean {
+  const fields = (rule: RecurrenceRule) =>
+    JSON.stringify(Object.entries(rule).filter(([, value]) => value !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
+  return fields(a) === fields(b);
+}
+
+/** Whether a daily or weekly rule has a zone before and none after. */
+function losesZone(before: RecurrenceRule, after: RecurrenceRule): boolean {
+  return keepsLocalTime(before) && keepsLocalTime(after) && zoneOf(before) !== undefined && zoneOf(after) === undefined;
+}
+
+/** A daily or weekly rule gaining its time zone, or losing it when that is
+ * undone. Undefined is no zone. */
+export interface ClockChange {
+  from: string | undefined;
+  to: string | undefined;
+}
+
+/**
+ * The change of clock from `before` to `after`, the rules of a series that
+ * starts at `from` before and at `to` after, when nothing else about the
+ * rule changed (its weekdays may be renamed along with it, see onClock).
+ * Null otherwise: the rule was then chosen, not carried along.
+ */
+export function clockChangeOnly(before: RecurrenceRule, after: RecurrenceRule, from: Date, to: Date): ClockChange | null {
+  const change = { from: zoneOf(before), to: zoneOf(after) };
+  if (!keepsLocalTime(before) || (change.from === undefined) === (change.to === undefined)) return null;
+  // The weekdays without a zone are those of the start without one.
+  const expected = onClock(before, change.to ? from : to, change.to);
+  return expected && sameRule(expected, after) ? change : null;
+}
+
+/** `rule` with a clock change made to another version of it, for a series
+ * whose start goes from `from` to `to`. A rule that isn't on the clock the
+ * change was made from keeps its own. */
+export function withClockChange(rule: RecurrenceRule, change: ClockChange, from: Date, to: Date): RecurrenceRule {
+  if (!keepsLocalTime(rule)) return from.getTime() === to.getTime() ? rule : followStart(rule, from, to);
+  if (zoneOf(rule) !== change.from) return rule;
+  return onClock(rule, change.to ? from : to, change.to) ?? rule;
+}
+
+/**
+ * A daily or weekly rule that keeps its local time all year: with this
+ * device's zone, if it has none. Without a zone it repeats at the same time
+ * in UTC, which is an hour off after the clocks change. `start` is the
+ * series' start as the rule was written for it.
+ *
+ * Returns the rule itself when there is nothing to add, which includes
+ * hourly and minutely rules, and the rare rule that can't be said in local
+ * days (see onClock).
+ */
+export function withLocalTime(rule: RecurrenceRule, start: Date | null): RecurrenceRule {
+  if (!keepsLocalTime(rule) || zoneOf(rule)) return rule;
+  const zone = patternZone(undefined);
+  // The start only matters for which days chosen weekdays are.
+  if (!start || Number.isNaN(start.getTime())) return rule.byDay?.length ? rule : { ...rule, tzid: zone };
+  return onClock(rule, start, zone) ?? rule;
+}
+
+/** `rule` repeating by another unit, for a series starting at `start`.
+ * Chosen weekdays belong to the unit they were chosen for: kept, they would
+ * silently leave days out of a daily or hourly repeat.
+ * Hours and minutes have no zone: on the night clocks go back, an hourly
+ * repeat on a wall clock misses an hour. */
+export function withUnit(rule: RecurrenceRule, freq: RecurrenceRule["freq"], start: Date | null): RecurrenceRule {
+  if (freq === rule.freq) return rule;
+  const calendar = (unit: RecurrenceRule["freq"]) => unit === "MONTHLY" || unit === "YEARLY";
+  const elapsed = freq === "HOURLY" || freq === "MINUTELY";
+  // A new monthly/yearly rule starts on the same date (that pattern needs
+  // no start to build). Its fields mean nothing to other units, nor theirs
+  // to it.
+  if (calendar(freq) || calendar(rule.freq)) {
+    return { ...withPattern(rule, elapsed ? {} : { tzid: patternZone(rule) }), freq };
+  }
+  const next: RecurrenceRule = { ...rule, freq };
+  delete next.byDay;
+  if (!elapsed) return withLocalTime(next, start);
+  delete next.tzid;
+  return next;
+}
+
+/**
+ * Where a daily or weekly series starts and ends when one of its
+ * occurrences is dragged. `next` is the series' own start (and end) moved by
+ * as much as the pointer. That isn't always where the series has to start
+ * for the `grabbed` occurrence to end up under the pointer: an hour is lost
+ * or gained when the clocks change between the two, or when the series gains
+ * its time zone by being moved. Returns `next`, corrected for that, with
+ * the rule it was corrected for: the start can end up where it was, with
+ * only the zone gained.
+ */
+export function startingUnderPointer<T extends { startTime: string; endTime?: string | null }>(
+  event: SeriesFields,
+  grabbed: Date,
+  next: T
+): T & { recurrence?: RecurrenceRule } {
+  const rule = event.recurrence;
+  if (!rule || !keepsLocalTime(rule)) return next;
+  const from = new Date(event.startTime);
+  const to = new Date(next.startTime);
+  const delta = to.getTime() - from.getTime();
+  const zone = zoneOf(movedWithStart(rule, from, to));
+  if (!delta || !zone) return next;
+
+  const own = zoneOf(rule);
+  const wall = (date: Date) => (own ? wallClockAsUtc(date, own).getTime() : date.getTime());
+  // Whole days: a time the clocks skipped is an hour late.
+  const days = Math.round((wall(grabbed) - wall(from)) / DAY_MS) * DAY_MS;
+  if (days === 0) return next;
+  const target = new Date(grabbed.getTime() + delta);
+  const start = instantFromWallClock(new Date(wallClockAsUtc(target, zone).getTime() - days), zone);
+  // Some times can't be reached: the second pass of a repeated hour, or a
+  // start in a skipped one. Then the start moves as it was asked to, so
+  // that a key press never leads back to where it came from.
+  const lands = instantFromWallClock(new Date(wallClockAsUtc(start, zone).getTime() + days), zone);
+  if (lands.getTime() !== target.getTime()) return next;
+  const correction = start.getTime() - to.getTime();
+  if (correction === 0) return next;
+  const corrected = (iso: string) => new Date(new Date(iso).getTime() + correction).toISOString();
+  // For the corrected start, which can be on another day.
+  const recurrence = start.getTime() === from.getTime() ? withLocalTime(rule, from) : movedWithStart(rule, from, start);
+  return {
+    ...next,
+    startTime: corrected(next.startTime),
+    ...(next.endTime ? { endTime: corrected(next.endTime) } : {}),
+    ...(recurrence !== rule ? { recurrence } : {}),
+  };
 }
 
 /**
@@ -1058,8 +1492,13 @@ const FALLBACK: Record<PatternKind, PatternKind[]> = {
 };
 
 /**
- * A monthly/yearly rule, carried over to a series that now starts at `to`
- * instead of `from`. The kind of pattern is kept: "the third Tuesday",
+ * A rule, carried over to a series that now starts at `to` instead of
+ * `from`. A daily or weekly one gains this device's time zone if it has
+ * none (see withLocalTime). A weekly one on just its start's day follows it:
+ * "every Friday", moved a day, becomes "every Saturday". Several chosen
+ * days stay as they are; see movedWithStart for moving those too.
+ *
+ * Of a monthly or yearly one, the kind of pattern is kept: "the third Tuesday",
  * moved to a Wednesday, becomes "the third Wednesday", so the start stays
  * an occurrence of its own series (rrule doesn't produce a start that
  * doesn't match, so it would otherwise vanish). A kind the new date
@@ -1071,7 +1510,12 @@ const FALLBACK: Record<PatternKind, PatternKind[]> = {
  * as they are rather than guessed at.
  */
 export function followStart(rule: RecurrenceRule, from: Date, to: Date): RecurrenceRule {
-  if (rule.freq !== "MONTHLY" && rule.freq !== "YEARLY") return rule;
+  if (rule.freq !== "MONTHLY" && rule.freq !== "YEARLY") {
+    if (from.getTime() === to.getTime()) return rule;
+    const local = withLocalTime(rule, from);
+    const days = rule.freq === "WEEKLY" ? usableRule(local).byDay : undefined;
+    return days?.length === 1 && days[0] === weekdayOn(from, zoneOf(local)) ? withDaysMoved(local, from, to) : local;
+  }
   const zone = patternZone(rule);
   const kind = repeatPatterns(rule.freq, from, zone).find((pattern) => usesPattern(rule, pattern))?.key;
   if (!kind) return rule;
@@ -1080,6 +1524,31 @@ export function followStart(rule: RecurrenceRule, from: Date, to: Date): Recurre
     [kind, ...FALLBACK[kind], "date"].map((key) => options.find((p) => p.key === key)).find(Boolean) ??
     options[0];
   return next && !usesPattern(rule, next) ? withPattern(rule, next.fields) : rule;
+}
+
+/** `rule` with its weekdays moved by as many days as from `from` to `to`.
+ * The rule itself when they stay the same. */
+function withDaysMoved(rule: RecurrenceRule, from: Date, to: Date): RecurrenceRule {
+  const days = usableRule(rule).byDay;
+  if (!days) return rule;
+  const zone = zoneOf(rule);
+  const byDay = shiftedDays(days, dayOn(to, zone) - dayOn(from, zone));
+  return byDay.join() === inWeekOrder(days).join() ? rule : { ...rule, byDay };
+}
+
+/**
+ * The rule of a series that is moved as a whole, on the timeline: every
+ * occurrence moves as far as the one that was picked up, so chosen weekdays
+ * move too. "Tuesday and Thursday", moved a day later, becomes "Wednesday
+ * and Friday". Otherwise as followStart.
+ *
+ * Every few weeks, a day that ends up in another week than the start falls
+ * in the series' own weeks instead: a rule can't say "this week's Saturday
+ * and next week's Monday, every two weeks".
+ */
+export function movedWithStart(rule: RecurrenceRule, from: Date, to: Date): RecurrenceRule {
+  if (!keepsLocalTime(rule) || from.getTime() === to.getTime()) return followStart(rule, from, to);
+  return withDaysMoved(withLocalTime(rule, from), from, to);
 }
 
 /** The calendar part of a monthly/yearly summary: "on the third Tuesday",
@@ -1102,15 +1571,18 @@ function describeCalendarPattern(recurrence: RecurrenceRule): string {
   return parts.join(" ");
 }
 
-/** Short human-readable summary of a recurrence rule, for display. */
-export function describeRecurrence(recurrence: RecurrenceRule): string {
-  const { freq, interval, byDay } = recurrence;
-  const calendar = freq === "MONTHLY" || freq === "YEARLY";
-  if (!calendar && byDay && byDay.length > 0) {
-    const isWeekdays = ["MO", "TU", "WE", "TH", "FR"].every((d) => byDay.includes(d as Weekday)) && byDay.length === 5;
-    if (isWeekdays) return "Repeats every weekday";
-    return `Repeats weekly on ${byDay.join(", ")}`;
-  }
+/** The chosen weekdays, in words: "weekday", "Tuesday and Thursday". */
+function describeDays(days: Weekday[]): { names: string; areWeekdays: boolean } {
+  const areWeekdays = days.join() === WORKDAYS.join();
+  return { names: areWeekdays ? "weekday" : list(days.map((day) => WEEKDAY_NAMES[day])), areWeekdays };
+}
+
+/** Short human-readable summary of a recurrence rule, for display. With
+ * the series' `start`, a weekly one without chosen days names its day. */
+export function describeRecurrence(rule: RecurrenceRule, start?: Date): string {
+  // Older rules hold their days in UTC.
+  const recurrence = start ? withLocalTime(rule, start) : rule;
+  const { freq, interval } = recurrence;
   const unit: Record<RecurrenceRule["freq"], string> = {
     MINUTELY: "minute",
     HOURLY: "hour",
@@ -1119,11 +1591,25 @@ export function describeRecurrence(recurrence: RecurrenceRule): string {
     MONTHLY: "month",
     YEARLY: "year",
   };
-  const unitLabel = interval === 1 ? unit[freq] : `${unit[freq]}s`;
-  const every = interval === 1 ? `Repeats every ${unitLabel}` : `Repeats every ${interval} ${unitLabel}`;
-  const pattern = calendar ? describeCalendarPattern(recurrence) : "";
-  const described = pattern ? `${every} ${pattern}` : every;
+  const every = interval === 1 ? `every ${unit[freq]}` : `every ${interval} ${unit[freq]}s`;
+  let described = every;
+  if (freq === "MONTHLY" || freq === "YEARLY") {
+    const pattern = describeCalendarPattern(recurrence);
+    if (pattern) described = `${every} ${pattern}`;
+  } else {
+    const chosen = usableRule(recurrence).byDay;
+    const days = freq === "WEEKLY" ? weekdaysOf(recurrence, start ?? null) : chosen ? inWeekOrder(chosen) : [];
+    const { names, areWeekdays } = describeDays(days);
+    if (days.length > 0) {
+      // Every day or week, the days say it all.
+      if (interval === 1 && (freq === "DAILY" || freq === "WEEKLY")) {
+        described = days.length === 7 ? "every day" : `every ${names}`;
+      } else {
+        described = `${every}${freq === "WEEKLY" ? "" : ", only"} on ${areWeekdays ? "weekdays" : names}`;
+      }
+    }
+  }
   return recurrence.until
-    ? `${described} until ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(recurrence.until))}`
-    : described;
+    ? `Repeats ${described} until ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(recurrence.until))}`
+    : `Repeats ${described}`;
 }

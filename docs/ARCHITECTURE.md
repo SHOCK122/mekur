@@ -236,7 +236,8 @@ What exists today:
    network.
 2. **Event data, read-only** -- the last synced, decrypted event list is
    cached in `localStorage`. If loading fails, the cached copy is shown
-   with an offline notice.
+   with an offline notice. If the server refuses the session instead, the
+   page says that it has ended and offers to sign in again.
 
 What does **not** exist: offline *edits*. An earlier version of this
 document described a mutation queue (`mutationQueue.ts`, `sync.ts`); that
@@ -275,7 +276,10 @@ device, so removing them would lose them.
   network, crypto and pure logic (timeline geometry, recurrence,
   fractional ranks); `hooks/useEvents` for loading and mutations;
   components that only decide what to show.
-- The timeline is the only view. Every event action -- edit, repeat,
+- The timeline is the main view, with a list of today's items beside it
+  (`TaskList`). What is on the list is worked out on the client
+  (`lib/taskList.ts`), like everything else about when events happen.
+  Every event action -- edit, repeat,
   skip/restore or move one occurrence, share, delete, or remove a view-only event
   from your own schedule -- is reachable from the event's edit panel.
 - Native iOS/Android would start as the same PWA in Capacitor, with a

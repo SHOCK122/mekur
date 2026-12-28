@@ -33,7 +33,26 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 3rem 1.25rem;
+  /* The sides in px and vw, so that larger text doesn't take room from the
+     content. */
+  padding: clamp(1.25rem, 6vw, 3rem) clamp(12px, 4vw, 64px);
+}
+
+/* The timeline grows with the window. Everything that is read or filled in
+   stays at --readable-width, along the same left edge. */
+.app-authenticated {
+  --readable-width: 35rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-header,
+.session-ended,
+.schedule > .offline-banner,
+.schedule > .empty-state,
+.schedule > .event-form,
+.schedule > .auth-error {
+  max-width: var(--readable-width);
 }
 
 h1 {
@@ -139,9 +158,8 @@ button[aria-disabled="true"]:not(.header-link) {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 2rem;
+  padding: clamp(12px, 3vw, 32px);
   width: 100%;
-  max-width: 560px;
 }
 
 /* minmax(0, ...) rather than 1fr: a bare 1fr can't shrink below its
@@ -151,9 +169,31 @@ button[aria-disabled="true"]:not(.header-link) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
-  padding-bottom: 1.5rem;
-  margin-bottom: 1.5rem;
-  border-bottom: 1px solid var(--border);
+  margin-top: 1.25rem;
+}
+
+.event-form-dialog {
+  margin: 0;
+}
+
+.event-form-dialog h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.added-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  /* Always there, so the page doesn't move when it is filled. */
+  min-height: 1.75rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.added-note p {
+  margin: 0;
 }
 
 .repeat-toggle {
@@ -201,10 +241,44 @@ button[aria-disabled="true"]:not(.header-link) {
   grid-column: 1 / -1;
 }
 
+.repeat-days {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.9rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.repeat-days legend {
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.repeat-days label {
+  flex-direction: row;
+  align-items: center;
+  min-height: 1.75rem;
+  color: var(--text);
+}
+
+.recurrence-fields [role="status"] p {
+  margin: 0.4rem 0 0;
+}
+
 .inline-label {
   display: flex;
   flex-direction: column;
+  max-width: 100%;
   gap: 0.3rem;
+}
+
+.inline-label select {
+  min-width: 0;
 }
 
 .inline-label select,
@@ -223,7 +297,8 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-top: 0.15rem;
 }
 
-.offline-banner {
+.offline-banner,
+.session-ended {
   background: #fff7e6;
   color: #8a5a00;
   border: 1px solid #f0dca3;
@@ -231,6 +306,14 @@ button[aria-disabled="true"]:not(.header-link) {
   padding: 0.5rem 0.75rem;
   font-size: 0.85rem;
   margin: 0 0 1rem;
+}
+
+.session-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .empty-state {
@@ -266,12 +349,12 @@ button[aria-disabled="true"]:not(.header-link) {
 
 .app-header {
   width: 100%;
-  max-width: 560px;
   margin-bottom: 1.25rem;
 }
 
 .app-header-identity {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.75rem;
 }
@@ -282,13 +365,15 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 .app-header-user {
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: 0.85rem;
 }
 
 .app-header-actions {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0 1rem;
   margin-top: 0.35rem;
 }
 
@@ -389,6 +474,7 @@ button[aria-disabled="true"]:not(.header-link) {
 .share-form,
 .join-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
@@ -397,6 +483,10 @@ button[aria-disabled="true"]:not(.header-link) {
 .share-form .inline-label,
 .join-form .inline-label {
   flex: 1;
+}
+
+.join-form .inline-label {
+  flex-basis: min(9rem, 100%);
 }
 
 .share-code-value {
@@ -440,9 +530,128 @@ button[aria-disabled="true"]:not(.header-link) {
 
 /* ---- Timeline ---- */
 
+/* The list beside the timeline when both have room, otherwise above it.
+   Measured on the space there is, in rem, so larger text stacks sooner. */
+.schedule-views {
+  container-type: inline-size;
+}
+
+.schedule-views-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.task-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.task-list h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.task-list-date {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.task-list-empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* Above the timeline it scrolls by itself, so that the timeline is never
+   far down. */
+.task-list ul {
+  max-height: min(14rem, 40vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.task-list li {
+  /* Rows out of sight cost nothing to draw. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 2.5rem;
+}
+
+.task-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.task-list li button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  align-items: baseline;
+  text-align: start;
+  font-weight: 400;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+.task-list li button:hover {
+  background: var(--bg);
+}
+
+.task-list li button:focus-visible {
+  /* Inside the row, where nothing cuts it off. */
+  outline-offset: -2px;
+}
+
+.task-list-time {
+  /* Room for the longest time, so that titles line up. */
+  flex: 0 1 10.5rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-list-title {
+  flex: 1 1 6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 50rem) {
+  .schedule-views-grid {
+    grid-template-columns: 18rem minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  /* As tall as the timeline, whatever is on it. */
+  .task-list {
+    contain: size;
+  }
+
+  .task-list ul {
+    max-height: none;
+  }
+
+  /* The time above the title: side by side, neither has room. */
+  .task-list-time,
+  .task-list-title {
+    flex-basis: 100%;
+  }
+}
+
 .timeline {
   width: 100%;
-  max-width: 900px;
 }
 
 .timeline-controls {
@@ -455,6 +664,7 @@ button[aria-disabled="true"]:not(.header-link) {
 
 .timeline-control-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
 }
@@ -815,8 +1025,6 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 .important-star {
-  /* Logical, so the gap stays between star and name when vertical layouts
-     set the name sideways. */
   margin-inline-end: 0.2rem;
 }
 
@@ -1020,17 +1228,124 @@ button[aria-disabled="true"]:not(.header-link) {
   text-align: right;
 }
 
-.timeline-vertical.direction-reverse .event-modal-label {
-  top: auto;
-  bottom: 0;
+/* ---- Names beside a vertical timeline ---- */
+
+/* Over the scrolling stack rather than in it, so names stay in view when it
+   scrolls sideways. */
+.timeline-names {
+  position: absolute;
+  top: 0;
+  z-index: 5;
+  /* A press between the names is one on the timeline. */
+  pointer-events: none;
 }
 
-/* In vertical layouts the name runs along the time axis, as it does in
-   horizontal ones, so it is one line thick and stays inside its lane.
-   Written across, a name wider than a lane covered the names in the
-   neighbouring lanes. */
-.timeline-vertical .event-modal-label {
-  writing-mode: vertical-rl;
+.timeline-names-covering {
+  background: var(--surface);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: pan-x;
+}
+
+.name-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.names-from-right .name-lines {
+  left: auto;
+  right: 0;
+}
+
+/* 5.02:1 on the timeline; lines that carry meaning need 3:1. */
+.name-lines path {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.timeline-name {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 0;
+  /* Moving one never lays out the others. */
+  contain: layout style;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.names-from-right .timeline-name {
+  left: 0;
+  right: 20px;
+  justify-content: flex-end;
+}
+
+.timeline-name .event-modal-label {
+  position: static;
+  display: block;
+  max-width: 100%;
+  min-height: 24px;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--surface);
+  pointer-events: auto;
+}
+
+/* In full, over the names around it. */
+.timeline-name:hover,
+.timeline-name:focus-within {
+  z-index: 1;
+}
+
+.timeline-name .event-modal-label:hover,
+.timeline-name .event-modal-label:focus-visible {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* No room: only for screen readers, until it gets focus and with it room. */
+.timeline-name-left-out {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The event itself is what is dragged and clicked, not only its name. */
+.timeline-vertical .event-modal {
+  cursor: pointer;
+}
+
+.timeline-vertical .event-modal-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+@media (forced-colors: active) {
+  .name-lines path {
+    stroke: CanvasText;
+  }
+
+  .timeline-viewport .event-modal-fill::before,
+  .event-modal-moment .event-modal-fill {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  /* Fills are dropped here, which left events without a shape. The outline
+     stays in the event's lane. */
+  .event-modal:not(.event-modal-moment) .event-modal-fill {
+    inset: 0 !important;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
 }
 
 /* Labels sit above the fills of neighbouring events so an extended name
@@ -1073,10 +1388,6 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 /* ---- Full-bleed timeline ---- */
-
-.timeline {
-  max-width: none;
-}
 
 .timeline-viewport {
   height: min(60vh, 520px);
@@ -1239,7 +1550,7 @@ button[aria-disabled="true"]:not(.header-link) {
 .error-notice,
 .unreadable-events {
   width: 100%;
-  max-width: 560px;
+  max-width: 35rem;
   margin-bottom: 1.25rem;
   padding: 1rem;
   background: var(--surface);

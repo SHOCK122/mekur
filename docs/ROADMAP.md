@@ -44,7 +44,7 @@ In December 2026 the product direction was written down in
 combining a to-do list, a calendar and a planner. Its priorities set the
 order of the open work below:
 
-1. **Tasks MVP**, web only, target 2027-01-22 (missing it is fine).
+1. **Tasks MVP**, web only, target mid-February 2027 (missing it is fine).
 2. **Phase 9**: sync efficiency and offline writes.
 3. **Floating task list and timed reminders.**
 4. **Mobile, desktop and watch apps.**
@@ -463,8 +463,8 @@ worth of dead code and fixes what the model switch broke.
         everyone sharing the event sees the same instants. Rules without
         one run in UTC exactly as before -- adding a zone to existing
         series would move their post-DST occurrences by an hour and orphan
-        their skipped dates. DST drift for plain daily/weekly repeats
-        remains, under "Timezone edge cases" in the backlog. Privacy note:
+        their skipped dates. (Daily and weekly repeats have a zone too
+        since #96, below.) Privacy note:
         the zone travels inside the encrypted content, so the server
         learns nothing, but everyone the event is shared with learns the
         time zone it was set in -- inherent in "09:00 on the first Monday,
@@ -591,9 +591,65 @@ worth of dead code and fixes what the model switch broke.
         spreading. Raised but not a bug: calendar filters on a daily rule
         are dropped by expansion, so such a series moves like a plain
         daily one.
-      - Known limitation: a daily, hourly or minutely series with chosen
+      - Known limitation: an hourly or minutely series with chosen
         weekdays that repeats every few units leaves its exceptions where
         they are, since its phase doesn't follow weeks.
+- [x] **Daily and weekly repeats keep their local time** (#96). They store
+      `tzid` too, so "every day at 07:00" stays at 07:00 when the clocks
+      change. Hourly and minutely repeats have no zone: on a wall clock
+      they would lose an hour on the night clocks go back.
+      - A series saved without a zone gains this device's when its repeat
+        or start is edited, in the panel or on the timeline
+        (`withLocalTime`, `followStart`). Until then it stays as it was.
+      - Its skips and moves go along with their occurrences, also when the
+        start stays or something else about the repeat changes. Moved
+        occurrences stay at the times they were moved to.
+      - Chosen weekdays were read in UTC, and are renamed to the local days
+        they fell on. Exception: every few weeks, on days that end up in
+        different weeks than they were in together, can't be said in local
+        days, so such a rule stays without a zone. The editor never wrote
+        one.
+      - On the timeline the occurrence that was picked up stays under the
+        pointer, or moves one step per key press, and the start is worked
+        out from it (`startingUnderPointer`). Moving the start by the same
+        amount put it an hour off when the clocks change between the two.
+      - Known limitation: a monthly or yearly series still moves by the
+        pointer's distance, so an occurrence dragged across a change of
+        clocks can land an hour from where it was dropped.
+      - Known limitation: when a series starting in the hour the clocks skip
+        is moved, a skip on that one night doesn't go along.
+      - When another device changed the repeat meanwhile, only the zone is
+        added to it, or taken away by an undo; the rest of it stays
+        (`mergeChanges`).
+      - A local time the clocks skip moves forward (02:30 becomes 03:30),
+        as for monthly repeats. RFC 5545 says both that and to leave it
+        out; a daily reminder shouldn't vanish for a day.
+      - Expansion is compared with plain `rrule` for 1,500 random rules
+        (`recurrenceComparison.test.ts`).
+- [x] **Choose the days of a weekly repeat** (#97): seven checkboxes and a
+      "Weekdays" shortcut, writing `byDay`. At least one day stays chosen.
+      - If the start isn't on a chosen day, the event starts on the next one
+        and its end moves along; a note under the days says so
+        (`startingOnChosenDay`). The start field keeps what was typed, so
+        nothing changes while someone is still typing or choosing.
+        Removing the start's day from an existing "every few weeks" repeat
+        keeps the weeks it falls in. When two devices change the start and
+        the days apart, the merged series starts at its first occurrence.
+        A start that only moved to a new day isn't saved as if it was typed:
+        saving moves the times that are stored by then, so a time changed on
+        another device stays (`startingOnNewDays`).
+      - Moved on the timeline, every occurrence moves as far as the one
+        picked up, so the days move too: "Tuesday and Thursday" a day later
+        is "Wednesday and Friday" (`movedWithStart`). The keyboard announces
+        the new days. In the edit panel only a single day follows the start.
+      - Changing the unit drops the days.
+      - Descriptions use full day names, the interval and the end.
+      - Fixed along the way: a weekly rule with an empty list of days showed
+        every day.
+      - Known limitation: every few weeks, on days that no longer fall in
+        the same week (Monday to Sunday) once moved, the days after the
+        week's end land in the series' next weeks, not where they were
+        dropped. A rule can't say otherwise without its own week start.
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on
@@ -685,6 +741,11 @@ worth of dead code and fixes what the model switch broke.
       before this fix has them removed the next time the app opens signed
       out. Connections and blocks stay, because they exist only on the
       device.
+- [x] **Bug (#94): an ended session was reported as being offline.** A 401
+      for a signed-in request now shows "Your session has ended." with a
+      **Sign in again** button, whichever request finds out. The events
+      loaded before stay in view. Other server errors (429, 500) still show
+      the offline notice.
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was
@@ -706,16 +767,46 @@ worth of dead code and fixes what the model switch broke.
       start, also when the start is moved past the end, and one whose
       settings match no date before the end. The same check stops two
       devices' changes from adding up to one.
+- [x] **Bug (#175): other ways to lose an event the same way.**
+      - A series moved past its end on the timeline keeps one occurrence:
+        its end moves to the end of that day (`movedSeries`), which is
+        announced, and Undo puts it back. The edit form refuses this
+        instead, because there both values are in view.
+      - The last occurrence can't be skipped, only the series deleted. If
+        two devices skip the last two, the second one is told.
+      - A skip left from before **Repeat** was turned off no longer hides
+        the event.
+      - Series that already had no occurrence are listed under the timeline
+        with an **Open** button (`HiddenEvents.tsx`), so they can be
+        corrected or deleted. They are found on the device; nothing stored
+        is changed.
       - Not covered (#175): events saved this way before the fix, and series that
         lose their last occurrence on the timeline (see the known
         limitation about `until` above).
+- [x] **Bug (#177): moving an event on one device and changing its end on
+      another made it run for more than a day.** Each change was kept as it
+      was. Now an event that was moved keeps how long it lasts: the end
+      given on the other device moves along. When it isn't clear how long
+      it should last, such as when the start was changed on both, the
+      change isn't saved and the message says so.
+- [x] **Say when an added event is out of view** (#89). When its name can't
+      be seen on the timeline, a line under the form says when it is
+      ("Added for Wed 30 Dec, 09:00"), with a **Show** button that moves the
+      timeline there and focuses it. The timeline never moves by itself, so
+      someone adding several events keeps their place.
+      - Out of view also means hidden in a crowded stack, which is where a
+        new event starts: on top, furthest from the base.
+      - A repeating event counts as in view when any occurrence is.
+        Otherwise the line gives the first one.
+      - It is decided once, when the event is added. The line goes with the
+        next add, with Show, or when the event is moved or deleted.
 - [ ] How should a **view-only** event look on the timeline? Today it is
       indistinguishable apart from missing handles.
 - [ ] Confirm before deleting. "Delete" on a one-off event deletes it for
       everyone it's shared with, with no confirmation. Found in the
       Phase 7 review and left out of that PR.
 
-## Tasks MVP (target 2027-01-22, web only)
+## Tasks MVP (target mid-February 2027, web only)
 
 From `docs/PRODUCT.md`. Everything new lives inside encrypted event
 content or the encrypted keyring: the server must learn nothing it doesn't
@@ -758,6 +849,37 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Simplification: text is always formatted in the Gregorian calendar,
         because the lines are at the starts of its months and years. On the
         night clocks go back, the repeated hour's two labels read the same.
+- [x] **A timeline as wide as the window** (#119), in every layout, with a
+      margin of 12 to 64px. The header, forms and messages stay at most
+      35rem wide, along the same left edge. On phones the margins and the
+      card's padding are smaller, which gives the timeline about 330px instead of
+      284px at 390px.
+- [x] **Click an empty spot to add an event** (#120). A click or tap opens
+      the new-event form in a dialog, starting at that time, rounded to the
+      zoom's keyboard step by the local clock (at most whole days). Nothing
+      is saved until it is confirmed. **New event** above the timeline does
+      the same without a pointer, starting in the middle of the view.
+      - A press that moves up to 4px (10px for a finger) is a click, further
+        is panning (`isClick`).
+      - The dialog and the form on the page share what is typed, but not the
+        start, so the one on the page keeps following the clock.
+- [x] **Horizontal names beside vertical timelines** (#121), each joined by a
+      line to its event's start (`lib/timelineNames.ts`,
+      `TimelineNames.tsx`). This replaces the sideways names of Phase 8.
+      - Names that would overlap are moved apart along time by the least
+        squared distance that keeps them in time order (isotonic
+        regression), so lines never cross names or each other. Events in
+        progress come first, at the edge of the view.
+      - Names are in a layer over the stack, so they stay in view when it
+        scrolls sideways. They take up to 55% of the width, and long ones
+        are cut short until hovered or focused.
+      - Lanes and events are at least 24px, only enough to hit. The event
+        itself can be dragged and clicked, not just its name.
+      - When there are more names than fit, the lowest ranked are left out
+        and a note says how many. They stay in the page for screen readers
+        and the keyboard, and get room when focused.
+      - Dragging an event no longer opens it when let go, in any layout.
+      - In forced colours, events have an outline in every layout.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to
@@ -780,8 +902,19 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").
-- [ ] **A plain task list beside the timeline**, ordered by priority and
-      urgency. (The floating version comes later.)
+- [x] **A plain task list beside the timeline** (#130): what is on today, in
+      time order. (Ordering by urgency is #136; the floating version comes
+      later.)
+      - What is on it (`lib/taskList.ts`, pure, with the day as input) is
+        separate from drawing it (`TaskList.tsx`). A row is one occurrence.
+        Its identity stays the same when it moves, and focus stays with it.
+      - The list comes before the timeline, on screen and for Tab: beside it
+        from 50rem of room, otherwise above it with its own scrolling.
+      - It is one Tab stop. The arrow keys, Home and End move within it.
+      - Today is looked at every second (`useToday`), which also covers
+        sleep and a changed clock or time zone.
+      - A continuous item stays on the list after the day it started. Of a
+        repeating one, only today's starts are listed.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
@@ -901,14 +1034,19 @@ re-decrypted.
       - Validation issues have different codes, extra fields and wording.
         `path` and `message`, all the web client reads, are unchanged in
         shape and now documented in `openapi.ts`.
-- [ ] `vite-plugin-pwa` 1 -> 2 (moderate, in its `workbox-build` /
-      `glob` / `minimatch` dependencies). Build-time only; nothing from it
-      ships to users. Major upgrade.
+- [x] `vite-plugin-pwa` 1 -> 2. The built app is byte-for-byte the same,
+      and the app shell still loads offline.
+      - **The moderate advisories it was meant to clear remain**, in its
+        `workbox-build` / `glob` / `minimatch` dependencies: 2.0.0 still
+        uses `workbox-build` 7.4.1, the newest release, which needs `glob`
+        11. They go away once `workbox-build` moves to a fixed `glob`.
+        Build-time only: `glob` and `minimatch` don't ship to users, and
+        `npm audit --omit=dev` doesn't list them.
 
 ## Backlog (optional, deliberately deferred)
 
 - CalDAV import/export; Google/Microsoft sync (off by default)
-- Timezone edge cases (DST transitions), i18n
+- i18n
 - Native push (with the mobile apps, above)
 - Background job queue -- nothing is slow enough to need one yet
 - Advertising, the last priority: opt-in, shopping lists only, users

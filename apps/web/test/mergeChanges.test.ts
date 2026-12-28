@@ -30,6 +30,46 @@ describe("mergeChanges", () => {
     expect(both(dentist, { endTime: undefined }, { important: true }).endTime).toBeUndefined();
   });
 
+  describe("one device changes the start, the other the end", () => {
+    // 9:00 to 10:00 on the 4th.
+    const base = { ...dentist, startTime: day(4), endTime: day(4, 10) };
+    const moment = { ...dentist, startTime: day(4), endTime: undefined };
+    const times = ({ startTime, endTime }: EventContent) => [startTime, endTime];
+
+    it("moves an end changed here along with an event moved elsewhere", () => {
+      for (const d of [3, 5]) {
+        const moved = { startTime: day(d), endTime: day(d, 10) };
+        expect(times(both(base, moved, { endTime: day(4, 11) }))).toEqual([day(d), day(d, 11)]);
+        expect(times(both(moment, { startTime: day(d) }, { endTime: day(4, 11) }))).toEqual([day(d), day(d, 11)]);
+        expect(times(both(base, moved, { endTime: undefined }))).toEqual([day(d), undefined]);
+      }
+    });
+
+    it("moves an end given elsewhere along with a moment moved here", () => {
+      expect(times(both(moment, { endTime: day(4, 10) }, { startTime: day(3) }))).toEqual([day(3), day(3, 10)]);
+      const movedToo = { startTime: day(5), endTime: day(5, 10) };
+      expect(times(both(moment, movedToo, { startTime: day(3) }))).toEqual([day(3), day(3, 10)]);
+    });
+
+    it("keeps both when only one edge was changed on each", () => {
+      expect(times(both(base, { startTime: day(4, 8) }, { endTime: day(4, 11) }))).toEqual([day(4, 8), day(4, 11)]);
+      expect(times(both(base, { endTime: day(4, 11) }, { startTime: day(4, 8) }))).toEqual([day(4, 8), day(4, 11)]);
+    });
+
+    it("refuses when it can't tell how long the event should last", () => {
+      // Moved there, while its start was changed here.
+      const moved = { startTime: day(5), endTime: day(5, 10) };
+      expect(() => both(base, moved, { startTime: day(4, 8) })).toThrow(ChangedElsewhereError);
+      // Moved and made longer there, while its end was changed here.
+      expect(() => both(base, { startTime: day(3), endTime: day(3, 15) }, { endTime: day(4, 11) })).toThrow(ChangedElsewhereError);
+    });
+
+    it("takes the whole move made here", () => {
+      const mine = { startTime: day(5), endTime: day(5, 10) };
+      expect(both(base, { startTime: day(3), endTime: day(3, 10) }, mine)).toMatchObject(mine);
+    });
+  });
+
   it("keeps skips made on both devices, and restores only the one restored here", () => {
     const base = { ...standup, skippedOccurrences: [day(2), day(3)] };
     const skip = { skippedOccurrences: withSkippedOccurrence(base.skippedOccurrences, new Date(day(4))) };
@@ -70,7 +110,7 @@ describe("mergeChanges", () => {
     const result = both(monthly, { recurrence: { ...monthly.recurrence!, until } }, mine);
     expect(result.recurrence).toEqual({ ...mine.recurrence, until });
     expect(both(monthly, { recurrence: undefined }, mine).recurrence).toBeUndefined();
-    expect(both(monthly, { recurrence: { freq: "WEEKLY", interval: 1 } }, mine).recurrence).toEqual({ freq: "WEEKLY", interval: 1 });
+    expect(both(monthly, { recurrence: { freq: "WEEKLY", interval: 1 } }, mine).recurrence).toMatchObject({ freq: "WEEKLY", interval: 1 });
   });
 
   it("uses a repeat chosen here together with a new start", () => {
@@ -81,7 +121,7 @@ describe("mergeChanges", () => {
 
   it("refuses what no longer makes sense", () => {
     // The end set here is before the start set there.
-    expect(() => both(dentist, { startTime: day(1, 12), endTime: day(1, 13) }, { endTime: day(1, 11) })).toThrow(ChangedElsewhereError);
+    expect(() => both(dentist, { startTime: "2026-08-01T09:50:00.000Z" }, { endTime: "2026-08-01T09:30:00.000Z" })).toThrow(ChangedElsewhereError);
     // The repeat was made to end there, before the start set here.
     const ends = { recurrence: { ...standup.recurrence!, until: day(3, 23) } };
     const later = { startTime: day(5), endTime: day(5, 10) };
@@ -95,5 +135,20 @@ describe("mergeChanges", () => {
       expect(() => both(standup, { recurrence: undefined }, mine)).toThrow(ChangedElsewhereError);
       expect(both(standup, { recurrence: { freq: "DAILY", interval: 3 } }, mine)).toMatchObject(mine);
     }
+  });
+
+  it("refuses skips on both devices that leave no occurrence", () => {
+    const two = { ...standup, recurrence: { ...standup.recurrence!, until: day(2, 23) } };
+    const skip = (d: number) => ({ skippedOccurrences: [day(d)] });
+    expect(both(two, {}, skip(1)).skippedOccurrences).toEqual([day(1)]);
+    expect(() => both(two, skip(2), skip(1))).toThrow(ChangedElsewhereError);
+  });
+
+  it("keeps a repeat changed elsewhere when the series is dragged past its end here", () => {
+    const two = { ...standup, recurrence: { ...standup.recurrence!, until: day(2, 23) } };
+    const mine = drag(two, day(5), day(5, 10));
+    expect(mine.recurrence!.until).not.toBe(day(2, 23));
+    const longer = { freq: "DAILY" as const, interval: 2, until: day(9, 23) };
+    expect(both(two, { recurrence: longer }, mine)).toMatchObject({ startTime: day(5), recurrence: longer });
   });
 });

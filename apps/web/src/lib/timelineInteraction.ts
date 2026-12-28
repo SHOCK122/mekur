@@ -1,10 +1,10 @@
+import type { RecurrenceRule } from "@schedule-app/shared";
 import { rankBetween } from "./fractionalRank.js";
 import { occupiedUntil } from "./timeline.js";
 import type { Orientation, Viewport, Placement, Placeable } from "./timeline.js";
 import {
-  exceptionsFollowingStart,
   findOverride,
-  followStart,
+  movedSeries,
   withOverride,
   withoutOverride,
   type SeriesFields,
@@ -270,6 +270,46 @@ export function keyboardStepMs(spanMs: number): number {
   return step;
 }
 
+/** How far a press may move, in px, and still be a click. Further, and it
+ * is a drag. A finger is less steady than a mouse. */
+export function isClick(deltaX: number, deltaY: number, pointerType: string): boolean {
+  return Math.hypot(deltaX, deltaY) <= (pointerType === "mouse" ? 4 : 10);
+}
+
+/** The time at a point on the canvas, `x` and `y` from its top left. */
+export function timeAtPoint(
+  x: number,
+  y: number,
+  orientation: Orientation,
+  viewport: Viewport,
+  viewStartMs: number,
+  spanMs: number
+): number {
+  const fromLeading = timeDeltaFromDrag(x, y, orientation, viewport, spanMs);
+  return viewStartMs + (orientation.direction === "forward" ? fromLeading : spanMs + fromLeading);
+}
+
+/**
+ * The nearest round local time, in steps that suit the zoom: those of
+ * keyboardStepMs, up to whole days. By the local clock, so that days start
+ * at midnight and the steps are still round after a change of clocks.
+ */
+export function roundToZoom(timeMs: number, spanMs: number, timeZone: string): Date {
+  const seconds = keyboardStepMs(spanMs) / 1000;
+  const [smallestUnit, unitSeconds] =
+    seconds >= 86400
+      ? (["day", seconds] as const)
+      : seconds >= 3600
+        ? (["hour", 3600] as const)
+        : seconds >= 60
+          ? (["minute", 60] as const)
+          : (["second", 1] as const);
+  const rounded = Temporal.Instant.fromEpochMilliseconds(Math.round(timeMs))
+    .toZonedDateTimeISO(timeZone)
+    .round({ smallestUnit, roundingIncrement: seconds / unitSeconds });
+  return new Date(rounded.epochMilliseconds);
+}
+
 /**
  * The rank that moves an event one place up (+1) or down (-1) in priority,
  * and the event it passes.
@@ -356,6 +396,10 @@ export interface TimelineChange {
   /** Absent for open-ended. */
   endTime?: string;
   rank?: string;
+  /** The series' rule, when these times were worked out for one that has
+   * gained its time zone (startingUnderPointer). Otherwise it follows the
+   * start. */
+  recurrence?: RecurrenceRule;
 }
 
 /** The fields a timeline change can touch. */
@@ -377,9 +421,11 @@ const CHANGED_FIELDS = [
  * monthly/yearly pattern follows a moved start ("the third Tuesday",
  * dragged a day later, becomes "the third Wednesday"), exactly as in the
  * editor; otherwise the moved start wouldn't be an occurrence of its own
- * series and would vanish mid-drag. Skips and moves follow too
+ * series and would vanish mid-drag. Chosen weekdays move along too
+ * (movedWithStart). A daily or weekly series gains its time zone, if it had
+ * none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
- * them.
+ * them. Moved past its end, a series keeps one occurrence (movedSeries).
  *
  * With an `occurrence` (its recurrenceId), only that occurrence moves:
  * the times become its override, and an override that lands back exactly
@@ -405,9 +451,8 @@ export function applyTimelineChange<T extends TimelineFields>(
     return { ...ranked, occurrenceOverrides };
   }
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
-  if (!event.recurrence || change.startTime === event.startTime) return moved;
-  const recurrence = followStart(event.recurrence, new Date(event.startTime), new Date(change.startTime));
-  return { ...moved, ...exceptionsFollowingStart(event, change.startTime, recurrence), recurrence };
+  if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;
+  return { ...moved, ...movedSeries(event, change.startTime, change.recurrence) };
 }
 
 /** The times one occurrence has: where it was moved to, or else where the

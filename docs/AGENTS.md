@@ -19,12 +19,14 @@ until #N is closed as completed.
 
 **In what order:**
 
-1. `bug`
-2. `approved`
-3. `claude`
+1. features, meaning issues without the `bug` label: `approved` first, then
+   `claude`
+2. `bug`
 
-Oldest first within each label. Dependabot security updates come before
-all of these (see "Dependabot PRs" below).
+Oldest first within each. A broken `main`, critical and high security
+updates in production dependencies, and the builder's own unfinished PRs
+come before all of these, in every round
+(see "Urgent fixes" and "Dependabot PRs" below).
 
 **What it never merges:** changes touching any of these, which it labels
 `needs-human` and leaves for others to merge, after review (see
@@ -45,8 +47,10 @@ below), except for anything under "Always ask the owner first" in
 
 ## Nightly rounds
 
-Each night the review pipeline below repeats for up to three rounds, one
-issue per round. The tester then runs once.
+Each night the review pipeline below repeats for five rounds, one issue per
+round. More rounds follow while the usage allowance lasts, keeping 30% of
+it in reserve for the owner: at most twelve rounds a night. The tester then
+runs once.
 
 No new round starts, and the tester still runs, if:
 
@@ -134,9 +138,10 @@ Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
 |---|---|
 | The builder | Its own PRs and Dependabot's, except protected ones. |
 | Container Claude (the owner's session in the dev container) and the coordinator | Any reviewed PR, protected ones included. |
+| The outside reviewer (Cloud Claude) | PRs it has reviewed itself, once checks pass. Not anything waiting on an owner decision, `packages/crypto`, or changes to the project's rules: those are for the owner. |
 | The owner | Anything. |
 
-**Before container Claude or the coordinator merges:**
+**Before container Claude, the coordinator or the outside reviewer merges:**
 
 - CI is green on the latest commit and there are no conflicts.
 - No blocking finding or owner decision is open. "Always ask the owner
@@ -148,8 +153,9 @@ Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
   the latest commit. These PRs don't get the labels above. Nobody merges
   their own unreviewed work.
 - A comment on the PR says who is merging and what they checked, starting
-  "Merged by container Claude." or "Merged by the coordinator." Everyone
-  shares one GitHub account, so GitHub alone doesn't show who merged.
+  "Merged by container Claude.", "Merged by the coordinator." or "Merged by
+  Cloud Claude." Everyone shares one GitHub account, so GitHub alone
+  doesn't show who merged.
 
 Releases and deploys stay with the owner.
 
@@ -164,6 +170,9 @@ says which label is missing (`.github/workflows/review-gate.yml`):
 - A new commit, or reopening the PR, removes `outside-review-ok`, so the
   PR needs another review. The builder still clears the other review labels
   itself.
+
+The check fails until the PR is reviewed, so it isn't part of "CI is
+green": don't wait for it before reviewing.
 
 It catches mistakes, not a deliberate bypass: everyone shares one GitHub
 account, so it can't tell who added a label. *Planned: it doesn't block
@@ -210,7 +219,7 @@ pipeline as builder PRs, triaged by risk:
 
 | Kind | What happens |
 |---|---|
-| Security update | Handled first, ahead of `bug`. Same review. |
+| Security update | A critical or high one in a production dependency is handled first, ahead of all issues. Same review. |
 | Patch or minor, CI green | Guardian and security review; the builder merges once both approve. |
 | Major, CI green | As above, and the security review reads the release notes for breaking changes. |
 | Major, CI failing | The builder fixes the code on the PR (or, if the fix is large, opens an issue and links it), then the same review. |
@@ -288,7 +297,7 @@ When an agent turns exported user feedback into an issue or a comment:
 | Label | Meaning |
 |---|---|
 | `claude` | A task for the builder. Applied by the "Task for the builder" issue form. |
-| `bug` | A bug with a reproduction. Highest priority for the builder. |
+| `bug` | A bug with a reproduction. The builder takes these after the features. |
 | `approved` | The owner has approved it for building. Ahead of plain `claude`. |
 | `proposal` | A suggestion from an agent, waiting for the owner. Not picked up. |
 | `user-feedback` | Comes from users' in-app feedback, paraphrased (see "User feedback"). |
