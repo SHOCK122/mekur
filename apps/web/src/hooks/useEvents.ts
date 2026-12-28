@@ -87,7 +87,7 @@ export function useEvents(session: Session): EventsState {
       }
       setEvents(list.events);
       setUnreadable(list.unreadable);
-      saveEventCache(session.userId, list.events);
+      saveEventCache(session.userId, list.events, list.tags);
       setOffline(false);
     } catch (err) {
       // `sessionEnded` says what is wrong. The network works.

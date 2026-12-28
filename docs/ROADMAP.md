@@ -908,6 +908,11 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       for anything but an event says so in `itemKind`. This version knows no
       kinds yet. It keeps such entries, and asks people to update for such
       invitations and codes. Needed before goals and the check-off file.
+- [x] **Private details in the keyring** (#137): each event can have tags and
+      a parent there, and there is a list of tags. Nothing shows them yet.
+      They sync, are in the offline copy, and are never shared. The list is
+      an entry of its own kind, because devices from before this version
+      erase anything beside the entries.
 - [ ] **One item model.** Start, end and repeat all optional. No times is a
       goal; start with no end is a moment (above); start and end is an
       event. Items can have a deadline.

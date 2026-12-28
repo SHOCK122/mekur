@@ -61,9 +61,14 @@ export async function sendInvite(
   target: ResolvedTarget,
   capability: { eventId: string; viewToken: string; editToken?: string; eventKey: string }
 ): Promise<void> {
+  // Named one by one: a keyring entry also holds the sender's own details.
+  const { eventId, viewToken, editToken, eventKey } = capability;
   const invite: InvitePayload = {
     kind: "event-invite",
-    ...capability,
+    eventId,
+    viewToken,
+    ...(editToken ? { editToken } : {}),
+    eventKey,
     viaCode: target.viaCode,
     ...(target.viaCode ? {} : { fromDisplayName: session.username, fromUsername: session.username }),
   };

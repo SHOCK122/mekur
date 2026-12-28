@@ -1,6 +1,13 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
 import { EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
+import {
+  changedDetails,
+  changedTags,
+  readTags,
+  type ItemDetails,
+  type TagDefinition,
+} from "./itemDetails.js";
 import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
 
@@ -26,11 +33,45 @@ export interface KeyringEntry extends HasItemKind {
    * per-user, so an event can be shared without sharing anything else. */
   eventKey: string;
   addedAt: string;
+  /** How this person organises the event. Private: read it with readDetails,
+   * and never put it in anything that is shared. */
+  details?: unknown;
+}
+
+/**
+ * The person's tags are kept in an entry of their own kind. Beside the
+ * entries they would be lost as soon as a device still running a version
+ * from before #137 saved the keyring: it writes back the entries and nothing
+ * else. The id isn't an event's. It is there because older versions expect
+ * every entry to have one.
+ */
+const TAGS_KIND = "tags";
+interface TagsEntry extends HasItemKind {
+  itemKind: typeof TAGS_KIND;
+  eventId: string;
+  tags: unknown;
+}
+
+function isTagsEntry(entry: unknown): entry is TagsEntry {
+  return typeof entry === "object" && entry !== null && (entry as HasItemKind).itemKind === TAGS_KIND;
 }
 
 export interface Keyring {
   entries: KeyringEntry[];
   version: number;
+  /** What a newer version keeps beside the entries. Never used here, and
+   * always written back. */
+  unknown?: Record<string, unknown>;
+}
+
+/** What is encrypted. Throws rather than guess: a keyring taken to be empty
+ * would be saved as one, and every event in it lost. */
+function readContents(raw: unknown): Pick<Keyring, "entries" | "unknown"> {
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    const { entries = [], ...unknown } = raw as { entries?: unknown };
+    if (Array.isArray(entries)) return Object.keys(unknown).length > 0 ? { entries, unknown } : { entries };
+  }
+  throw new Error("Your keyring can't be read, so nothing was changed. Reload the page to update the app.");
 }
 
 /**
@@ -50,11 +91,7 @@ export function clearKeyringCache(): void {
 export async function loadKeyring(session: Session): Promise<Keyring> {
   const body = await apiFetch(session, "/keyring");
   const keyring: Keyring = body.keyring
-    ? {
-        entries:
-          decryptEnvelope<{ entries: KeyringEntry[] }>(body.keyring, session.encryptionKey).entries ?? [],
-        version: body.version,
-      }
+    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version }
     : { entries: [], version: 0 };
   cache = { token: session.token, keyring };
   return keyring;
@@ -92,13 +129,13 @@ export async function mutateKeyring(
   for (let attempt = 0; attempt < attempts; attempt++) {
     const current = await loadKeyring(session);
     const entries = await mutate(current.entries);
-    const envelope = encryptEnvelope({ entries }, session.encryptionKey, "keyring");
+    const envelope = encryptEnvelope({ ...current.unknown, entries }, session.encryptionKey, "keyring");
     try {
       const body = await apiFetch(session, "/keyring", {
         method: "PUT",
         body: { envelope, expectedVersion: current.version },
       });
-      cache = { token: session.token, keyring: { entries, version: body.version } };
+      cache = { token: session.token, keyring: { ...current, entries, version: body.version } };
       return entries;
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) throw err;
@@ -160,6 +197,45 @@ export function isPresentable(entry: KeyringEntry): boolean {
 
 export async function removeKeyringEntry(session: Session, eventId: string): Promise<void> {
   await mutateKeyring(session, (entries) => entries.filter((e) => !isEntryFor(e, eventId)));
+}
+
+/**
+ * Changes how this person organises an event. `change` gets what is stored
+ * now, and can be called again if another device saves at that moment, so it
+ * must change only what the person changed.
+ */
+export async function changeItemDetails(
+  session: Session,
+  eventId: string,
+  change: (details: ItemDetails) => ItemDetails
+): Promise<void> {
+  await mutateKeyring(session, (entries) => {
+    if (!entries.some((e) => isEntryFor(e, eventId))) throw new Error("This event is no longer on your schedule.");
+    return entries.map((entry) => {
+      if (!isEntryFor(entry, eventId)) return entry;
+      const { details: stored, ...rest } = entry;
+      const details = changedDetails(stored, change);
+      return details === undefined ? rest : { ...rest, details };
+    });
+  });
+}
+
+export function tagsIn(keyring: Keyring): TagDefinition[] {
+  return readTags((keyring.entries as unknown[]).find(isTagsEntry)?.tags);
+}
+
+/** Changes the person's tags. As with changeItemDetails, `change` may run
+ * more than once. */
+export async function changeTags(
+  session: Session,
+  change: (tags: TagDefinition[]) => TagDefinition[]
+): Promise<void> {
+  await mutateKeyring(session, (entries) => {
+    const existing = (entries as unknown[]).find(isTagsEntry);
+    const before = existing ?? { itemKind: TAGS_KIND, eventId: TAGS_KIND, tags: [] };
+    const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
+    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  });
 }
 
 export function newEventKey(): string {

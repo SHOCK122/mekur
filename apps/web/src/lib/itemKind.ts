@@ -11,6 +11,6 @@ export interface HasItemKind {
 
 /** Whether it is for an event, the only kind this version knows. If not,
  * only a newer version may read, change or remove it. */
-export function isForEvent(thing: HasItemKind): boolean {
-  return thing.itemKind === undefined;
+export function isForEvent(thing: unknown): boolean {
+  return typeof thing === "object" && thing !== null && (thing as HasItemKind).itemKind === undefined;
 }
