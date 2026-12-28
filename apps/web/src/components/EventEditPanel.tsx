@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_OCCURRENCE_OVERRIDES, START_FIELDS, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
+import { mayCheckOff, VIEW_ONLY } from "../lib/checkoffs.js";
 import { hasStart } from "../lib/eventContent.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { ModalDialog } from "./ModalDialog.js";
@@ -30,6 +31,10 @@ interface EventEditPanelProps {
   /** Given only what was changed, and the event as the panel shows it: as it
    * was when it opened, with what was saved since. Resolves true once saved. */
   onSave: (changes: Partial<EventContent>, shown: DecryptedEvent) => Promise<boolean>;
+  /** Whether it is checked off. */
+  done?: boolean;
+  /** Checks it off, or undoes that. Returns why it couldn't, or null. */
+  onDone?: (done: boolean) => string | null;
   /** Delete for everyone. Only offered with an edit capability. */
   onDelete: () => void;
   /** Remove from this schedule only. Offered when the event is view-only. */
@@ -66,6 +71,8 @@ export function EventEditPanel({
   origin,
   occurrence,
   onSave,
+  done = false,
+  onDone = () => null,
   onDelete,
   onLeave,
   onShare,
@@ -88,6 +95,9 @@ export function EventEditPanel({
   const [initialStart] = useState(() => (event.startTime ? toLocalInput(new Date(event.startTime)) : ""));
   const [initialEnd] = useState(() => (event.endTime ? toLocalInput(new Date(event.endTime)) : ""));
   const [start, setStart] = useState(initialStart);
+  /** What was chosen here about being done. Until something is, the panel
+   * follows what happens elsewhere, and changes nothing about it. */
+  const [chosenDone, setChosenDone] = useState<boolean | null>(null);
   // Without a start the item is a goal. The fields that need one are hidden
   // then, but keep what is in them until it is saved.
   const timed = hasStart(event) ? event : null;
@@ -161,12 +171,20 @@ export function EventEditPanel({
     closeTimer.current = setTimeout(onClose, ANIMATION_MS);
   }
 
+  /** Saves whether it is done, which isn't part of the event, and closes. */
+  function finish() {
+    const repeats = !noTime && recurrence !== undefined;
+    const failure = chosenDone !== null && chosenDone !== done && !repeats ? onDone(chosenDone) : null;
+    if (failure) setError(failure);
+    else requestClose();
+  }
+
   async function save(changes: Partial<EventContent>, closeAfter: boolean) {
     setBusy(true);
     const saved = await onSave(changes, shownRef.current);
     if (saved) shownRef.current = { ...shownRef.current, ...changes };
     setBusy(false);
-    if (saved && closeAfter) requestClose();
+    if (saved && closeAfter) finish();
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -185,7 +203,8 @@ export function EventEditPanel({
       await saveChanges({ ...changedApartFromTimes(), ...(hasStart(opened) ? withoutStart() : {}) });
       return;
     }
-    const typedStartTime = start === initialStart ? event.startTime : fromLocalInput(start);
+    // Another device may have removed the start since.
+    const typedStartTime = start === initialStart ? (event.startTime ?? opened.startTime) : fromLocalInput(start);
     if (!typedStartTime) {
       setError("Choose a start, or “No time”.");
       return;
@@ -244,7 +263,7 @@ export function EventEditPanel({
 
   async function saveChanges(changes: Partial<EventContent>) {
     if (Object.keys(changes).length === 0) {
-      requestClose();
+      finish();
       return;
     }
     await save(changes, true);
@@ -335,6 +354,13 @@ export function EventEditPanel({
             </fieldset>
           )}
 
+          {readOnly && mayCheckOff(event) !== null && (
+            <p className="field-hint">
+              {done && "Done. "}
+              {VIEW_ONLY}
+            </p>
+          )}
+
           <fieldset disabled={readOnly} className="edit-fields">
             <label>
               Title
@@ -393,7 +419,7 @@ export function EventEditPanel({
                 {!readOnly && (
                   <div role="status" className="field-hint">
                     {timed && noTime && <p>Saving removes its {lostWithStart(event, moved.length)}.</p>}
-                    {!timed && !noTime && <p>Saving puts it on the timeline.</p>}
+                    {!hasStart(opened) && !noTime && <p>Saving puts it on the timeline.</p>}
                   </div>
                 )}
               </>
@@ -432,6 +458,14 @@ export function EventEditPanel({
               />
               Mark as important
             </label>
+
+            {/* Of something that repeats, each occurrence is done (#134). */}
+            {!readOnly && !onlyThisOne && (noTime || !recurrence) && (
+              <label className="checkbox-label no-time">
+                <input type="checkbox" checked={chosenDone ?? done} onChange={(e) => setChosenDone(e.target.checked)} />
+                Done
+              </label>
+            )}
 
             {readOnly ? (
               timed?.recurrence && (

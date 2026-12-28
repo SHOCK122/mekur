@@ -129,6 +129,18 @@ describe("the edit panel", () => {
     expect(changes).toMatchObject({ startTime: start, endTime: local("2027-01-04T10:00"), recurrence: { interval: 1 } });
   });
 
+  it("a new title can be saved when another device removed the start meanwhile", async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const rest = { onSave, onDelete: vi.fn(), onLeave: vi.fn(), onShare: vi.fn(), onClose: vi.fn(), returnFocus: vi.fn() };
+    const event = { id: "e", title: "Spanish", canEdit: true };
+    const { rerender } = render(<EventEditPanel event={{ ...event, startTime: start }} {...rest} />);
+    rerender(<EventEditPanel event={event} {...rest} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Learn it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toEqual({ title: "Learn it" });
+  });
+
   it("an empty start isn't taken for no time", () => {
     const { onSave } = edit(series);
     fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "" } });

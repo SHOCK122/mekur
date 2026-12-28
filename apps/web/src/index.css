@@ -383,6 +383,8 @@ button[aria-disabled="true"]:not(.header-link) {
   font-weight: 500;
   font-size: 0.85rem;
   padding: 0.2rem 0;
+  /* Whatever the font. */
+  min-height: 24px;
 }
 
 .header-link:hover {
@@ -616,13 +618,66 @@ button[aria-disabled="true"]:not(.header-link) {
   border-top: 1px solid var(--border);
 }
 
+.task-list li {
+  display: flex;
+}
+
+/* All of it can be clicked. As wide without a checkbox, so that names line
+   up. */
+.task-list-check {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max(2.25rem, 24px);
+}
+
+.task-list-check input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+}
+
+.task-list-check input[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+.task-list-row-done .task-list-title {
+  text-decoration: line-through;
+}
+
+.task-list h3.task-list-done {
+  padding: 0;
+}
+
+.task-list-done button {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  text-align: start;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+.task-list-done button:focus-visible {
+  outline-offset: -2px;
+}
+
+.done-note {
+  margin-top: 0.5rem;
+}
+
 .task-list li button {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   gap: 0 0.75rem;
-  width: 100%;
+  min-width: 0;
   min-height: 2.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem 0.5rem 0;
   align-items: baseline;
   text-align: start;
   font-weight: 400;
@@ -652,6 +707,14 @@ button[aria-disabled="true"]:not(.header-link) {
   flex: 1 1 6rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* On a phone the title needs the room more: a start and an end go on two
+   lines. */
+@container (max-width: 30rem) {
+  .task-list-time {
+    flex-basis: 7rem;
+  }
 }
 
 @container (min-width: 50rem) {
@@ -1048,6 +1111,20 @@ button[aria-disabled="true"]:not(.header-link) {
 .event-modal-important .event-modal-label {
   font-weight: 700;
   color: #5c0f0a;
+}
+
+/* Done: lighter, with a check mark and a line through the name. The name is
+   on a lighter ground then, so it stays as readable. */
+.event-modal-done .event-modal-fill {
+  opacity: 0.35;
+}
+
+.event-label-done .event-modal-title {
+  text-decoration: line-through;
+}
+
+.done-mark {
+  margin-inline-end: 0.2rem;
 }
 
 .important-star {

@@ -1,11 +1,12 @@
-import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { rowTimes, type Day, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
+import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { VIEW_ONLY } from "../lib/checkoffs.js";
+import { rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 
 export interface TaskListHandle {
   /** Focuses the row last used, or what is nearest to it now. */
   focus: () => void;
-  /** Focuses this event's row. */
-  show: (eventId: string) => void;
+  /** Focuses this event's row, if it has one that can be seen. */
+  show: (eventId: string) => boolean;
 }
 
 interface TaskListProps {
@@ -14,6 +15,15 @@ interface TaskListProps {
   /** What is on in `day`. */
   tasks: TaskRow[];
   goals: GoalRow[];
+  /** What was checked off. Shown on request. */
+  done?: DoneRow[];
+  /** Whether something that was on in `day` is among those. */
+  doneToday?: boolean;
+  /** Checks a row off, or undoes that. Also called when the person may not,
+   * to say why. */
+  onCheck?: (row: ListRow, done: boolean) => void;
+  /** About what was just checked off. */
+  children?: ReactNode;
   onOpen: (row: ListRow, origin: DOMRect) => void;
 }
 
@@ -21,6 +31,8 @@ interface TaskListProps {
 interface At {
   key: string;
   eventId: string;
+  done: boolean;
+  /** Among those that are done, or those that are not. */
   index: number;
 }
 
@@ -29,43 +41,76 @@ interface At {
 function nearestRow(rows: ListRow[], at: At): number {
   const same = rows.findIndex((row) => row.key === at.key);
   if (same >= 0) return same;
-  const sameEvent = rows.findIndex((row) => row.eventId === at.eventId);
-  return sameEvent >= 0 ? sameEvent : Math.min(at.index, rows.length - 1);
+  // Not one that was checked off, or no longer is: that is out of the way.
+  const sameEvent = rows.findIndex((row) => row.eventId === at.eventId && (row.kind === "done") === at.done);
+  if (sameEvent >= 0) return sameEvent;
+  // Counted within its part of the list: the other one may have grown.
+  const firstDone = rows.findIndex((row) => row.kind === "done");
+  const start = at.done && firstDone >= 0 ? firstDone : 0;
+  const end = !at.done && firstDone > 0 ? firstDone : rows.length;
+  return Math.min(start + at.index, end - 1);
 }
 
 /**
- * What is on today, and the goals. One Tab stop: the arrow keys, Home and End
- * move within it, so Tab gets from the list to the timeline however long the list is.
+ * What is on today, the goals, and what is done. Only one row can be reached
+ * with Tab, its checkbox first: the arrow keys, Home and End move between rows, so Tab gets from the list to the timeline however long the list is.
  */
-export function TaskList({ ref, day, tasks, goals, onOpen }: TaskListProps) {
+export function TaskList({
+  ref,
+  day,
+  tasks,
+  goals,
+  done = [],
+  doneToday = false,
+  onOpen,
+  onCheck = () => {},
+  children,
+}: TaskListProps) {
   const headingId = useId();
   const helpId = useId();
   const goalsId = useId();
+  const doneId = useId();
+  const viewOnlyId = useId();
+  const [doneOpen, setDoneOpen] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   /** The row last focused, and where it was, for when it goes. */
   const [current, setCurrent] = useState<At | null>(null);
   const hasFocusRef = useRef(false);
+  /** Whether that was on its checkbox, where moving on stays. */
+  const onCheckboxRef = useRef(false);
 
-  const { dateText, timeOf } = useMemo(
+  const { dateText, timeOf, dateOf } = useMemo(
     () => ({
       dateText: new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(day.start),
       timeOf: rowTimes(day),
+      dateOf: (date: Date) =>
+        date.toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+          ...(date.getFullYear() === day.start.getFullYear() ? {} : { year: "numeric" }),
+        }),
     }),
     [day]
   );
 
-  const rows = useMemo<ListRow[]>(() => [...tasks, ...goals], [tasks, goals]);
+  const rows = useMemo<ListRow[]>(
+    () => [...tasks, ...goals, ...(doneOpen ? done : [])],
+    [tasks, goals, done, doneOpen]
+  );
   const stop = current ? nearestRow(rows, current) : 0;
 
   function focusRow(index: number, options?: FocusOptions) {
-    const row = sectionRef.current?.querySelectorAll<HTMLElement>("li button")[index];
-    (row ?? sectionRef.current)?.focus(options);
+    const row = sectionRef.current?.querySelectorAll("li")[index];
+    const checkbox = onCheckboxRef.current ? row?.querySelector("input") : null;
+    (checkbox ?? row?.querySelector("button") ?? sectionRef.current)?.focus(options);
   }
   useImperativeHandle(ref, () => ({
     focus: () => focusRow(stop),
     show: (eventId) => {
       const index = rows.findIndex((row) => row.eventId === eventId);
+      onCheckboxRef.current = false;
       if (index >= 0) focusRow(index);
+      return index >= 0;
     },
   }));
 
@@ -78,6 +123,7 @@ export function TaskList({ ref, day, tasks, goals, onOpen }: TaskListProps) {
   });
 
   function handleKeyDown(e: React.KeyboardEvent) {
+    if (!(e.target as HTMLElement).closest("li")) return;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const last = rows.length - 1;
     const to = { ArrowDown: Math.min(stop + 1, last), ArrowUp: Math.max(stop - 1, 0), Home: 0, End: last }[e.key];
@@ -90,11 +136,13 @@ export function TaskList({ ref, day, tasks, goals, onOpen }: TaskListProps) {
     <Row
       key={row.key}
       row={row}
-      index={index}
-      time={row.kind === "task" ? timeOf(row) : null}
+      index={row.kind === "done" ? index - tasks.length - goals.length : index}
+      time={row.kind === "task" ? timeOf(row) : row.kind === "done" && row.start ? dateOf(row.start) : null}
       tabbable={index === stop}
       onFocus={setCurrent}
+      viewOnlyId={viewOnlyId}
       onOpen={onOpen}
+      onCheck={onCheck}
     />
   );
 
@@ -105,7 +153,10 @@ export function TaskList({ ref, day, tasks, goals, onOpen }: TaskListProps) {
       aria-labelledby={headingId}
       aria-describedby={rows.length > 1 ? helpId : undefined}
       tabIndex={-1}
-      onFocus={() => (hasFocusRef.current = true)}
+      onFocus={(e) => {
+        hasFocusRef.current = true;
+        if (e.target.closest("li")) onCheckboxRef.current = e.target instanceof HTMLInputElement;
+      }}
       onBlur={(e) => {
         // Not when only the window lost focus.
         if (document.activeElement !== e.target) hasFocusRef.current = false;
@@ -119,8 +170,11 @@ export function TaskList({ ref, day, tasks, goals, onOpen }: TaskListProps) {
           Use the up and down arrow keys to move through the list.
         </p>
       )}
-      {tasks.length === 0 && <p className="task-list-empty">Nothing on today.</p>}
-      {rows.length > 0 && (
+      {tasks.length === 0 && <p className="task-list-empty">{doneToday ? "Nothing left today." : "Nothing on today."}</p>}
+      <span id={viewOnlyId} hidden>
+        {VIEW_ONLY}
+      </span>
+      {rows.length + done.length > 0 && (
         <div className="task-list-rows" onKeyDown={handleKeyDown}>
           {/* The role is said again because Safari drops it from a list
               without bullets. */}
@@ -137,8 +191,28 @@ export function TaskList({ ref, day, tasks, goals, onOpen }: TaskListProps) {
               </ul>
             </>
           )}
+          {done.length > 0 && (
+            <>
+              <h3 className="task-list-done">
+                <button
+                  type="button"
+                  aria-expanded={doneOpen}
+                  aria-controls={doneOpen ? doneId : undefined}
+                  onClick={() => setDoneOpen(!doneOpen)}
+                >
+                  <span aria-hidden="true">{doneOpen ? "▾" : "▸"}</span> Done ({done.length})
+                </button>
+              </h3>
+              {doneOpen && (
+                <ul id={doneId} role="list" aria-label="Done">
+                  {done.map((row, index) => draw(row, tasks.length + goals.length + index))}
+                </ul>
+              )}
+            </>
+          )}
         </div>
       )}
+      {children}
     </section>
   );
 }
@@ -149,20 +223,45 @@ interface RowProps {
   /** Null for what has none. */
   time: string | null;
   tabbable: boolean;
+  viewOnlyId: string;
   onFocus: (at: At) => void;
   onOpen: TaskListProps["onOpen"];
+  onCheck: NonNullable<TaskListProps["onCheck"]>;
 }
 
 const occurrenceOf = (row: ListRow) => (row.kind === "task" ? row.recurrenceId.getTime() : null);
 
 const Row = memo(
-  function Row({ row, index, time, tabbable, onFocus, onOpen }: RowProps) {
+  function Row({ row, index, time, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+    const name = row.title?.trim() ? row.title : "Untitled event";
+    const done = row.kind === "done";
+    const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
     return (
-      <li>
+      <li className={done ? "task-list-row-done" : undefined}>
+        {row.mayCheck === null ? (
+          <span className="task-list-check" />
+        ) : (
+          <label className="task-list-check">
+            <input
+              type="checkbox"
+              aria-label={`Done: ${name}`}
+              checked={done}
+              // Not disabled: it says why when it is tried.
+              aria-disabled={!row.mayCheck}
+              aria-describedby={row.mayCheck ? undefined : viewOnlyId}
+              tabIndex={tabbable ? 0 : -1}
+              onFocus={focused}
+              onChange={(e) => {
+                e.currentTarget.focus();
+                onCheck(row, !done);
+              }}
+            />
+          </label>
+        )}
         <button
           type="button"
           tabIndex={tabbable ? 0 : -1}
-          onFocus={() => onFocus({ key: row.key, eventId: row.eventId, index })}
+          onFocus={focused}
           onClick={(e) => {
             // Safari doesn't focus a button that is clicked, and focus has to
             // come back to this row.
@@ -176,7 +275,7 @@ const Row = memo(
               <span className="visually-hidden">, </span>
             </span>
           )}
-          <span className="task-list-title">{row.title?.trim() ? row.title : "Untitled event"}</span>
+          <span className="task-list-title">{name}</span>
         </button>
       </li>
     );
@@ -185,9 +284,10 @@ const Row = memo(
   (a, b) =>
     a.row.key === b.row.key &&
     a.row.title === b.row.title &&
+    a.row.mayCheck === b.row.mayCheck &&
     a.index === b.index &&
     a.time === b.time &&
     a.tabbable === b.tabbable &&
-    // `onOpen` differs every time, but does the same for the same occurrence.
+    // The callbacks differ every time, but do the same for the same occurrence.
     occurrenceOf(a.row) === occurrenceOf(b.row)
 );

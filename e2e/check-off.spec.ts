@@ -1,0 +1,112 @@
+import { expect, test, type Page } from "@playwright/test";
+import { PASSWORD, expectAccessible, expectSignedIn, register, timelineItem, username } from "./helpers.js";
+
+/** Noon, so that nothing here is near midnight. */
+async function atNoon(page: Page) {
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  await page.clock.install({ time: noon });
+}
+function on(hour: number): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(hour)}:00:00`;
+}
+const form = (page: Page) => page.getByRole("form", { name: "New event" });
+async function add(page: Page, title: string, hour?: number) {
+  await form(page).getByLabel("Event title").fill(title);
+  if (hour === undefined) await form(page).getByRole("checkbox", { name: /^No time/ }).check();
+  else await form(page).getByLabel("Start time").fill(on(hour));
+  await form(page).getByRole("button", { name: /^Add / }).click();
+  await expect(form(page).getByLabel("Event title")).toHaveValue("");
+}
+const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
+const box = (page: Page, title: string) => list(page).getByRole("checkbox", { name: `Done: ${title}` });
+const doneToggle = (page: Page) => list(page).getByRole("button", { name: /^Done \(/ });
+
+async function setUp(page: Page, name: string) {
+  await atNoon(page);
+  const user = username(name);
+  await register(page, user, "Checks");
+  await expectSignedIn(page, user);
+  await add(page, "Pills", 9);
+  await add(page, "Dentist", 14);
+  await add(page, "Learn Spanish");
+  await expect(box(page, "Learn Spanish")).toBeVisible();
+  return user;
+}
+
+test("checking off by keyboard, undoing, and another device seeing it", async ({ page, browser }) => {
+  const user = await setUp(page, "check");
+  await box(page, "Pills").focus();
+  await page.keyboard.press("Space");
+  await expect(box(page, "Dentist")).toBeFocused();
+  await expect(list(page).getByRole("status")).toHaveText("“Pills” is done.");
+  await expect(timelineItem(page, "Done: Pills")).toContainText("✓");
+  await expectAccessible(page, "something done");
+
+  // Tab goes past the row and the Done section to Undo.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+  await expect(list(page).getByRole("button", { name: "Undo: Pills" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(list(page).getByRole("button", { name: /Pills$/ })).toBeFocused();
+  await expect(timelineItem(page, "Pills")).not.toContainText("✓");
+
+  // Without a connection it counts too, and is saved once there is one.
+  await page.route("**/api/**", (route) => route.abort());
+  await box(page, "Learn Spanish").press("Space");
+  await expect(doneToggle(page)).toHaveText(/Done \(1\)/);
+  await page.unroute("**/api/**");
+  const put = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/events/") && r.ok());
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await put;
+
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  await second.goto(page.url());
+  await second.getByLabel("Username").fill(user);
+  await second.getByLabel("Password").fill(PASSWORD);
+  await second.getByRole("button", { name: "Sign in" }).click();
+  await expectSignedIn(second, user);
+  await doneToggle(second).click();
+  await expect(box(second, "Learn Spanish")).toBeChecked();
+  await box(second, "Learn Spanish").press("Space");
+  await expect(doneToggle(second)).toHaveCount(0);
+  await expect(list(second).getByRole("list", { name: "Goals" })).toContainText("Learn Spanish");
+  await other.close();
+});
+
+test("done things fit a phone, large text and forced colours", async ({ page }) => {
+  await setUp(page, "checksize");
+  await add(page, "Read everything by the Donaudampfschifffahrtsgesellschaftskapitän");
+  for (const title of ["Pills", "Learn Spanish"]) await box(page, title).click();
+  await doneToggle(page).click();
+  for (const [width, text, colors] of [
+    [320, 100, "none"],
+    [390, 100, "none"],
+    [390, 200, "none"],
+    [390, 200, "active"],
+    [1280, 100, "none"],
+    [1280, 100, "active"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ forcedColors: colors });
+    await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    const at = `${width}px, ${text}% text, forced colours ${colors}`;
+    await box(page, "Dentist").scrollIntoViewIfNeeded();
+    const m = await page.evaluate(() => {
+      const all = (selector: string) => Array.from(document.querySelectorAll(`.task-list ${selector}`));
+      const targets = [...all("label"), ...all("button")].map((e) => e.getBoundingClientRect());
+      return {
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        cut: all("button").some((b) => b.scrollWidth > b.clientWidth),
+        smallest: Math.min(...targets.flatMap((r) => [r.width, r.height])),
+      };
+    });
+    expect(m.page, `the page scrolls sideways at ${at}`).toBeLessThanOrEqual(0);
+    expect(m.cut, `text is cut off at ${at}`).toBe(false);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/check-${width}-${text}-${colors}.png` });
+    expect(m.smallest, at).toBeGreaterThanOrEqual(24);
+    await expectAccessible(page, at);
+  }
+});

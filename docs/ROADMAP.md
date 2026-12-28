@@ -918,9 +918,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
-- [ ] **The private check-off file** (#150, plan in
-      `docs/plans/checkoffs.md`), in three parts. Nothing uses it before
-      #133.
+- [x] **The private check-off file** (#150, plan in
+      `docs/plans/checkoffs.md`), in three parts.
       - [x] What is in it, which change wins, and how it stays small
         (`lib/stateFile.ts`).
       - [x] Saving it, and the waiting list on the device
@@ -931,6 +930,17 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").
+      - [x] Items that don't repeat (#133), from the list and from their
+        details. What is done moves to a "Done" section of the list, and
+        stays where it is on the timeline, with a check mark and a line
+        through its name. "Undo" stays until something else is checked off.
+        Everything asks `lib/checkoffs.ts`.
+      - Each row of the list has a checkbox just before it. The arrow keys
+        stay on the checkboxes, or on the names. After checking off, focus
+        goes to the row that took the place.
+      - Who can only view an item can't check it off, and is told why.
+      - A shared item is only checked off for oneself until #152.
+      - [ ] Repeating items (#134) and missed counts (#135).
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
       time order. (Ordering by urgency is #136; the floating version comes
       later.)

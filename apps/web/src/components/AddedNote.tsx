@@ -3,6 +3,9 @@ import { useEffect, useId, useRef } from "react";
 interface AddedNoteProps {
   /** What just happened to an event, or null when there is nothing to say. */
   text: string | null;
+  /** Whether to scroll to it. Only for someone who is using the form: it
+   * would take anyone else away from what has the focus. */
+  intoView?: boolean;
   onShow: () => void;
 }
 
@@ -18,7 +21,7 @@ export function when(at: Date): string {
 }
 
 /** Says where an event went that isn't in view, and offers to go there. */
-export function AddedNote({ text, onShow }: AddedNoteProps) {
+export function AddedNote({ text, intoView = true, onShow }: AddedNoteProps) {
   const textId = useId();
   const noteRef = useRef<HTMLDivElement>(null);
 
@@ -26,8 +29,8 @@ export function AddedNote({ text, onShow }: AddedNoteProps) {
   // from the title field. Scrolls no further than needed, and not at all
   // when it can be seen. (Absent in jsdom.)
   useEffect(() => {
-    if (text) noteRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [text]);
+    if (text && intoView) noteRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [text, intoView]);
 
   return (
     <div className="added-note" ref={noteRef}>

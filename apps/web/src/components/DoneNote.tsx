@@ -1,0 +1,33 @@
+export interface JustChecked {
+  eventId: string;
+  title: string;
+  done: boolean;
+  /** Not after undoing it. */
+  canUndo: boolean;
+}
+
+interface DoneNoteProps {
+  checked: JustChecked | null;
+  /** Why something couldn't be checked off, or isn't saved. */
+  problem: string | null;
+  onUndo: (checked: JustChecked) => void;
+}
+
+/** Says what was just checked off, and offers to undo it. It stays until
+ * something else is: nobody has to be quick. */
+export function DoneNote({ checked, problem, onUndo }: DoneNoteProps) {
+  const name = checked && (checked.title.trim() || "Untitled event");
+  return (
+    <div className="added-note done-note">
+      {/* Always there, so that it is announced. */}
+      <p role="status">
+        {problem ?? (checked && `“${name}” ${checked.done ? "is done." : "isn’t done any more."}`)}
+      </p>
+      {checked?.canUndo && !problem && (
+        <button type="button" className="header-link" aria-label={`Undo: ${name}`} onClick={() => onUndo(checked)}>
+          Undo
+        </button>
+      )}
+    </div>
+  );
+}

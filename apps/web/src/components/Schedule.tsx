@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
 import { hasStart } from "../lib/eventContent.js";
@@ -6,11 +7,14 @@ import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
-import { goalRows, taskRows } from "../lib/taskList.js";
+import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
+import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
+import { useCheckoffs } from "../hooks/useCheckoffs.js";
 import { useToday } from "../hooks/useToday.js";
 import { TaskList, type TaskListHandle } from "./TaskList.js";
 import { Timeline, type TimelineHandle } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
+import { DoneNote, type JustChecked } from "./DoneNote.js";
 import { AddedNote, when } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
@@ -39,6 +43,8 @@ interface Added {
   /** When it first happens. Null for a goal. */
   at: Date | null;
   text: string;
+  /** Not added with the form, so the page stays where it is. */
+  edited?: boolean;
 }
 
 /** When it first happens. Null for a goal, and for a repeat that never does. */
@@ -103,9 +109,11 @@ export function Schedule({ session, data }: ScheduleProps) {
     if (saved && "startTime" in changes) {
       const next = { ...shown, ...changes };
       const at = firstTime(next);
-      if (hasStart(shown) && !at) wentRef.current = { eventId: event.id, at: null, text: "Now one of your goals" };
+      if (hasStart(shown) && !at) {
+        wentRef.current = { eventId: event.id, at: null, text: "Now one of your goals", edited: true };
+      }
       else if (!hasStart(shown) && at) {
-        wentRef.current = { eventId: event.id, at, text: `Now on the timeline, ${when(at)}` };
+        wentRef.current = { eventId: event.id, at, text: `Now on the timeline, ${when(at)}`, edited: true };
       }
     }
     return saved;
@@ -120,8 +128,46 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
-  const tasks = useMemo(() => taskRows(scheduled, today), [scheduled, today]);
-  const goals = useMemo(() => goalRows(events), [events]);
+  const { checkoffs, problem, setDone } = useCheckoffs(session, !loading);
+  const { tasks, goals, done, doneIds, doneToday } = useMemo(() => {
+    const finished = events.filter((e) => isDone(checkoffs, e));
+    const ids = new Set(finished.map((e) => e.id));
+    const open = events.filter((e) => !ids.has(e.id));
+    return {
+      tasks: taskRows(open, today),
+      goals: goalRows(open),
+      done: doneRows(finished),
+      doneIds: ids,
+      doneToday: taskRows(finished, today).length > 0,
+    };
+  }, [events, checkoffs, today]);
+
+  const [checked, setChecked] = useState<JustChecked | null>(null);
+  const [notChecked, setNotChecked] = useState<string | null>(null);
+  // Gone once it is no longer true.
+  const justChecked =
+    checked && events.some((e) => e.id === checked.eventId) && doneIds.has(checked.eventId) === checked.done
+      ? checked
+      : null;
+
+  function check(event: { eventId: string; title: string; mayCheck: boolean | null }, finished: boolean) {
+    const { eventId, title } = event;
+    const failure = event.mayCheck ? setDone(eventId, finished) : VIEW_ONLY;
+    setNotChecked(failure);
+    setChecked(failure ? null : { eventId, title, done: finished, canUndo: true });
+  }
+
+  function undoCheck({ eventId, title, done: finished }: JustChecked) {
+    // At once, so that its row is there to go to.
+    flushSync(() => {
+      const failure = setDone(eventId, !finished);
+      setNotChecked(failure);
+      setChecked(failure ? null : { eventId, title, done: !finished, canUndo: false });
+    });
+    if (!taskListRef.current?.show(eventId)) taskListRef.current?.focus();
+  }
+  /** As above, for what was checked off in the event's panel. */
+  const checkedInPanelRef = useRef<JustChecked | null>(null);
 
   const hiddenEvents = useMemo(() => scheduled.filter((e) => !hasOccurrence(e)), [scheduled]);
   // Skipping the only occurrence left would take the event off the
@@ -204,16 +250,22 @@ export function Schedule({ session, data }: ScheduleProps) {
               day={today}
               tasks={tasks}
               goals={goals}
+              done={done}
+              doneToday={doneToday}
+              onCheck={check}
               onOpen={(row, origin) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
                 openedFromListRef.current = true;
                 setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "task" ? row.recurrenceId : undefined });
               }}
-            />
+            >
+              <DoneNote checked={justChecked} problem={notChecked ?? problem} onUndo={undoCheck} />
+            </TaskList>
             <Timeline
               ref={timelineRef}
               events={scheduled}
+              doneIds={doneIds}
               onEditEvent={(eventId, origin, occurrenceStart) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -249,6 +301,7 @@ export function Schedule({ session, data }: ScheduleProps) {
       >
         <AddedNote
           text={noted?.text ?? null}
+          intoView={!noted?.edited}
           onShow={() => {
             if (noted?.at) timelineRef.current?.show(noted.eventId, noted.at);
             else if (noted) taskListRef.current?.show(noted.eventId);
@@ -341,6 +394,15 @@ export function Schedule({ session, data }: ScheduleProps) {
           origin={editing.origin}
           occurrence={editing.occurrenceStart}
           saveError={error}
+          done={doneIds.has(editingEvent.id)}
+          onDone={(finished) => {
+            const failure = setDone(editingEvent.id, finished);
+            if (!failure) {
+              const { id: eventId, title } = editingEvent;
+              checkedInPanelRef.current = { eventId, title, done: finished, canUndo: true };
+            }
+            return failure;
+          }}
           onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {
@@ -357,6 +419,11 @@ export function Schedule({ session, data }: ScheduleProps) {
             data.clearError();
             if (wentRef.current) setOutOfView(wentRef.current);
             wentRef.current = null;
+            if (checkedInPanelRef.current) {
+              setNotChecked(null);
+              setChecked(checkedInPanelRef.current);
+            }
+            checkedInPanelRef.current = null;
           }}
           returnFocus={returnFocus}
         />

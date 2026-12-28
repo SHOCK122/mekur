@@ -69,6 +69,12 @@ describe("the task list", () => {
         <button>after</button>
       </>
     );
+    // A row's checkbox comes just before it.
+    await user.tab();
+    expect(screen.getByRole("checkbox", { name: "Done: Event a" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("checkbox", { name: "Done: Event b" })).toHaveFocus();
+    await user.keyboard("{Home}");
     await user.tab();
     expect(row("a")).toHaveFocus();
     await user.keyboard("{ArrowUp}");

@@ -111,6 +111,8 @@ interface TimelineProps {
   ref?: Ref<TimelineHandle>;
   /** Only what has a start. */
   events: ScheduledEvent[];
+  /** The ids of those that are done. They stay where they are. */
+  doneIds?: ReadonlySet<string>;
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
   onEditEvent: (eventId: string, origin: DOMRect | null, occurrenceStart: Date) => void;
@@ -241,8 +243,10 @@ function capitalise(text: string): string {
 /** Labels showing the same thing measure the same, so sizes are keyed by
  * what the label renders (the title as stored, or the untitled square)
  * rather than by event. */
-function labelKey(event: { title?: string; important?: boolean }): string {
-  return `${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
+const NOTHING_DONE: ReadonlySet<string> = new Set();
+
+function labelKey(event: { title?: string; important?: boolean }, done: boolean): string {
+  return `${done ? "+" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
 }
 
 /** Measured label sizes kept across pans and zooms, so a label coming
@@ -263,7 +267,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
+export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
@@ -382,9 +386,9 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     Math.max(1, timeAxisSize(orientation, { ...viewportSize, laneSize: MIN_LANE_SIZE }));
   const vertical = orientation.axis === "vertical";
   const labelGapMs = (vertical ? TARGET_GAP_PX : LABEL_GAP_PX) * msPerPx;
-  const labelSize = (event: { title?: string; important?: boolean }): LabelSize =>
-    measuredLabels.get(labelKey(event)) ??
-    estimateLabelSize(event.title, Boolean(event.important), fontPx);
+  const labelSize = (event: ScheduledEvent): LabelSize =>
+    measuredLabels.get(labelKey(event, doneIds.has(event.id))) ??
+    estimateLabelSize(event.title, Boolean(event.important), fontPx, doneIds.has(event.id));
 
   const placements = useMemo(() => {
     const withPreview = events.map((saved) => {
@@ -436,7 +440,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     return assignLanes(series, viewEnd.getTime(), labelGapMs);
     // labelSize derives from measuredLabels and fontPx; labelGapMs from
     // msPerPx.
-  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx]);
+  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, doneIds]);
 
   /**
    * Measures the rendered labels after layout, so lane assignment uses
@@ -447,7 +451,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
    * drag frame or clock tick -- and otherwise only when a label actually
    * changes size (the user enlarging the text, a font loading).
    */
-  const renderedLabels = placements.map((p) => labelKey(p.item.event)).sort().join("\n");
+  const renderedLabels = placements.map((p) => labelKey(p.item.event, doneIds.has(p.item.event.id))).sort().join("\n");
   useLayoutEffect(() => {
     const container = stackRef.current;
     if (!container) return;
@@ -1307,8 +1311,8 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
     return (
       <button
         type="button"
-        className="event-modal-label"
-        data-label-key={labelKey(event)}
+        className={`event-modal-label${doneIds.has(event.id) ? " event-label-done" : ""}`}
+        data-label-key={labelKey(event, doneIds.has(event.id))}
         data-event-id={event.id}
         aria-describedby={
           [
@@ -1338,6 +1342,14 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
         }}
         onClick={(e) => handleEventClick(e, event, occurrence)}
       >
+        {doneIds.has(event.id) && (
+          <>
+            <span className="visually-hidden">Done: </span>
+            <span aria-hidden="true" className="done-mark">
+              &#10003;
+            </span>
+          </>
+        )}
         {event.important && (
           <>
             <span className="visually-hidden">Important: </span>
@@ -1684,7 +1696,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }
                           shape === "moment" ? " event-modal-moment" : ""
                         }${
                           event.important ? " event-modal-important" : ""
-                        }${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
+                        }${doneIds.has(event.id) ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
                         style={{
                           left: rect.left,
                           top: rect.top - (reversed ? targetHeight - rect.height : 0),
