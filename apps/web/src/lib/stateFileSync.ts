@@ -141,6 +141,11 @@ function keepCopy(userId: string, copy: Copy): void {
   }
 }
 
+/** Whether what is stored under `key` is part of knownCheckoffs. */
+export function isCheckoffKey(userId: string, key: string): boolean {
+  return key === copyKey(userId) || key.startsWith(waitingKey(userId));
+}
+
 /** The check-offs as this device last knew them, with what is waiting. */
 export function knownCheckoffs(session: Session): StateFile {
   const copy = readCopy(session.userId);
@@ -208,6 +213,11 @@ async function readItem(session: Session, item: ItemAccess): Promise<Stored | nu
 /** For what nothing points to. A leftover takes room and does no harm. */
 async function removeItem(session: Session, item: ItemAccess): Promise<void> {
   await apiFetch(session, `/events/${item.eventId}`, { method: "DELETE", capability: item.editToken }).catch(() => {});
+}
+
+/** Whether this account has a file, or something waiting to be in one. */
+export async function usesCheckoffs(session: Session): Promise<boolean> {
+  return waitingKeys(session.userId).length > 0 || checkoffPointerIn(await knownKeyring(session)) !== null;
 }
 
 /** Where this account's file is, made now if there is none. Of two devices
