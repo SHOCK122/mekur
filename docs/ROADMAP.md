@@ -44,7 +44,7 @@ In December 2026 the product direction was written down in
 combining a to-do list, a calendar and a planner. Its priorities set the
 order of the open work below:
 
-1. **Tasks MVP**, web only, target 2027-01-22 (missing it is fine).
+1. **Tasks MVP**, web only, target mid-February 2027 (missing it is fine).
 2. **Phase 9**: sync efficiency and offline writes.
 3. **Floating task list and timed reminders.**
 4. **Mobile, desktop and watch apps.**
@@ -782,7 +782,7 @@ worth of dead code and fixes what the model switch broke.
       everyone it's shared with, with no confirmation. Found in the
       Phase 7 review and left out of that PR.
 
-## Tasks MVP (target 2027-01-22, web only)
+## Tasks MVP (target mid-February 2027, web only)
 
 From `docs/PRODUCT.md`. Everything new lives inside encrypted event
 content or the encrypted keyring: the server must learn nothing it doesn't

@@ -145,7 +145,7 @@ This list will grow.
 
 ## Priorities
 
-1. **MVP by 2027-01-22, web only** (a target; missing it is fine): the
+1. **MVP by mid-February 2027, web only** (a target; missing it is fine): the
    item model (optional start, end, repeat), nesting, checking off, missed
    counts, a plain task list beside the timeline, rising deadlines, tags
    (with the defaults), plain lists.
