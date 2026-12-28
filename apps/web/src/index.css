@@ -172,6 +172,15 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-top: 1.25rem;
 }
 
+.event-form-dialog {
+  margin: 0;
+}
+
+.event-form-dialog h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
 .added-note {
   display: flex;
   flex-wrap: wrap;

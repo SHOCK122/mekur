@@ -38,7 +38,10 @@ import {
   moveEvent,
   rankForLane,
   keyboardAdjustment,
+  isClick,
   keyboardStepMs,
+  roundToZoom,
+  timeAtPoint,
   rankStep,
   panToKeepInView,
   timeAxisSize,
@@ -98,6 +101,8 @@ interface TimelineProps {
   /** Applies a change to an event. Kept as a callback so the timeline
    * stays presentational and the owner decides how to persist. */
   onChangeEvent?: (eventId: string, changes: Partial<EventContent>) => Promise<unknown> | void;
+  /** Starts a new event at a time picked on the timeline. */
+  onNewEvent?: (start: Date) => void;
 }
 
 type DragMode = { kind: "resize"; edge: ResizeEdge } | { kind: "move" };
@@ -236,13 +241,16 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelineProps) {
+export function Timeline({ ref, events, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
   const [pan, setPan] = useState<{ startX: number; startY: number; startCentre: number } | null>(
     null
   );
+  /** The press on an empty spot, until its click: a click unless it moved
+   * too far. */
+  const pressRef = useRef<{ pointerType: string; moved: boolean } | null>(null);
   const [orientation, setOrientation] = useState<Orientation>(DEFAULT_ORIENTATION);
   const { spanSeconds, targetSeconds, zoomBy, zoomSmoothlyBy } = useZoom(
     TIME_SCALES[DEFAULT_SCALE_INDEX]!.seconds
@@ -278,6 +286,7 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
    * it doesn't drop keyboard focus. */
   const [undoShown, setUndoShown] = useState(false);
   const keysHelpId = useId();
+  const newEventHelpId = useId();
   const movedKeysHelpId = useId();
   const momentHelpId = useId();
   const continuousHelpId = useId();
@@ -652,11 +661,45 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
     if (e.target !== e.currentTarget && !(e.target as Element).classList.contains("timeline-canvas")) {
       return;
     }
+    // Of several fingers, none is a click.
+    pressRef.current =
+      !e.button && e.isPrimary && e.target !== e.currentTarget
+        ? { pointerType: e.pointerType, moved: false }
+        : null;
     setPan({ startX: e.clientX, startY: e.clientY, startCentre: centre });
+  }
+
+  /** A click on an empty spot starts a new event there. */
+  function handleClick(e: React.MouseEvent) {
+    const press = pressRef.current;
+    pressRef.current = null;
+    const canvas = canvasRef.current;
+    if (!press || press.moved || !canvas) return;
+    const box = canvas.getBoundingClientRect();
+    const at = timeAtPoint(
+      e.clientX - box.left,
+      e.clientY - box.top,
+      orientation,
+      viewport,
+      viewStart.getTime(),
+      spanSeconds * 1000
+    );
+    newEventAt(at);
+  }
+
+  function newEventAt(timeMs: number) {
+    onNewEvent?.(roundToZoom(timeMs, spanSeconds * 1000, Temporal.Now.timeZoneId()));
   }
 
   function handlePointerMove(e: React.PointerEvent) {
     if (pan) {
+      const press = pressRef.current;
+      if (press && !press.moved) {
+        if (isClick(e.clientX - pan.startX, e.clientY - pan.startY, press.pointerType)) return;
+        press.moved = true;
+        // So that letting go outside the timeline ends the drag too.
+        containerRef.current?.setPointerCapture?.(e.pointerId);
+      }
       // Dragging right should reveal the PAST, the way dragging a map
       // moves the surface under the pointer rather than the viewpoint.
       const deltaMs = timeDeltaFromDrag(
@@ -1171,6 +1214,18 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
           </button>
         </div>
 
+        {/* The same as clicking an empty spot, without a pointer. */}
+        {onNewEvent && (
+          <div className="timeline-control-group">
+            <button type="button" onClick={() => newEventAt(centre)} aria-describedby={newEventHelpId}>
+              New event
+            </button>
+            <span id={newEventHelpId} hidden>
+              Starts in the middle of the view.
+            </span>
+          </div>
+        )}
+
         {undoShown && (
           <button
             type="button"
@@ -1331,10 +1386,15 @@ export function Timeline({ ref, events, onEditEvent, onChangeEvent }: TimelinePr
           role="group"
           aria-label="Timeline events"
           onScroll={handleScroll}
+          onPointerDownCapture={() => (pressRef.current = null)}
           onPointerDown={beginPan}
+          onClick={handleClick}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onPointerCancel={() => {
+            pressRef.current = null;
+            void handlePointerUp();
+          }}
         >
           <div
             className="timeline-canvas"

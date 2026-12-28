@@ -830,6 +830,15 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       35rem wide, along the same left edge. On phones the margins and the
       card's padding are smaller, which gives the timeline about 330px instead of
       284px at 390px.
+- [x] **Click an empty spot to add an event** (#120). A click or tap opens
+      the new-event form in a dialog, starting at that time, rounded to the
+      zoom's keyboard step by the local clock (at most whole days). Nothing
+      is saved until it is confirmed. **New event** above the timeline does
+      the same without a pointer, starting in the middle of the view.
+      - A press that moves up to 4px (10px for a finger) is a click, further
+        is panning (`isClick`).
+      - The dialog and the form on the page share what is typed, but not the
+        start, so the one on the page keeps following the clock.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

@@ -42,6 +42,10 @@ interface Added {
  */
 export function Schedule({ session, data }: ScheduleProps) {
   const { events, offline, error, loading } = data;
+  // Later loads, such as after adding the first event, leave the timeline
+  // where it is: replacing it would lose the view and the focus.
+  const [loadedOnce, setLoadedOnce] = useState(!loading);
+  if (!loading && !loadedOnce) setLoadedOnce(true);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
   // Deleting a recurring event is ambiguous -- this occurrence, or all of
@@ -77,6 +81,10 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
   const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
+
+  /** The start picked on the timeline for a new event, while its form is
+   * open. */
+  const [pickedStart, setPickedStart] = useState<Date | null>(null);
 
   const hiddenEvents = useMemo(() => events.filter((e) => !hasOccurrence(e)), [events]);
   // Skipping the only occurrence left would take the event off the
@@ -142,7 +150,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         </p>
       )}
 
-      {loading && events.length === 0 ? (
+      {loading && !loadedOnce && events.length === 0 ? (
         <p role="status" aria-live="polite">
           Loading&hellip;
         </p>
@@ -156,6 +164,11 @@ export function Schedule({ session, data }: ScheduleProps) {
             setEditing({ eventId, origin, occurrenceStart });
           }}
           onChangeEvent={(eventId, changes) => data.change(eventId, changes)}
+          onNewEvent={(start) => {
+            data.clearError();
+            openerRef.current = document.activeElement as HTMLElement | null;
+            setPickedStart(start);
+          }}
         />
       )}
 
@@ -165,6 +178,13 @@ export function Schedule({ session, data }: ScheduleProps) {
 
       <NewEventForm
         onCreate={create}
+        pickedStart={pickedStart}
+        onPickedClose={() => {
+          data.clearError();
+          setPickedStart(null);
+        }}
+        returnFocus={returnFocus}
+        saveError={error}
         nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
       >
         <AddedNote
@@ -191,7 +211,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && (
+      {error && !editingEvent && !pickedStart && (
         <p className="auth-error" role="alert">
           {error}
         </p>
