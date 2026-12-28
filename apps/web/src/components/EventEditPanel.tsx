@@ -26,8 +26,8 @@ interface EventEditPanelProps {
   /** The occurrence that was opened, by the start the series gives it.
    * With it, a repeating event offers to change just that occurrence. */
   occurrence?: Date;
-  /** Given only what was changed, and the event as the fields showed it
-   * when the panel opened. Resolves true once saved. */
+  /** Given only what was changed, and the event as the panel shows it: as it
+   * was when it opened, with what was saved since. Resolves true once saved. */
   onSave: (changes: Partial<EventContent>, shown: DecryptedEvent) => Promise<boolean>;
   /** Delete for everyone. Only offered with an edit capability. */
   onDelete: () => void;
@@ -61,6 +61,9 @@ export function EventEditPanel({
   // What the fields started from. `event` can be read again while the panel
   // is open; what counts as changed here is what differs from this.
   const [opened] = useState(event);
+  // The same, with what was saved from here while the panel stayed open:
+  // that isn't another device's change.
+  const shownRef = useRef(event);
   const [title, setTitle] = useState(event.title ?? "");
   // The inputs show minutes, but stored times can carry seconds (new events
   // default to "now" to the second). Remember what the fields started as so
@@ -140,7 +143,8 @@ export function EventEditPanel({
 
   async function save(changes: Partial<EventContent>, closeAfter: boolean) {
     setBusy(true);
-    const saved = await onSave(changes, opened);
+    const saved = await onSave(changes, shownRef.current);
+    if (saved) shownRef.current = { ...shownRef.current, ...changes };
     setBusy(false);
     if (saved && closeAfter) requestClose();
   }

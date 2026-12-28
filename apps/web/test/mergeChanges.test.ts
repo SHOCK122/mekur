@@ -97,7 +97,7 @@ describe("mergeChanges", () => {
       { occurrence: day(2), startTime: day(2, 14) },
       { occurrence: day(3), startTime: day(3, 15) },
     ]);
-    expect(() => both(standup, move(2, 14), move(2, 15))).toThrow(ChangedElsewhereError);
+    expect(() => both(standup, move(2, 14), move(2, 15))).toThrow(/changed the moved dates of this event too/);
     expect(both(standup, move(2, 14), move(2, 14)).occurrenceOverrides).toEqual([{ occurrence: day(2), startTime: day(2, 14) }]);
     // Put back here, moved again there.
     const moved = { ...standup, ...move(2, 14) };
@@ -140,7 +140,7 @@ describe("mergeChanges", () => {
       [{ location: "A" }, { location: undefined }, /the location/],
       [{ rank: "a1" }, { rank: "b1" }, /place in the order/],
       [{ continuous: true }, { continuous: undefined, title: "B" }, /Continuous/],
-      [{ later: 1 } as never, { later: 2 } as never, /same part/],
+      [{ later: 1 } as never, { later: 2 } as never, /changed the same part of this event too/],
     ];
     const base = { ...dentist, location: "Here", rank: "V", continuous: false };
     for (const [theirs, mine, message] of cases) {

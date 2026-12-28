@@ -1,7 +1,8 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptEnvelope, encryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
 import type { EventContent } from "@schedule-app/shared";
+import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { listEvents, updateEvent } from "../src/lib/events.js";
 import { clearKeyringCache } from "../src/lib/keyring.js";
@@ -150,5 +151,54 @@ describe("in the schedule", () => {
     });
     expect(saved).toEqual([false, true]);
     expect(stored()).toMatchObject({ title: "Theirs", important: true });
+  });
+});
+
+describe("a form that stays open after saving", () => {
+  const HOUR = 3_600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const now = Math.floor(Date.now() / 60_000) * 60_000;
+  /** Daily; today's is an hour later than usual. */
+  const pills: EventContent = {
+    title: "Pills",
+    startTime: iso(now - 48 * HOUR),
+    recurrence: { freq: "DAILY", interval: 1 },
+    occurrenceOverrides: [{ occurrence: iso(now), startTime: iso(now + HOUR) }],
+  };
+  function Harness() {
+    return <Schedule session={session} data={useEvents(session)} />;
+  }
+  async function putBack() {
+    envelope = encryptEnvelope(pills, key, "event");
+    render(<Harness />);
+    const moved = await waitFor(() => {
+      const found = screen.getAllByRole("button", { name: /Pills/ }).find((b) => b.matches(".event-modal-label"));
+      return found!;
+    });
+    fireEvent.click(moved);
+    const panel = await screen.findByRole("dialog", { name: "Edit Pills" });
+    fireEvent.click(within(panel).getByRole("button", { name: /^Put .* back/ }));
+    await waitFor(() => expect(stored().occurrenceOverrides ?? []).toEqual([]));
+    await waitFor(() => expect(within(panel).queryByRole("button", { name: /^Put .* back/ })).toBeNull());
+    return within(panel);
+  }
+  const toLocal = (ms: number) => iso(ms - new Date(ms).getTimezoneOffset() * 60_000).slice(0, 16);
+
+  it("doesn't take what was saved from it for another device's change", async () => {
+    const panel = await putBack();
+    fireEvent.click(panel.getByRole("radio", { name: /Only this one/ }));
+    fireEvent.change(panel.getByLabelText("Starts"), { target: { value: toLocal(now + 2 * HOUR) } });
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(stored().occurrenceOverrides).toHaveLength(1));
+    expect(panel.queryByText(/Another device/)).toBeNull();
+  });
+
+  it("still tells about another device's change that came along", async () => {
+    beforeSave = (nth) => nth === 0 && elsewhere({ title: "Theirs" });
+    const panel = await putBack();
+    fireEvent.change(panel.getByLabelText("Title"), { target: { value: "Mine" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    expect(await panel.findByText(/Another device changed the title/)).toBeInTheDocument();
+    expect(stored().title).toBe("Theirs");
   });
 });
