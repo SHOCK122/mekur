@@ -1,5 +1,5 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
-import { EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
+import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
 import {
   changedDetails,
@@ -236,6 +236,45 @@ export async function changeTags(
     const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
     return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
   });
+}
+
+/** What it takes to read and change an item. */
+export interface ItemAccess {
+  eventId: string;
+  viewToken: string;
+  editToken: string;
+  eventKey: string;
+}
+
+/** The entry that says where the check-off file is. As with the tags, the
+ * entry's own id isn't an event's, so older versions leave it alone. */
+const CHECKOFFS_KIND = "checkoffs";
+
+function isCheckoffsEntry(entry: unknown): entry is HasItemKind & { file: unknown } {
+  return typeof entry === "object" && entry !== null && (entry as HasItemKind).itemKind === CHECKOFFS_KIND;
+}
+
+export function checkoffPointerIn(keyring: Pick<Keyring, "entries">): ItemAccess | null {
+  const file = (keyring.entries as unknown[]).find(isCheckoffsEntry)?.file as Partial<ItemAccess> | null | undefined;
+  const usable =
+    EventIdSchema.safeParse(file?.eventId).success &&
+    CapabilityTokenSchema.safeParse(file?.viewToken).success &&
+    CapabilityTokenSchema.safeParse(file?.editToken).success &&
+    typeof file?.eventKey === "string";
+  return usable ? (file as ItemAccess) : null;
+}
+
+/** Points to `file`, unless another device already points to one that isn't
+ * `gone`. Returns the one that counts. */
+export async function setCheckoffPointer(session: Session, file: ItemAccess, gone?: string): Promise<ItemAccess> {
+  const entries = await mutateKeyring(session, (entries) => {
+    const existing = (entries as unknown[]).find(isCheckoffsEntry);
+    const current = checkoffPointerIn({ entries });
+    if (current && current.eventId !== gone) return entries;
+    const next = { itemKind: CHECKOFFS_KIND, eventId: CHECKOFFS_KIND, ...existing, file } as unknown as KeyringEntry;
+    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  });
+  return checkoffPointerIn({ entries }) ?? file;
 }
 
 export function newEventKey(): string {

@@ -73,6 +73,10 @@ only the entries, so **new things belong in an entry, never beside them**:
 one device that hasn't updated would erase them. Details make the blob
 bigger, so its size also hints at how much someone organises.
 
+The entry of the kind `checkoffs` says where the person's private check-off
+file is: an ordinary item to the server, with its key and tokens here
+(`docs/plans/checkoffs.md`).
+
 *Risk:* the keyring is a single point of failure. Lose it and the events
 remain on the server, intact and permanently unreachable, because nothing
 else records that access existed. Mitigated by versioning and append-safe
