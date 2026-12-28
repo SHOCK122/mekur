@@ -9,6 +9,7 @@ import {
   withoutOverride,
   type SeriesFields,
 } from "./recurrence.js";
+import { movingOccurrence } from "./seriesTimes.js";
 
 /**
  * Pointer maths for the timeline, kept pure and separate from the
@@ -400,6 +401,10 @@ export interface TimelineChange {
    * gained its time zone (startingUnderPointer). Otherwise it follows the
    * start. */
   recurrence?: RecurrenceRule;
+  /** Set for a series with several times of day: the occurrence that was
+   * picked up (its recurrenceId). `startTime` and `endTime` are then where
+   * that one goes, not the series' own start and end. */
+  grabbed?: string;
 }
 
 /** The fields a timeline change can touch. */
@@ -427,6 +432,9 @@ const CHANGED_FIELDS = [
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
  * them. Moved past its end, a series keeps one occurrence (movedSeries).
  *
+ * In a series with several times of day, `change.grabbed` says which
+ * occurrence was moved, and so which of the times (movingOccurrence).
+ *
  * With an `occurrence` (its recurrenceId), only that occurrence moves:
  * the times become its override, and an override that lands back exactly
  * where the series has it is removed rather than kept as a no-op move. A
@@ -449,6 +457,10 @@ export function applyTimelineChange<T extends TimelineFields>(
       ? withoutOverride(event.occurrenceOverrides, occurrence)
       : withOverride(event.occurrenceOverrides, occurrence, times);
     return { ...ranked, occurrenceOverrides };
+  }
+  if (change.grabbed) {
+    const series = movingOccurrence(event, new Date(change.grabbed), change);
+    return series ? { ...ranked, ...series.fields } : ranked;
   }
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
   if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;

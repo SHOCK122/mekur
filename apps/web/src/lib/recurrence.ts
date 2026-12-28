@@ -2,7 +2,9 @@ import { RRule, Weekday as RRuleWeekday } from "rrule";
 import {
   MAX_OCCURRENCE_OVERRIDES,
   RecurrenceRuleSchema,
+  MAX_EXTRA_TIMES,
   isValidTimeZone,
+  parseLocalTime,
   type OccurrenceOverride,
   type RecurrenceRule,
   type Weekday,
@@ -122,25 +124,26 @@ export function expandOccurrences(
   // progress at its start.
   const lookbackMs = durationMs !== null && durationMs > 0 ? durationMs : 0;
 
-  const series = seriesRule(event.recurrence, start);
+  const series = seriesRules(event.recurrence, start);
   if (!series) return [];
-  const { recurrence, ruleOptions, toRule, fromRule } = series;
-
-  const rule = new RRule({
-    ...ruleOptions,
-    // Start the rule near the window instead of at the series' real
-    // beginning. Without this, viewing an hour of a minutely series that
-    // began years ago walks every intervening occurrence -- measured at
-    // over two minutes for a single expansion.
-    ...advancedStart(series, toRule(rangeStart), lookbackMs),
-  });
 
   // Skipped occurrences stay where the rule puts them (so they can be
   // shown dimmed there), even if they were also moved.
   const moves = new Map([...usableOverrides(event.occurrenceOverrides)].filter(([id]) => !skipped.has(id)));
   const isMoved = (date: Date) => moves.has(date.getTime());
 
-  const { inProgress, inside } = collectBounded(rule, rangeStart, rangeEnd, lookbackMs, isSkipped, isMoved, fromRule);
+  // Each time of day has its own rule. Their results are merged, and what
+  // comes after the 500th occurrence so far isn't looked for in the rest.
+  const inProgress: InProgress = { latest: null, latestSkipped: null };
+  let inside: Date[] = [];
+  let until = rangeEnd;
+  for (const one of series) {
+    const found = collectBounded(one, rangeStart, until, lookbackMs, isSkipped, isMoved);
+    inProgress.latest = later(inProgress.latest, found.inProgress.latest);
+    inProgress.latestSkipped = later(inProgress.latestSkipped, found.inProgress.latestSkipped);
+    inside = inside.length === 0 ? found.inside : inOrder([...inside, ...found.inside]).slice(0, MAX_OCCURRENCES_PER_EVENT);
+    if (inside.length === MAX_OCCURRENCES_PER_EVENT) until = inside[inside.length - 1]!;
+  }
   const before = [inProgress.latest, options.includeSkipped ? inProgress.latestSkipped : null].filter(
     (d): d is Date => d !== null
   );
@@ -175,12 +178,24 @@ function overlapsWindow(start: Date, end: Date | null, rangeStart: Date, rangeEn
   return startsInside || inProgress;
 }
 
-/** A series' rule, ready to run. */
-interface SeriesRule {
+const later = (a: Date | null, b: Date | null): Date | null => (a && b ? (a > b ? a : b) : (a ?? b));
+
+/** The dates in order, each instant once: on the night clocks go forward,
+ * 02:30 and 03:30 are the same moment. */
+function inOrder(dates: Date[]): Date[] {
+  return dates.sort((a, b) => a.getTime() - b.getTime()).filter((date, i) => date.getTime() !== dates[i - 1]?.getTime());
+}
+
+/** A series' rule for one of its times of day, ready to run. */
+export interface SeriesRule {
   recurrence: RecurrenceRule;
   ruleOptions: Partial<ConstructorParameters<typeof RRule>[0]>;
-  /** The series' start, as the rule sees it. */
+  /** The series' start, as the rule sees it. For an extra time, that time
+   * on the start's day. */
   dtstart: Date;
+  /** Set for an extra time: the start itself, before which the series has
+   * no occurrences. */
+  notBefore?: Date;
   /** Null for months and years, which vary in length. */
   cycle: Cycle | null;
   /** Maps an instant to the rule's clock, and back. */
@@ -220,6 +235,24 @@ function seriesRule(rule: RecurrenceRule, start: Date): SeriesRule | null {
   return { recurrence, ruleOptions, dtstart, cycle, toRule, fromRule };
 }
 
+/** The rules of a series starting at `start`, one for each time of day it
+ * has, its start's first. Null when it never occurs. They fall on the same
+ * days, so what is known about one (`cycle`) holds for all. */
+export function seriesRules(rule: RecurrenceRule, start: Date): SeriesRule[] | null {
+  const own = seriesRule(rule, start);
+  if (!own) return null;
+  const day = startOfDay(own.dtstart.getTime());
+  const extra = (own.recurrence.extraTimes ?? [])
+    .map((time) => new Date(day + parseLocalTime(time)!))
+    .filter((dtstart) => dtstart.getTime() !== own.dtstart.getTime());
+  return [own, ...extra.map((dtstart) => ({ ...own, dtstart, notBefore: own.dtstart }))];
+}
+
+/** Midnight of the day a wall-clock reading is on. */
+export function startOfDay(wall: number): number {
+  return Math.floor(wall / DAY_MS) * DAY_MS;
+}
+
 /** An override's times, parsed. */
 interface Move {
   start: Date;
@@ -251,7 +284,7 @@ function usableOverrides(overrides: OccurrenceOverride[] | undefined): Map<numbe
  * series has left behind, and unreadable ones, are left out. */
 export function activeOverrides(event: SeriesFields): OccurrenceOverride[] {
   if (!event.recurrence) return [];
-  const series = seriesRule(event.recurrence, new Date(event.startTime));
+  const series = seriesRules(event.recurrence, new Date(event.startTime));
   if (!series) return [];
   return [...usableOverrides(event.occurrenceOverrides)]
     .filter(([id]) => seriesOccursAt(series, id, event.occurrenceOverrides))
@@ -266,11 +299,11 @@ export function activeOverrides(event: SeriesFields): OccurrenceOverride[] {
  * does. */
 const occursAtCache = new WeakMap<object, { key: string; known: Map<number, boolean> }>();
 
-function seriesOccursAt(series: SeriesRule, at: number, cacheOwner: object | undefined): boolean {
-  const { ruleOptions, dtstart, recurrence, toRule, fromRule } = series;
+export function seriesOccursAt(series: SeriesRule[], at: number, cacheOwner: object | undefined): boolean {
+  const { ruleOptions, dtstart, recurrence, fromRule } = series[0]!;
   // The zone is part of the key: dtstart is a wall-clock reading, the same
   // for 09:00 in any zone.
-  const key = JSON.stringify([ruleOptions, dtstart.toISOString(), recurrence.tzid ?? null]);
+  const key = JSON.stringify([ruleOptions, dtstart.toISOString(), recurrence.tzid ?? null, recurrence.extraTimes]);
   let entry = cacheOwner ? occursAtCache.get(cacheOwner) : undefined;
   if (!entry || entry.key !== key) {
     entry = { key, known: new Map() };
@@ -278,17 +311,35 @@ function seriesOccursAt(series: SeriesRule, at: number, cacheOwner: object | und
   }
   const cached = entry.known.get(at);
   if (cached !== undefined) return cached;
-  let found = false;
-  if (at >= fromRule(dtstart).getTime()) {
-    const target = new Date(at);
-    new RRule({ ...ruleOptions, ...advancedStart(series, toRule(target), 0) }).all((ruleDate) => {
-      const time = fromRule(ruleDate).getTime();
-      if (time === at) found = true;
-      return time < at;
-    });
-  }
+  const found = at >= fromRule(dtstart).getTime() && atInstant(series, new Date(at)).some((one) => occursAt(one, at));
   entry.known.set(at, found);
   return found;
+}
+
+function occursAt(series: SeriesRule, at: number): boolean {
+  const { ruleOptions, notBefore, toRule, fromRule } = series;
+  let found = false;
+  new RRule({ ...ruleOptions, ...advancedStart(series, toRule(new Date(at)), 0) }).all((ruleDate) => {
+    if (notBefore && ruleDate < notBefore) return true;
+    const time = fromRule(ruleDate).getTime();
+    if (time === at) found = true;
+    return time < at;
+  });
+  return found;
+}
+
+/** Those of a series' times of day that `instant` can be: more than one
+ * when the clocks skip a time and it lands on another. A series with one
+ * time isn't asked: it is that one or none. */
+export function atInstant(series: SeriesRule[], instant: Date): SeriesRule[] {
+  if (series.length === 1) return series;
+  const { toRule, fromRule } = series[0]!;
+  const wall = toRule(instant).getTime();
+  const day = startOfDay(wall);
+  const reading = (one: SeriesRule) => day + one.dtstart.getTime() - startOfDay(one.dtstart.getTime());
+  return series
+    .filter((one) => fromRule(new Date(reading(one))).getTime() === instant.getTime())
+    .sort((a, b) => Number(reading(b) === wall) - Number(reading(a) === wall));
 }
 
 /** The fields that describe which days a monthly or yearly rule falls
@@ -313,7 +364,10 @@ export function readableRule(raw: unknown, start: Date): RecurrenceRule | undefi
   if (start.getUTCFullYear() < 1) return undefined;
   const rule = raw as RecurrenceRule;
   const checked = usableRule(rule);
-  const same = interval !== undefined && CALENDAR_KEYS.every((key) => (key in checked) === (key in rule));
+  const same =
+    interval !== undefined &&
+    CALENDAR_KEYS.every((key) => (key in checked) === (key in rule)) &&
+    checked.extraTimes === rule.extraTimes;
   return same ? rule : { ...checked, interval: interval ?? 1 };
 }
 
@@ -323,7 +377,9 @@ export function readableRule(raw: unknown, start: Date): RecurrenceRule | undefi
  * unknown zone leaves the rule in UTC, an impossible day leaves the rest.
  * (A rule that can never match would make rrule walk to the year 9999 --
  * seconds, for a daily one.) Other fields are left as they are, as they
- * always were. Remembered per rule object: this runs on every render. */
+ * always were. Extra times are checked one by one: one that can't be used
+ * doesn't take the rest with it, and without a zone to read them in none
+ * can. Remembered per rule object: this runs on every render. */
 function usableRule(recurrence: RecurrenceRule): RecurrenceRule {
   const known = usableRules.get(recurrence);
   if (known) return known;
@@ -343,8 +399,32 @@ function usableRule(recurrence: RecurrenceRule): RecurrenceRule {
   // rrule reads an empty list as every day of the week, not as no choice.
   if (rule.byDay?.length === 0) delete rule.byDay;
   else if (rule.byDay) rule.byDay = [...new Set(rule.byDay)];
+  const times = usableExtraTimes(rule);
+  if (times) rule.extraTimes = times;
+  else delete rule.extraTimes;
   usableRules.set(recurrence, rule);
   return rule;
+}
+
+/** The rule's extra times that can be used, each once. The same list when
+ * all can. */
+function usableExtraTimes(rule: RecurrenceRule): string[] | undefined {
+  const raw: unknown = rule.extraTimes;
+  if (!Array.isArray(raw) || !rule.tzid || !hasDays(rule.freq)) return undefined;
+  const times = new Map<number, string>();
+  for (const time of raw) {
+    const ms = parseLocalTime(time);
+    if (ms !== null && !times.has(ms)) times.set(ms, time);
+    if (times.size === MAX_EXTRA_TIMES) break;
+  }
+  if (times.size === 0) return undefined;
+  return times.size === raw.length ? (raw as string[]) : [...times.values()];
+}
+
+/** Whether a rule repeats by the day or slower, so that a time of day means
+ * something to it. */
+function hasDays(freq: RecurrenceRule["freq"]): boolean {
+  return freq !== "HOURLY" && freq !== "MINUTELY";
 }
 
 /** Whether a rule produces anything at all, remembered per rule and start.
@@ -380,18 +460,21 @@ function everOccurs(options: Partial<ConstructorParameters<typeof RRule>[0]>, dt
 export function firstOccurrence(event: SeriesFields): Date | null {
   const start = new Date(event.startTime);
   if (!event.recurrence) return start;
-  const series = seriesRule(event.recurrence, start);
+  const series = seriesRules(event.recurrence, start);
   if (!series) return null;
   const skipped = new Set((event.skippedOccurrences ?? []).map((iso) => new Date(iso).getTime()));
-  let first: Date | null = null;
-  // Ends after at most one more step than there are skips.
-  new RRule({ ...series.ruleOptions, dtstart: series.dtstart }).all((ruleDate) => {
-    const date = series.fromRule(ruleDate);
-    if (skipped.has(date.getTime())) return true;
-    first = date;
-    return false;
-  });
-  return first;
+  const firsts: Date[] = [];
+  for (const { ruleOptions, dtstart, notBefore, fromRule } of series) {
+    // Ends after at most two more steps than there are skips.
+    new RRule({ ...ruleOptions, dtstart }).all((ruleDate) => {
+      if (notBefore && ruleDate < notBefore) return true;
+      const date = fromRule(ruleDate);
+      if (skipped.has(date.getTime())) return true;
+      firsts.push(date);
+      return false;
+    });
+  }
+  return inOrder(firsts)[0] ?? null;
 }
 
 /** Whether an event is anywhere on the timeline. A series that ends too
@@ -435,14 +518,19 @@ export function movedSeries(
 ): Exceptions & Pick<SeriesFields, "recurrence"> {
   if (!recurrence) return {};
   const exceptions = exceptionsFollowingStart(event, startTime, recurrence);
-  const moved = { ...event, ...exceptions, startTime, recurrence };
-  if (!recurrence.until || hasOccurrence(moved)) return { ...exceptions, recurrence };
-  const first = firstOccurrence({ ...moved, recurrence: { ...recurrence, until: undefined } });
-  if (!first) return { ...exceptions, recurrence };
+  return { ...exceptions, recurrence: untilFirst({ ...event, ...exceptions, startTime, recurrence }, recurrence) };
+}
+
+/** `recurrence`, the rule of the moved `series`, ending later if the series
+ * would have no occurrence left: on the day of its first one. */
+export function untilFirst(series: SeriesFields, recurrence: RecurrenceRule): RecurrenceRule {
+  if (!recurrence.until || hasOccurrence(series)) return recurrence;
+  const first = firstOccurrence({ ...series, recurrence: { ...recurrence, until: undefined } });
+  if (!first) return recurrence;
   // Through the end of that day, as "Repeat until" saves it.
   const until = new Date(first);
   until.setHours(23, 59, 59, 0);
-  return { ...exceptions, recurrence: { ...recurrence, until: until.toISOString() } };
+  return { ...recurrence, until: until.toISOString() };
 }
 
 /** Adds an occurrence to a series' skip list, without duplicating it. */
@@ -464,14 +552,14 @@ export function withSkippedOccurrence(
  * left where they are. */
 export const MAX_CALENDAR_WALK = 10_000;
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 
 /** The last day a series is moved to. rrule stops after the year 9999, and
  * an interval can be any whole number, so weeks counted with it can lie
  * further out than a date can. */
 const LAST_WALL_TIME = Date.UTC(9999, 11, 31);
 
-type Exceptions = Pick<SeriesFields, "skippedOccurrences" | "occurrenceOverrides">;
+export type Exceptions = Pick<SeriesFields, "skippedOccurrences" | "occurrenceOverrides">;
 
 /**
  * A series' skips and moves, carried along when its start moves to
@@ -517,6 +605,7 @@ export function exceptionsFollowingStart(
   recurrence: RecurrenceRule | undefined = event.recurrence
 ): Exceptions {
   if (!event.recurrence || !recurrence) return {};
+  if (gainsCalendarZone(event.recurrence, recurrence)) return exceptionsGainingCalendarZone(event, recurrence);
   const zone = zoneOf(event.recurrence);
   if (zone && losesZone(event.recurrence, recurrence) && !Number.isNaN(new Date(startTime).getTime())) {
     // The other way round from gaining one: moved first, on the clock the
@@ -577,6 +666,31 @@ function exceptionsChangingClock(
   return { rule: onClock(before, start, to) ?? before, exceptions };
 }
 
+/** Whether a monthly or yearly rule gained its zone for its extra times
+ * (see withExtraTimes), and nothing else about it was chosen. */
+function gainsCalendarZone(before: RecurrenceRule, after: RecurrenceRule): boolean {
+  return hasDays(before.freq) && !keepsLocalTime(before) && before.freq === after.freq && before.interval === after.interval &&
+    zoneOf(before) === undefined && usableRule(before).extraTimes === undefined && usableRule(after).extraTimes !== undefined;
+}
+
+/** The skips and moves of such a series, whose start stays: each with the
+ * same occurrence of its month or year. Moves keep the times they have. */
+function exceptionsGainingCalendarZone(event: SeriesFields, recurrence: RecurrenceRule): Exceptions {
+  const start = new Date(event.startTime);
+  const [before, after] = [seriesRule(event.recurrence!, start), seriesRule(recurrence, start)];
+  if (!before || !after) return {};
+  const { skippedOccurrences: skips = [], occurrenceOverrides: overrides = [] } = event;
+  const { place } = placement(before, after, [...skips, ...overrides.map((o) => o.occurrence)], event);
+  const carry = (iso: string) => {
+    const target = place(iso);
+    return target === undefined ? iso : new Date(target).toISOString();
+  };
+  const exceptions: Exceptions = {};
+  if (skips.length > 0) exceptions.skippedOccurrences = skips.map(carry);
+  if (overrides.length > 0) exceptions.occurrenceOverrides = overrides.map((o) => ({ ...o, occurrence: carry(o.occurrence) }));
+  return exceptions;
+}
+
 /** exceptionsFollowingStart for a rule that stays on its clock. */
 function exceptionsMovingStart(event: SeriesFields, startTime: string, recurrence: RecurrenceRule): Exceptions {
   const rule = event.recurrence;
@@ -616,19 +730,29 @@ function exceptionsMovingStart(event: SeriesFields, startTime: string, recurrenc
       if (typeof o !== "object" || o === null) return [o];
       const target = place(o.occurrence);
       if (target === undefined) return misplaced(o.occurrence) ? [] : [o];
-      // Whole days the occurrence moved, rounded: a series nudged across
-      // midnight hasn't moved its occurrences a day.
-      const wallMove = newSeries.toRule(new Date(target)).getTime() - oldSeries.toRule(new Date(o.occurrence)).getTime();
-      const days = Math.round(wallMove / DAY_MS);
-      const moved: OccurrenceOverride = { ...o, occurrence: new Date(target).toISOString() };
-      if (days) {
-        moved.startTime = shiftWallDays(newSeries, o.startTime, days);
-        if (o.endTime !== undefined) moved.endTime = shiftWallDays(newSeries, o.endTime, days);
-      }
-      return [moved];
+      return [carriedMove(o, target, oldSeries, newSeries)];
     });
   }
   return changes;
+}
+
+/** The move of an occurrence that is now at `target`. */
+export function carriedMove(
+  move: OccurrenceOverride,
+  target: number,
+  oldSeries: SeriesRule,
+  newSeries: SeriesRule
+): OccurrenceOverride {
+  // Whole days the occurrence moved, rounded: a series nudged across
+  // midnight hasn't moved its occurrences a day.
+  const wallMove = newSeries.toRule(new Date(target)).getTime() - oldSeries.toRule(new Date(move.occurrence)).getTime();
+  const days = Math.round(wallMove / DAY_MS);
+  const moved: OccurrenceOverride = { ...move, occurrence: new Date(target).toISOString() };
+  if (days) {
+    moved.startTime = shiftWallDays(newSeries, move.startTime, days);
+    if (move.endTime !== undefined) moved.endTime = shiftWallDays(newSeries, move.endTime, days);
+  }
+  return moved;
 }
 
 /** Whether `after` is `before` carried from a start at `from` to one at
@@ -638,7 +762,7 @@ function exceptionsMovingStart(event: SeriesFields, startTime: string, recurrenc
  * than against a single followStart so that the editor, which follows the
  * start one edit at a time (its fallbacks depend on the route), agrees; a
  * pattern deliberately changed to another kind is not carried over. */
-function followsStart(before: RecurrenceRule, from: Date, after: RecurrenceRule, to: Date): boolean {
+export function followsStart(before: RecurrenceRule, from: Date, after: RecurrenceRule, to: Date): boolean {
   if (sameRule(before, after)) return true;
   if (sameRule(followStart(before, from, to), after) || sameRule(movedWithStart(before, from, to), after)) return true;
   if (after.freq !== "MONTHLY" && after.freq !== "YEARLY") return false;
@@ -750,7 +874,7 @@ function daysMovedAlong(before: SeriesRule, after: SeriesRule): boolean {
 /** Where each exception goes (see exceptionsFollowingStart): `place`
  * maps an id to its new instant, or undefined to leave it; `occurs` says
  * whether the new series has an occurrence at an id `place` left. */
-function placement(
+export function placement(
   oldSeries: SeriesRule,
   newSeries: SeriesRule,
   ids: string[],
@@ -788,7 +912,7 @@ function placement(
         }
         return newSeries.fromRule(new Date(target)).getTime();
       };
-      return { place, occurs: (time) => seriesOccursAt(newSeries, time, undefined) };
+      return { place, occurs: (time) => seriesOccursAt([newSeries], time, undefined) };
     }
     if (recurrence.byDay?.length) {
       if (recurrence.freq !== "WEEKLY" && recurrence.interval > 1) return leave;
@@ -859,8 +983,8 @@ function placement(
 /** The slot (see Slot) of each id that is an occurrence of the series
  * within MAX_CALENDAR_WALK. Remembered per event for as long as its rule,
  * start and exceptions stay the same: a drag asks on every frame, for the
- * same saved event. */
-const calendarSlotsCache = new WeakMap<object, { key: string; value: Map<number, Slot> }>();
+ * same saved event. An event has one entry for each of its times of day. */
+const calendarSlotsCache = new WeakMap<object, Map<string, Map<number, Slot>>>();
 
 function calendarSlots(
   series: SeriesRule,
@@ -869,10 +993,12 @@ function calendarSlots(
   cacheOwner: object
 ): Map<number, Slot> {
   const key = JSON.stringify([series.ruleOptions, series.dtstart.toISOString(), series.recurrence.tzid ?? null, ids]);
-  const cached = calendarSlotsCache.get(cacheOwner);
-  if (cached?.key === key) return cached.value;
+  const known = calendarSlotsCache.get(cacheOwner) ?? new Map<string, Map<number, Slot>>();
+  const cached = known.get(key);
+  if (cached) return cached;
   const value = new Map<number, Slot>();
-  calendarSlotsCache.set(cacheOwner, { key, value });
+  if (known.size > MAX_EXTRA_TIMES) known.clear();
+  calendarSlotsCache.set(cacheOwner, known.set(key, value));
 
   const byRuleTime = onRuleClock(series, ids);
   if (byRuleTime.size === 0) return value;
@@ -955,17 +1081,22 @@ function fixedPeriodMs(recurrence: RecurrenceRule): number | undefined {
  * produced -- it just skips the ones nobody asked for. A weekly rule with
  * BYDAY keeps its weekday pattern for the same reason.
  *
+ * Months and years vary in length, so they are counted on the calendar (see
+ * advancedMonths). With a `count` they are walked from the start.
+ *
  * A `count` limits the series as a whole, so then the start moves by whole
  * cycles (see Cycle) and the count drops by what they contained.
  */
 function advancedStart(
-  { dtstart, recurrence, cycle }: SeriesRule,
+  series: SeriesRule,
   rangeStart: Date,
   lookbackMs: number
-): { dtstart: Date; count?: number } {
+): Partial<ConstructorParameters<typeof RRule>[0]> {
+  const { dtstart, recurrence, cycle } = series;
   const { count } = recurrence;
   const unchanged = { dtstart, count };
   const periodMs = fixedPeriodMs(recurrence);
+  if (periodMs === undefined && count === undefined) return advancedMonths(series, rangeStart.getTime() - lookbackMs);
   if (periodMs === undefined || !cycle) return unchanged;
 
   const from = rangeStart.getTime() - Math.min(lookbackMs, IN_PROGRESS_LOOKBACK_PERIODS * periodMs);
@@ -984,6 +1115,40 @@ function advancedStart(
     dtstart: new Date(dtstart.getTime() + passed * stepMs),
     count: count - passed * cycle.occurrences,
   };
+}
+
+/** advancedStart for months and years: the rule from the first day of a
+ * later month or year that the series falls in, before `from`. The date that
+ * a plain rule takes from its start is then given in words, as rrule itself
+ * fills it in. */
+function advancedMonths(
+  { dtstart, recurrence, ruleOptions }: SeriesRule,
+  from: number
+): Partial<ConstructorParameters<typeof RRule>[0]> {
+  const until = new Date(from);
+  const step = Math.max(1, recurrence.interval) * (recurrence.freq === "YEARLY" ? 12 : 1);
+  const month = dtstart.getUTCMonth();
+  const passed = (until.getUTCFullYear() - dtstart.getUTCFullYear()) * 12 + until.getUTCMonth() - month;
+  // One more back, as above.
+  const steps = Math.floor(passed / step) - 1;
+  if (!(steps > 0)) return { dtstart };
+  const start = new Date(startOfMonth(dtstart, recurrence.freq === "YEARLY" ? -month : 0));
+  start.setUTCMonth(start.getUTCMonth() + steps * step);
+  if (ruleOptions?.bymonthday || ruleOptions?.byweekday) return { dtstart: start };
+  return {
+    dtstart: start,
+    bymonthday: dtstart.getUTCDate(),
+    ...(recurrence.freq === "YEARLY" && !ruleOptions?.bymonth ? { bymonth: month + 1 } : {}),
+  };
+}
+
+/** The first of a month, `months` from the one `date` is in, at the same
+ * time of day. */
+function startOfMonth(date: Date, months: number): number {
+  const first = new Date(date);
+  first.setUTCDate(1);
+  first.setUTCMonth(first.getUTCMonth() + months);
+  return first.getTime();
 }
 
 /**
@@ -1028,6 +1193,11 @@ function cycleOf(recurrence: RecurrenceRule, start: Date): Cycle | null {
   return cycle;
 }
 
+interface InProgress {
+  latest: Date | null;
+  latestSkipped: Date | null;
+}
+
 /** Iterates the rule in chronological order and stops as soon as either the
  * window is exhausted or MAX_OCCURRENCES_PER_EVENT matches are found --
  * unlike RRule.between(), which always fully enumerates before returning,
@@ -1040,24 +1210,29 @@ function cycleOf(recurrence: RecurrenceRule, start: Date): Cycle | null {
  * latest one taking place and the latest skipped one are remembered, in
  * constant space. */
 function collectBounded(
-  rule: RRule,
+  series: SeriesRule,
   rangeStart: Date,
   rangeEnd: Date,
   durationMs: number,
   isSkipped: (date: Date) => boolean,
   /** Moved occurrences are left out entirely: they are shown where they
    * were moved to, so they neither appear here nor count as in progress. */
-  isMoved: (date: Date) => boolean,
-  /** Maps a date the rule produced to the instant it stands for. */
-  fromRule: (date: Date) => Date
-): { inProgress: { latest: Date | null; latestSkipped: Date | null }; inside: Date[] } {
+  isMoved: (date: Date) => boolean
+): { inProgress: InProgress; inside: Date[] } {
+  const { ruleOptions, notBefore, toRule, fromRule } = series;
+  const rule = new RRule({
+    ...ruleOptions,
+    // Start the rule near the window instead of at the series' real
+    // beginning. Without this, viewing an hour of a minutely series that
+    // began years ago walks every intervening occurrence -- measured at
+    // over two minutes for a single expansion.
+    ...advancedStart(series, toRule(rangeStart), durationMs),
+  });
   const inside: Date[] = [];
-  const inProgress: { latest: Date | null; latestSkipped: Date | null } = {
-    latest: null,
-    latestSkipped: null,
-  };
+  const inProgress: InProgress = { latest: null, latestSkipped: null };
   const inProgressFrom = rangeStart.getTime() - durationMs;
   rule.all((ruleDate) => {
+    if (notBefore && ruleDate < notBefore) return true;
     const date = fromRule(ruleDate);
     if (date > rangeEnd) return false;
     if (isMoved(date)) return true;
@@ -1250,8 +1425,10 @@ export function startingOnNewDays<T extends { startTime: string; endTime?: strin
  */
 function onClock(rule: RecurrenceRule, start: Date, zone: string | undefined): RecurrenceRule | null {
   const next: RecurrenceRule = { ...rule };
-  if (zone === undefined) delete next.tzid;
-  else next.tzid = zone;
+  if (zone === undefined) {
+    delete next.tzid;
+    delete next.extraTimes;
+  } else next.tzid = zone;
 
   const days = usableRule(rule).byDay;
   if (!days?.length) return next;
@@ -1281,7 +1458,7 @@ export function sameWeekdays(a: RecurrenceRule | undefined, b: RecurrenceRule | 
 }
 
 /** Whether two rules say the same, whatever order their fields are in. */
-function sameRule(a: RecurrenceRule, b: RecurrenceRule): boolean {
+export function sameRule(a: RecurrenceRule, b: RecurrenceRule): boolean {
   const fields = (rule: RecurrenceRule) =>
     JSON.stringify(Object.entries(rule).filter(([, value]) => value !== undefined).sort(([x], [y]) => (x < y ? -1 : 1)));
   return fields(a) === fields(b);
@@ -1340,6 +1517,39 @@ export function withLocalTime(rule: RecurrenceRule, start: Date | null): Recurre
   return onClock(rule, start, zone) ?? rule;
 }
 
+/**
+ * `rule`, of a series starting at `start`, repeating at `times` too
+ * (RecurrenceRule.extraTimes; none removes them). They need a time zone, so
+ * a rule without one gains this device's. exceptionsFollowingStart then
+ * takes the skips and moves along.
+ *
+ * Null when it can't have any: a rule by the hour or minute, or the rare
+ * one that can't be said in local days (see onClock, and a monthly or yearly
+ * pattern the editor doesn't offer).
+ */
+export function withExtraTimes(rule: RecurrenceRule, start: Date, times: string[]): RecurrenceRule | null {
+  if (times.length === 0) {
+    const next = { ...rule };
+    delete next.extraTimes;
+    return next;
+  }
+  if (!hasDays(rule.freq)) return null;
+  const zoned = keepsLocalTime(rule) ? withLocalTime(rule, start) : withCalendarZone(rule, start);
+  return zoned && zoneOf(zoned) ? { ...zoned, extraTimes: times } : null;
+}
+
+/** A monthly or yearly rule with this device's zone, if it has none. Its
+ * pattern was read in UTC, and keeps its kind, as in followStart. */
+function withCalendarZone(rule: RecurrenceRule, start: Date): RecurrenceRule | null {
+  if (zoneOf(rule)) return rule;
+  const inUtc = { ...rule, tzid: "UTC" };
+  const kind = repeatPatterns(rule.freq, start, "UTC").find((pattern) => usesPattern(inUtc, pattern))?.key;
+  if (!kind) return null;
+  const options = repeatPatterns(rule.freq, start, patternZone(undefined));
+  const next = [kind, ...FALLBACK[kind], "date"].map((key) => options.find((p) => p.key === key)).find(Boolean);
+  return next ? withPattern(rule, next.fields) : null;
+}
+
 /** `rule` repeating by another unit, for a series starting at `start`.
  * Chosen weekdays belong to the unit they were chosen for: kept, they would
  * silently leave days out of a daily or hourly repeat.
@@ -1348,17 +1558,20 @@ export function withLocalTime(rule: RecurrenceRule, start: Date | null): Recurre
 export function withUnit(rule: RecurrenceRule, freq: RecurrenceRule["freq"], start: Date | null): RecurrenceRule {
   if (freq === rule.freq) return rule;
   const calendar = (unit: RecurrenceRule["freq"]) => unit === "MONTHLY" || unit === "YEARLY";
-  const elapsed = freq === "HOURLY" || freq === "MINUTELY";
+  const elapsed = !hasDays(freq);
   // A new monthly/yearly rule starts on the same date (that pattern needs
   // no start to build). Its fields mean nothing to other units, nor theirs
   // to it.
   if (calendar(freq) || calendar(rule.freq)) {
-    return { ...withPattern(rule, elapsed ? {} : { tzid: patternZone(rule) }), freq };
+    const next: RecurrenceRule = { ...withPattern(rule, elapsed ? {} : { tzid: patternZone(rule) }), freq };
+    if (elapsed) delete next.extraTimes;
+    return next;
   }
   const next: RecurrenceRule = { ...rule, freq };
   delete next.byDay;
   if (!elapsed) return withLocalTime(next, start);
   delete next.tzid;
+  delete next.extraTimes;
   return next;
 }
 
