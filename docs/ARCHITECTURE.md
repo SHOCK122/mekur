@@ -58,7 +58,9 @@ connecting them to accounts.
 **Users need an encrypted keyring.** With no server-side association,
 `GET /events` is unanswerable -- the server cannot know which events are
 yours. The client holds `(eventId, viewToken, editToken, eventKey)` per
-event, synced as a single opaque encrypted blob per account. The server
+event, synced as a single opaque encrypted blob per account. An entry for
+anything but an event also has an `itemKind`; a version of the app that
+doesn't know it keeps the entry and does nothing else with it. The server
 learns only the approximate *size* of that blob, i.e. roughly how many
 events an account has. That is the one leak accepted by design.
 

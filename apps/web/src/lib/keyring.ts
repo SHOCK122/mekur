@@ -1,6 +1,7 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
 import { EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
+import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
 
 /**
@@ -15,7 +16,7 @@ import type { Session } from "./session.js";
  * and merge-on-conflict below: a silently dropped write is data loss, not
  * an inconvenience.
  */
-export interface KeyringEntry {
+export interface KeyringEntry extends HasItemKind {
   eventId: string;
   /** Always present: the minimum needed to read the event. */
   viewToken: string;
@@ -64,11 +65,17 @@ export async function knownKeyring(session: Session): Promise<Keyring> {
   return cache?.token === session.token ? cache.keyring : loadKeyring(session);
 }
 
+/** Whether an entry is for this event. Never for an entry of a kind this
+ * version doesn't know, whatever id that has. */
+export function isEntryFor(entry: KeyringEntry, eventId: string): boolean {
+  return isForEvent(entry) && isSameId(entry.eventId, eventId);
+}
+
 /** This account's entry for an event, from the cached keyring if one is
  * loaded. */
 export async function findEntry(session: Session, eventId: string): Promise<KeyringEntry | null> {
   const keyring = await knownKeyring(session);
-  return keyring.entries.find((e) => e.eventId === eventId) ?? null;
+  return keyring.entries.find((e) => isForEvent(e) && e.eventId === eventId) ?? null;
 }
 
 /**
@@ -123,7 +130,7 @@ export async function addKeyringEntry(
   checks?: EntryChecks
 ): Promise<void> {
   await mutateKeyring(session, async (entries) => {
-    const existing = entries.find((e) => isSameId(e.eventId, entry.eventId));
+    const existing = entries.find((e) => isEntryFor(e, entry.eventId));
     if (!existing) return [...entries, { ...entry, addedAt: new Date().toISOString() }];
 
     const merged = { ...existing };
@@ -139,8 +146,9 @@ export async function addKeyringEntry(
   });
 }
 
-/** Whether an entry has the form a batch read asks for. */
+/** Whether an entry is for an event, in the form a batch read asks for. */
 export function isPresentable(entry: KeyringEntry): boolean {
+  if (!isForEvent(entry)) return false;
   const { eventId, viewToken } = entry;
   return (
     EventIdSchema.safeParse(eventId).success &&
@@ -151,7 +159,7 @@ export function isPresentable(entry: KeyringEntry): boolean {
 }
 
 export async function removeKeyringEntry(session: Session, eventId: string): Promise<void> {
-  await mutateKeyring(session, (entries) => entries.filter((e) => !isSameId(e.eventId, eventId)));
+  await mutateKeyring(session, (entries) => entries.filter((e) => !isEntryFor(e, eventId)));
 }
 
 export function newEventKey(): string {
