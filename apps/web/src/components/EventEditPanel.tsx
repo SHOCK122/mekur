@@ -95,9 +95,11 @@ export function EventEditPanel({
   const [initialStart] = useState(() => (event.startTime ? toLocalInput(new Date(event.startTime)) : ""));
   const [initialEnd] = useState(() => (event.endTime ? toLocalInput(new Date(event.endTime)) : ""));
   const [start, setStart] = useState(initialStart);
+  /** What was chosen here about being done. Until something is, the panel
+   * follows what happens elsewhere, and changes nothing about it. */
+  const [chosenDone, setChosenDone] = useState<boolean | null>(null);
   // Without a start the item is a goal. The fields that need one are hidden
   // then, but keep what is in them until it is saved.
-  const [finished, setFinished] = useState(done);
   const timed = hasStart(event) ? event : null;
   const [noTime, setNoTime] = useState(!timed);
   const [end, setEnd] = useState(initialEnd);
@@ -172,7 +174,7 @@ export function EventEditPanel({
   /** Saves whether it is done, which isn't part of the event, and closes. */
   function finish() {
     const repeats = !noTime && recurrence !== undefined;
-    const failure = finished !== done && !repeats ? onDone(finished) : null;
+    const failure = chosenDone !== null && chosenDone !== done && !repeats ? onDone(chosenDone) : null;
     if (failure) setError(failure);
     else requestClose();
   }
@@ -201,7 +203,8 @@ export function EventEditPanel({
       await saveChanges({ ...changedApartFromTimes(), ...(hasStart(opened) ? withoutStart() : {}) });
       return;
     }
-    const typedStartTime = start === initialStart ? event.startTime : fromLocalInput(start);
+    // Another device may have removed the start since.
+    const typedStartTime = start === initialStart ? (event.startTime ?? opened.startTime) : fromLocalInput(start);
     if (!typedStartTime) {
       setError("Choose a start, or “No time”.");
       return;
@@ -416,7 +419,7 @@ export function EventEditPanel({
                 {!readOnly && (
                   <div role="status" className="field-hint">
                     {timed && noTime && <p>Saving removes its {lostWithStart(event, moved.length)}.</p>}
-                    {!timed && !noTime && <p>Saving puts it on the timeline.</p>}
+                    {!hasStart(opened) && !noTime && <p>Saving puts it on the timeline.</p>}
                   </div>
                 )}
               </>
@@ -459,7 +462,7 @@ export function EventEditPanel({
             {/* Of something that repeats, each occurrence is done (#134). */}
             {!readOnly && !onlyThisOne && (noTime || !recurrence) && (
               <label className="checkbox-label no-time">
-                <input type="checkbox" checked={finished} onChange={(e) => setFinished(e.target.checked)} />
+                <input type="checkbox" checked={chosenDone ?? done} onChange={(e) => setChosenDone(e.target.checked)} />
                 Done
               </label>
             )}

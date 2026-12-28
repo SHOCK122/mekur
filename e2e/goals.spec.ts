@@ -90,3 +90,19 @@ test("goals fit a phone, large text and forced colours", async ({ page }) => {
     await box.uncheck();
   }
 });
+
+test("making an event a goal on a phone leaves its row, which has the focus, in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const user = username("goalphone");
+  await register(page, user, "Phone");
+  await expectSignedIn(page, user);
+  await form(page).getByLabel("Event title").fill("Dentist");
+  await form(page).getByRole("button", { name: "Add event" }).click();
+  await list(page).getByRole("button", { name: "Dentist" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Dentist" });
+  await dialog.getByRole("checkbox", { name: /^No time/ }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(form(page).getByText("Now one of your goals")).toBeAttached();
+  await expect(goal(page, "Dentist")).toBeFocused();
+  await expect(goal(page, "Dentist")).toBeInViewport({ ratio: 0.9 });
+});

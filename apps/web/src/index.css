@@ -383,6 +383,8 @@ button[aria-disabled="true"]:not(.header-link) {
   font-weight: 500;
   font-size: 0.85rem;
   padding: 0.2rem 0;
+  /* Whatever the font. */
+  min-height: 24px;
 }
 
 .header-link:hover {
@@ -705,6 +707,14 @@ button[aria-disabled="true"]:not(.header-link) {
   flex: 1 1 6rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* On a phone the title needs the room more: a start and an end go on two
+   lines. */
+@container (max-width: 30rem) {
+  .task-list-time {
+    flex-basis: 7rem;
+  }
 }
 
 @container (min-width: 50rem) {

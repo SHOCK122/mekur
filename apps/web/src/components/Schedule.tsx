@@ -43,6 +43,8 @@ interface Added {
   /** When it first happens. Null for a goal. */
   at: Date | null;
   text: string;
+  /** Not added with the form, so the page stays where it is. */
+  edited?: boolean;
 }
 
 /** When it first happens. Null for a goal, and for a repeat that never does. */
@@ -107,9 +109,11 @@ export function Schedule({ session, data }: ScheduleProps) {
     if (saved && "startTime" in changes) {
       const next = { ...shown, ...changes };
       const at = firstTime(next);
-      if (hasStart(shown) && !at) wentRef.current = { eventId: event.id, at: null, text: "Now one of your goals" };
+      if (hasStart(shown) && !at) {
+        wentRef.current = { eventId: event.id, at: null, text: "Now one of your goals", edited: true };
+      }
       else if (!hasStart(shown) && at) {
-        wentRef.current = { eventId: event.id, at, text: `Now on the timeline, ${when(at)}` };
+        wentRef.current = { eventId: event.id, at, text: `Now on the timeline, ${when(at)}`, edited: true };
       }
     }
     return saved;
@@ -297,6 +301,7 @@ export function Schedule({ session, data }: ScheduleProps) {
       >
         <AddedNote
           text={noted?.text ?? null}
+          intoView={!noted?.edited}
           onShow={() => {
             if (noted?.at) timelineRef.current?.show(noted.eventId, noted.at);
             else if (noted) taskListRef.current?.show(noted.eventId);

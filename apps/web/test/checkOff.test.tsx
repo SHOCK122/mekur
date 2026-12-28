@@ -237,6 +237,31 @@ describe("checking off in the details", () => {
     expect(await saved()).toEqual(["Vitamins"]);
   });
 
+  it("saving something else leaves alone what was checked off elsewhere meanwhile", async () => {
+    const { ids } = await open(task("Pills", 8));
+    const elsewhere = (state: "done" | "none") => {
+      addChange(session, knownCheckoffs(session), { item: ids[0]!, state });
+      act(() => void window.dispatchEvent(new StorageEvent("storage", { key: `schedule-app:waiting:${session.userId}:x` })));
+    };
+    fireEvent.click(row("Pills"));
+    elsewhere("done");
+    expect(dialog().getByRole("checkbox", { name: "Done" })).toBeChecked();
+    fireEvent.change(dialog().getByLabelText("Title"), { target: { value: "Vitamins" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await saved()).toEqual(["Vitamins"]);
+
+    // What was chosen here counts, whatever happens elsewhere.
+    fireEvent.click(timelineName("Vitamins"));
+    await waitFor(() => screen.getByRole("dialog"));
+    fireEvent.click(dialog().getByRole("checkbox", { name: "Done" }));
+    elsewhere("none");
+    elsewhere("done");
+    expect(dialog().getByRole("checkbox", { name: "Done" })).not.toBeChecked();
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(box("Vitamins")).toBeInTheDocument());
+  });
+
   it("unchecks too, and Cancel changes nothing", async () => {
     await open(task("Pills", 8));
     fireEvent.click(box("Pills"));
