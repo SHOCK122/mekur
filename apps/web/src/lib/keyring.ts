@@ -31,6 +31,19 @@ export interface KeyringEntry extends HasItemKind {
 export interface Keyring {
   entries: KeyringEntry[];
   version: number;
+  /** What a newer version keeps beside the entries. Never used here, and
+   * always written back. */
+  unknown?: Record<string, unknown>;
+}
+
+/** What is encrypted. Throws rather than guess: a keyring taken to be empty
+ * would be saved as one, and every event in it lost. */
+function readContents(raw: unknown): Pick<Keyring, "entries" | "unknown"> {
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    const { entries = [], ...unknown } = raw as { entries?: unknown };
+    if (Array.isArray(entries)) return Object.keys(unknown).length > 0 ? { entries, unknown } : { entries };
+  }
+  throw new Error("Your keyring can't be read, so nothing was changed. Reload the page to update the app.");
 }
 
 /**
@@ -50,11 +63,7 @@ export function clearKeyringCache(): void {
 export async function loadKeyring(session: Session): Promise<Keyring> {
   const body = await apiFetch(session, "/keyring");
   const keyring: Keyring = body.keyring
-    ? {
-        entries:
-          decryptEnvelope<{ entries: KeyringEntry[] }>(body.keyring, session.encryptionKey).entries ?? [],
-        version: body.version,
-      }
+    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version }
     : { entries: [], version: 0 };
   cache = { token: session.token, keyring };
   return keyring;
@@ -92,13 +101,13 @@ export async function mutateKeyring(
   for (let attempt = 0; attempt < attempts; attempt++) {
     const current = await loadKeyring(session);
     const entries = await mutate(current.entries);
-    const envelope = encryptEnvelope({ entries }, session.encryptionKey, "keyring");
+    const envelope = encryptEnvelope({ ...current.unknown, entries }, session.encryptionKey, "keyring");
     try {
       const body = await apiFetch(session, "/keyring", {
         method: "PUT",
         body: { envelope, expectedVersion: current.version },
       });
-      cache = { token: session.token, keyring: { entries, version: body.version } };
+      cache = { token: session.token, keyring: { ...current, entries, version: body.version } };
       return entries;
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) throw err;
