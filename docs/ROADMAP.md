@@ -923,7 +923,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       #133.
       - [x] What is in it, which change wins, and how it stays small
         (`lib/stateFile.ts`).
-      - [ ] Saving it, and the waiting list on the device.
+      - [x] Saving it, and the waiting list on the device
+        (`lib/stateFileSync.ts`).
       - [ ] Signing out with changes still waiting.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast

@@ -98,7 +98,9 @@ off longest ago move as well. Because an old item can still be on screen, a
 file with such items is read along with the first. The log is shortened only
 when that isn't enough, and this year's bitmaps move last. The older file is
 saved before the first one, so an interruption leaves history in both, not in
-neither.
+neither. An older file is never changed: a new one takes its place, with
+what the last one held if there is room. So an interrupted save can't leave
+one that disagrees.
 
 Group files fill up sooner, because each section is padded and encrypted by
 itself. In the same test, 10 items shared by 5 people took about 54 KB after
@@ -124,8 +126,9 @@ change it has already seen. No change can be later than the moment the
 server stored it, so a later time comes from a wrong clock and becomes that
 moment. Every device that reads this version finds the same, which it
 wouldn't with its own clock. The file remembers the latest such moment, in
-case the server's clock is wrong for a while. The 30 days are counted from it
-too.
+case the server's clock is behind for a while. A time more than a day beyond
+both the file and the device isn't believed, in case that clock is ahead. The
+30 days are counted from the latest such moment too.
 
 **Offline for more than 30 days.** The change may be older than
 `foldedUntil`, so there is no time to compare with. Then the stronger state
@@ -141,7 +144,9 @@ be, which is the smaller harm.
   is on the device too, so this protects no more than the events already
   stored there (Phase 11 in the roadmap). After signing out, the key is gone
   and the list can't be read.
-- One tab saves at a time (Web Locks). Each change has an id, so applying it
+- Each change is stored by itself, so two tabs can't undo each other.
+- One tab saves at a time (Web Locks; without HTTPS there are none, and the
+  server then refuses one of two saves). Each change has an id, so applying it
   twice changes nothing.
 - **Signing out** first tries to save. If that fails, the app says how many
   changes are still waiting. The person can stay signed in, sign out and keep
@@ -151,7 +156,10 @@ be, which is the smaller harm.
 
 **An older version from the server.** Each device remembers the highest
 `revision` it has seen. If the server sends a lower one, the device keeps
-its own copy and says so.
+its own copy and says so. Another device may have saved on top of the older
+version first, and then the count says nothing. So a device also puts back
+each change from its copy that is newer than `foldedUntil` and not in the
+log: it can't have been folded, so it was lost.
 
 **Fixed schedule and size (#153).** All files are saved after the app opens
 and every 5 minutes while it is open, changed or not. They are padded to

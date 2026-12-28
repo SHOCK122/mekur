@@ -9,12 +9,20 @@ export function keyringServer(session: Session, contents: unknown = { entries: [
   let envelope = keep(contents);
   let version = 1;
   const events = new Map<string, EncryptedEnvelope>();
+  const savedAt = new Map<string, number>();
+  let made = 0;
   const requests: { url: string; method: string; body: string }[] = [];
   const reply = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body });
 
   const server = {
     events,
     requests,
+    /** The server's clock. */
+    now: () => Date.now(),
+    /** Called before a save of an event is looked at, and before its answer
+     * is sent. Either can throw, as when the connection is lost. */
+    beforeSave: async (_id: string) => {},
+    afterSave: async (_id: string) => {},
     /** What is stored, decrypted. */
     contents: <T = Record<string, unknown> & { entries: Record<string, unknown>[] }>() =>
       decryptEnvelope<T>(envelope, session.encryptionKey),
@@ -41,14 +49,32 @@ export function keyringServer(session: Session, contents: unknown = { entries: [
         const found = (body.events as { eventId: string }[]).filter((e) => events.has(e.eventId));
         return reply(200, { events: found.map((e) => ({ id: e.eventId, envelope: events.get(e.eventId) })) });
       }
+      const save = (id: string) => {
+        events.set(id, body.envelope);
+        savedAt.set(id, server.now());
+        return { id, envelope: body.envelope, updatedAt: new Date(server.now()).toISOString() };
+      };
+      if (url === "/api/events") {
+        const id = `00000000-0000-4000-a000-${String(++made).padStart(12, "0")}`;
+        return reply(201, { event: save(id), viewToken: `view-${made}`, editToken: `edit-${made}` });
+      }
       const id = url.match(/^\/api\/events\/([^/]+)/)?.[1];
       if (url.endsWith("/capabilities")) return reply(201, { token: "minted" });
       if (id && method === "DELETE") {
         events.delete(id);
         return reply(204);
       }
-      if (id && method === "PUT") events.set(id, body.envelope);
-      if (id) return events.has(id) ? reply(200, { event: { id, envelope: events.get(id) } }) : reply(404);
+      if (id && method === "PUT") {
+        await server.beforeSave(id);
+        const stored = events.get(id);
+        if (!stored) return reply(404);
+        if (body.expectedNonce !== undefined && body.expectedNonce !== stored.nonce) return reply(409);
+        const event = save(id);
+        await server.afterSave(id);
+        return reply(200, { event });
+      }
+      const updatedAt = new Date(savedAt.get(id ?? "") ?? 0).toISOString();
+      if (id) return events.has(id) ? reply(200, { event: { id, envelope: events.get(id), updatedAt } }) : reply(404);
       return reply(204);
     },
   };

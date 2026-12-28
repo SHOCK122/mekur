@@ -3,10 +3,11 @@ import { toContent, type DecryptedEvent } from "./events.js";
 import { readDetails, readTags, type TagDefinition } from "./itemDetails.js";
 import { loadSession } from "./session.js";
 
-const KEY_PREFIX = "schedule-app:event-cache:";
+/** Everything under it is removed when signing out. */
+export const EVENT_CACHE_PREFIX = "schedule-app:event-cache:";
 
 function cacheKey(userId: string): string {
-  return KEY_PREFIX + userId;
+  return EVENT_CACHE_PREFIX + userId;
 }
 
 /** With the same prefix, so that it is removed along with the events, also
@@ -48,7 +49,7 @@ export function saveEventCache(userId: string, events: DecryptedEvent[], tags: T
 export function clearEventCaches(): void {
   try {
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-    for (const key of keys) if (key?.startsWith(KEY_PREFIX)) localStorage.removeItem(key);
+    for (const key of keys) if (key?.startsWith(EVENT_CACHE_PREFIX)) localStorage.removeItem(key);
   } catch {
     // Without storage there is nothing to remove.
   }
