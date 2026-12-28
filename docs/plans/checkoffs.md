@@ -47,6 +47,7 @@ same `keyId`, so the database doesn't mark them.
 ```
 file
   v, revision          format, and a count that only goes up
+  foldedUntil          log entries before this are in the history
   sections[]           private file: one for each item
                        group file: one for each item, encrypted separately
 section
@@ -58,7 +59,6 @@ section
   history[]            bitmaps, or a list
   log[]                whose state, changed by whom, occurrence, state,
                        when, device
-  foldedUntil          log entries before this are in the history
   nesting              group file only: shared sub-items, in order
 ```
 
@@ -87,7 +87,9 @@ history, which keeps who and what, but not when.
 
 **Size.** A test with 20 daily items, 20 check-offs a day and 300 one-off
 items took about 25 KB after a year and 62 KB after five, before encryption.
-A list of dates would need about 250 KB a year.
+A list of dates would need about 250 KB a year. As built (#150), the same
+takes 68 KB after a year and 79 KB after five: the log of 30 days is most of
+it. Compressing it before encryption would help, if #153 needs smaller files.
 
 An item holds just under 96 KB (128 KB as base64, encryption included). When
 the private file is full, its oldest years move to a second file, which is

@@ -11,7 +11,7 @@ const STATES: CheckState[] = ["none", "done", "dismissed"];
 
 let made = 0;
 const change = (item: string, state: CheckState, time: number, more: Partial<Change> = {}): Change => ({
-  id: `c${++made}`, item, occurrence: "", person: ME, by: ME, state, time, count: 0, device: "d", ...more,
+  id: `d.${++made}`, item, occurrence: "", person: ME, by: ME, state, time, count: 0, device: "d", ...more,
 });
 /** Saved, and read by another device. */
 const stored = (file: StateFile, savedAt = file.clock): StateFile => readFile(JSON.parse(JSON.stringify(writeFile(file))), savedAt);
@@ -112,7 +112,7 @@ describe("a change from a device that was away too long", () => {
     for (const late of ["none", "dismissed"] as const) {
       const file = fileAt(T0, change("a", "done", T0 - 40 * DAY));
       fold(file);
-      const moved = makeRoom(file, 100, 60)!;
+      const moved = makeRoom(file, 90, 60)!;
       file.archives.push(archive(moved.years, moved.lists));
       const older = emptyFile();
       addHistory(older, moved);

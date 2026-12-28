@@ -19,7 +19,8 @@ export type CheckState = "none" | "done" | "dismissed";
 export const ME = "me";
 
 export interface Change {
-  /** Random, so that a change applied twice counts once. */
+  /** Unique, so that a change applied twice counts once. One that starts
+   * with its device and a dot takes less room. */
   id: string;
   item: string;
   /** Which occurrence. "" for an item without a repeat. An occurrence on a
@@ -62,8 +63,6 @@ interface Section {
   tracks: Track[];
   list: ListItem[];
   log: LogEntry[];
-  /** The time of the newest change that is only in the history now. */
-  foldedUntil: number;
   /** What couldn't be read, by field. */
   odd: { tracks: unknown[]; list: unknown[]; log: unknown[] };
 }
@@ -85,7 +84,8 @@ export interface StateFile {
   /** The latest time the server is known to have had. No change in the file
    * can be later than that. */
   clock: number;
-  /** As in a section, for the items that have none. */
+  /** The time of the newest change that is only in the history now. A change
+   * from before it is late: nothing tells what it came after. */
   foldedUntil: number;
   sections: Map<string, Section>;
   archives: Archive[];
@@ -196,8 +196,10 @@ function readLogEntry(item: string, raw: Fields): LogEntry | null {
   const count = raw.n ?? 0;
   const state = raw.s === 0 || raw.s === 1 || raw.s === 2 ? stateOfCode(raw.s) : null;
   if (person === null || by === null || state === null || !(occurrence === "" || isText(occurrence))) return null;
-  if (!isText(raw.i) || !isText(raw.d) || !isCount(raw.t) || !isCount(count)) return null;
-  return { raw, change: { id: raw.i, item, occurrence, person, by, state, time: raw.t, count, device: raw.d } };
+  if (!isText(raw.i) || !isCount(raw.t) || !isCount(count)) return null;
+  const device = raw.d ?? raw.i.split(".")[0];
+  if (!isText(device)) return null;
+  return { raw, change: { id: raw.i, item, occurrence, person, by, state, time: raw.t, count, device } };
 }
 function writeLogEntry({ raw, change }: LogEntry): Fields {
   return {
@@ -209,7 +211,7 @@ function writeLogEntry({ raw, change }: LogEntry): Fields {
     s: CODES[change.state],
     t: change.time,
     n: change.count || undefined,
-    d: change.device,
+    d: change.id.startsWith(`${change.device}.`) ? undefined : change.device,
   };
 }
 
@@ -219,11 +221,10 @@ function readSection(raw: Fields): Section | null {
   const [tracks, oddTracks] = sort(raw.tracks, readTrack);
   const [list, oddList] = sort(raw.list, readListItem);
   const [log, oddLog] = sort(raw.log, (entry) => readLogEntry(item, entry));
-  const foldedUntil = isCount(raw.foldedUntil) ? raw.foldedUntil : -1;
-  return { raw, item, tracks, list, log, foldedUntil, odd: { tracks: oddTracks, list: oddList, log: oddLog } };
+  return { raw, item, tracks, list, log, odd: { tracks: oddTracks, list: oddList, log: oddLog } };
 }
 const orNothing = (items: unknown[]) => (items.length > 0 ? items : undefined);
-function writeSection({ raw, item, tracks, list, log, foldedUntil, odd }: Section): Fields {
+function writeSection({ raw, item, tracks, list, log, odd }: Section): Fields {
   return {
     ...raw,
     item,
@@ -233,7 +234,6 @@ function writeSection({ raw, item, tracks, list, log, foldedUntil, odd }: Sectio
       ...odd.list,
     ]),
     log: orNothing([...log.map(writeLogEntry), ...odd.log]),
-    foldedUntil: foldedUntil < 0 ? undefined : foldedUntil,
   };
 }
 
@@ -289,7 +289,6 @@ function capTimes(file: StateFile): void {
   let count = -1;
   file.foldedUntil = Math.min(file.foldedUntil, clock);
   for (const section of file.sections.values()) {
-    section.foldedUntil = Math.min(section.foldedUntil, clock);
     for (const entry of section.log) {
       if (entry.change.time > clock) early.push(entry);
       else if (entry.change.time === clock) count = Math.max(count, entry.change.count);
@@ -354,8 +353,7 @@ export function nextStamp(now: number, file: StateFile, waiting: readonly Stamp[
     if (stamp.time > last.time || (stamp.time === last.time && stamp.count > last.count)) last = stamp;
   };
   see({ time: file.foldedUntil, count: 0 });
-  for (const { log, foldedUntil } of file.sections.values()) {
-    see({ time: foldedUntil, count: 0 });
+  for (const { log } of file.sections.values()) {
     for (const { change } of log) see(change);
   }
   waiting.forEach(see);
@@ -426,7 +424,7 @@ export function applyChanges(file: StateFile, changes: readonly Change[]): void 
   for (const change of changes) {
     const section = sectionIn(file, change.item);
     if (section.log.some((entry) => entry.change.id === change.id)) continue;
-    if (change.time > section.foldedUntil) section.log.push({ raw: {}, change });
+    if (change.time > file.foldedUntil) section.log.push({ raw: {}, change });
     else applyLate(file, section, change);
   }
 }
@@ -462,7 +460,7 @@ function foldBesides(file: StateFile, keep: number, moved?: Moved): void {
     const over =
       state === "none" && (archivesFor(file, occurrence).length > 0 || (moved !== undefined && covers(moved, occurrence)));
     setHistory(section, person, occurrence, over ? NOT_DONE_ANY_MORE : CODES[state]);
-    section.foldedUntil = Math.max(section.foldedUntil, Math.min(time, file.clock));
+    file.foldedUntil = Math.max(file.foldedUntil, Math.min(time, file.clock));
     folded.add(entry);
   });
   if (folded.size === 0) return;
@@ -472,14 +470,13 @@ function foldBesides(file: StateFile, keep: number, moved?: Moved): void {
 
 /** Without this, every item that was ever checked off would take room. */
 function dropEmpty(file: StateFile): void {
-  const known = ["item", "tracks", "list", "log", "foldedUntil"];
+  const known = ["item", "tracks", "list", "log"];
   for (const section of file.sections.values()) {
-    const { raw, item, tracks, list, log, odd, foldedUntil } = section;
+    const { raw, item, tracks, list, log, odd } = section;
     section.tracks = tracks.filter((track) => writeTrack(track) !== null);
     if ([section.tracks, list, log, ...Object.values(odd)].some((part) => part.length > 0)) continue;
     if (Object.keys(raw).some((field) => !known.includes(field))) continue;
     file.sections.delete(item);
-    file.foldedUntil = Math.max(file.foldedUntil, foldedUntil);
   }
 }
 
@@ -533,7 +530,7 @@ function sectionIn(file: StateFile, item: string): Section {
   let section = file.sections.get(item);
   if (!section) {
     const odd = { tracks: [], list: [], log: [] };
-    section = { raw: {}, item, tracks: [], list: [], log: [], foldedUntil: file.foldedUntil, odd };
+    section = { raw: {}, item, tracks: [], list: [], log: [], odd };
     file.sections.set(item, section);
   }
   return section;
