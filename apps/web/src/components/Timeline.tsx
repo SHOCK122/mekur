@@ -26,6 +26,7 @@ import {
   type Viewport,
 } from "../lib/timeline.js";
 import { describeRecurrence, expandOccurrences, startingUnderPointer, weekdaysOf, type Occurrence } from "../lib/recurrence.js";
+import type { DoneLookup } from "../lib/checkoffs.js";
 import { hasExtraTimes, movingOccurrence, timesPerDay } from "../lib/seriesTimes.js";
 import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
@@ -112,8 +113,8 @@ interface TimelineProps {
   ref?: Ref<TimelineHandle>;
   /** Only what has a start. */
   events: ScheduledEvent[];
-  /** The ids of those that are done. They stay where they are. */
-  doneIds?: ReadonlySet<string>;
+  /** What is done stays where it is, and looks it. */
+  isDone?: DoneLookup;
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
   onEditEvent: (eventId: string, origin: DOMRect | null, occurrenceStart: Date) => void;
@@ -254,11 +255,14 @@ function capitalise(text: string): string {
 /** Labels showing the same thing measure the same, so sizes are keyed by
  * what the label renders (the title as stored, or the untitled square)
  * rather than by event. */
-const NOTHING_DONE: ReadonlySet<string> = new Set();
+const NOTHING_DONE: DoneLookup = () => false;
 
 function labelKey(event: { title?: string; important?: boolean }, done: boolean): string {
   return `${done ? "+" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
 }
+
+/** The room for a check mark on an occurrence without a name. */
+const DONE_MARK_PX = 18;
 
 /** Measured label sizes kept across pans and zooms, so a label coming
  * back into view is laid out at its real size straight away. Bounded:
@@ -278,7 +282,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
+export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
@@ -399,9 +403,9 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     Math.max(1, timeAxisSize(orientation, { ...viewportSize, laneSize: MIN_LANE_SIZE }));
   const vertical = orientation.axis === "vertical";
   const labelGapMs = (vertical ? TARGET_GAP_PX : LABEL_GAP_PX) * msPerPx;
-  const labelSize = (event: ScheduledEvent): LabelSize =>
-    measuredLabels.get(labelKey(event, doneIds.has(event.id))) ??
-    estimateLabelSize(event.title, Boolean(event.important), fontPx, doneIds.has(event.id));
+  const labelSize = (event: ScheduledEvent, done: boolean): LabelSize =>
+    measuredLabels.get(labelKey(event, done)) ??
+    estimateLabelSize(event.title, Boolean(event.important), fontPx, done);
 
   const placements = useMemo(() => {
     const withPreview = events.map((saved) => {
@@ -444,7 +448,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         // The name sits on the first visible occurrence, at `startMs`. In
         // a vertical layout it is beside the timeline, and only the event
         // itself needs room.
-        const label = vertical ? { along: MIN_TARGET_PX, across: MIN_TARGET_PX } : labelSize(event);
+        const label = vertical ? { along: MIN_TARGET_PX, across: MIN_TARGET_PX } : labelSize(event, isDone(event, occurrences[0]!.recurrenceId));
         const labelMs = label.along * msPerPx;
         return { id: event.id, event, occurrences, startMs, endMs, rank: rank!, labelMs, label };
       })
@@ -453,7 +457,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     return assignLanes(series, viewEnd.getTime(), labelGapMs);
     // labelSize derives from measuredLabels and fontPx; labelGapMs from
     // msPerPx.
-  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, doneIds]);
+  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, isDone]);
 
   /**
    * Measures the rendered labels after layout, so lane assignment uses
@@ -464,7 +468,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * drag frame or clock tick -- and otherwise only when a label actually
    * changes size (the user enlarging the text, a font loading).
    */
-  const renderedLabels = placements.map((p) => labelKey(p.item.event, doneIds.has(p.item.event.id))).sort().join("\n");
+  const renderedLabels = placements.map((p) => labelKey(p.item.event, isDone(p.item.event, p.item.occurrences[0]!.recurrenceId))).sort().join("\n");
   useLayoutEffect(() => {
     const container = stackRef.current;
     if (!container) return;
@@ -1351,6 +1355,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * focused and read out for the whole series. */
   function renderName(event: ScheduledEvent, occurrence: Occurrence) {
     const shape = occurrenceShape(occurrence.end, event.continuous);
+    const done = isDone(event, occurrence.recurrenceId);
     // The key help describes what the arrow keys will change, which is kept
     // while the name has focus even if it passes to another occurrence.
     const keysMoveOccurrence =
@@ -1358,8 +1363,8 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     return (
       <button
         type="button"
-        className={`event-modal-label${doneIds.has(event.id) ? " event-label-done" : ""}`}
-        data-label-key={labelKey(event, doneIds.has(event.id))}
+        className={`event-modal-label${done ? " event-label-done" : ""}`}
+        data-label-key={labelKey(event, done)}
         data-event-id={event.id}
         aria-describedby={
           [
@@ -1389,7 +1394,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         }}
         onClick={(e) => handleEventClick(e, event, occurrence)}
       >
-        {doneIds.has(event.id) && (
+        {done && (
           <>
             <span className="visually-hidden">Done: </span>
             <span aria-hidden="true" className="done-mark">
@@ -1738,6 +1743,13 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
                     // they change only that occurrence.
                     const target = occurrence.moved ? occurrence.recurrenceId : null;
                     const what = targetName(event, target);
+                    // The name has the mark for its own occurrence. The others
+                    // have one where there is room, and only look done then:
+                    // paler alone would say it by colour only.
+                    const named = isFirst;
+                    const next = occurrences[index + 1];
+                    const gapPx = next ? (next.start.getTime() - occurrence.start.getTime()) / msPerPx : Infinity;
+                    const done = isDone(event, occurrence.recurrenceId) && (named || gapPx >= DONE_MARK_PX);
 
                     return (
                       <div
@@ -1746,7 +1758,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
                           shape === "moment" ? " event-modal-moment" : ""
                         }${
                           event.important ? " event-modal-important" : ""
-                        }${doneIds.has(event.id) ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
+                        }${done ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
                         style={{
                           left: rect.left,
                           top: rect.top - (reversed ? targetHeight - rect.height : 0),
@@ -1807,6 +1819,11 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
                           </>
                         )}
 
+                        {done && !named && (
+                          <span aria-hidden="true" className="done-mark done-mark-alone">
+                            &#10003;
+                          </span>
+                        )}
                         {isFirst && !vertical && renderName(event, occurrence)}
                       </div>
                     );

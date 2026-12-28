@@ -177,11 +177,15 @@ describe("adding the first extra time to an older series", () => {
   });
 });
 
+/** Says that the time now at `at` was first at `name`, so that what was
+ * checked off stays with it (occurrenceKeys.ts). */
+const history = (at: string, name: string) => [{ id: 0, unit: "day", from: Date.UTC(2027, 5, 7) / 86_400_000, times: [{ at, name }] }];
+
 describe("moving one of several times", () => {
   it("changes only that time", () => {
     const next = dragged(teeth, "2027-06-10T21:15", "2027-06-10T21:45");
-    expect(next).toEqual({ ...teeth, recurrence: daily(["21:45"]) });
-    expect(changedFields(teeth, next)).toEqual({ recurrence: daily(["21:45"]) });
+    expect(next).toEqual({ ...teeth, recurrence: daily(["21:45"]), history: history("21:45", "21:15") });
+    expect(changedFields(teeth, next)).toEqual({ recurrence: daily(["21:45"]), history: history("21:45", "21:15") });
     expect(dragged(teeth, "2027-06-10T07:30", "2027-06-10T08:00")).toMatchObject({ startTime: ny("2027-06-07T08:00"), recurrence: daily(["21:15"]) });
   });
 
@@ -220,7 +224,7 @@ describe("moving one of several times", () => {
     expect(longer).toEqual({ ...teeth, endTime: ny("2027-06-07T07:40") });
     // By its start: the end stays where it was.
     const earlier = applyTimelineChange(teeth, { startTime: ny("2027-06-10T21:05"), endTime: ny("2027-06-10T21:20"), grabbed: ny("2027-06-10T21:15") }, null);
-    expect(earlier).toEqual({ ...teeth, endTime: ny("2027-06-07T07:45"), recurrence: daily(["21:05"]) });
+    expect(earlier).toEqual({ ...teeth, endTime: ny("2027-06-07T07:45"), recurrence: daily(["21:05"]), history: history("21:05", "21:15") });
   });
 
   it("does nothing for an occurrence the series doesn't have", () => {

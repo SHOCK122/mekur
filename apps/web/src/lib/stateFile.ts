@@ -96,6 +96,9 @@ const FORMAT = 1;
 /** How long changes stay in the log, with the time they were made. */
 export const LOG_MS = 30 * 24 * 3_600_000;
 export const MAX_LOG = 1000;
+/** Most occurrences of one item that are kept in a list, for each person. The
+ * oldest go: of a repeat by the hour, last month says little. */
+export const MAX_LISTED = 200;
 /** Most bytes of JSON: an item holds 128 KB of base64, encryption included. */
 export const MAX_FILE_BYTES = 96 * 1024 - 64;
 /** Old history moves on until the file is this small, so that it doesn't
@@ -384,6 +387,8 @@ function setHistory(section: Section, person: string, occurrence: string, code: 
     // The newest is last, so that the oldest can move on first.
     section.list = section.list.filter((l) => l !== old);
     if (code !== 0) section.list.push({ raw: old?.raw ?? {}, person, occurrence, code });
+    const listed = section.list.filter((l) => l.person === person);
+    if (listed.length > MAX_LISTED) section.list.splice(section.list.indexOf(listed[0]!), 1);
     return;
   }
   let track = section.tracks.find((t) => t.person === person && t.name === day.track);

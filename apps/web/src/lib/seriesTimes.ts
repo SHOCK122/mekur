@@ -1,4 +1,5 @@
 import type { OccurrenceOverride, RecurrenceRule } from "@schedule-app/shared";
+import { localTime, movedHistory, startingAgain, timeOf, type Place } from "./occurrenceKeys.js";
 import {
   DAY_MS,
   atInstant,
@@ -43,7 +44,7 @@ export function timesPerDay(event: SeriesFields): number {
 /** Where a series and its occurrences go. */
 export interface MovedSeries {
   /** What changes. An `endTime` that is there but undefined is no end. */
-  fields: Pick<SeriesFields, "startTime" | "endTime" | "recurrence"> & Exceptions;
+  fields: Pick<SeriesFields, "startTime" | "endTime" | "recurrence" | "history"> & Exceptions;
   /** The occurrence that was moved, by the start the series now gives it. */
   landed: Date;
 }
@@ -104,18 +105,6 @@ export function movingStart(event: SeriesFields, times: Times, recurrence: Recur
     grabbedDay: startOfDay(to),
   });
   return result.fields;
-}
-
-/** The time of day of one of a series' rules, in ms since midnight. */
-function timeOf(series: SeriesRule): number {
-  const wall = series.dtstart.getTime();
-  return wall - startOfDay(wall);
-}
-
-/** `ms` since midnight as an extra time is stored. */
-function localTime(ms: number): string {
-  const text = new Date(ms).toISOString().slice(11, 23);
-  return text.endsWith(":00.000") ? text.slice(0, 5) : text.endsWith(".000") ? text.slice(0, 8) : text;
 }
 
 interface TimeMove {
@@ -202,9 +191,31 @@ function moveTime(event: SeriesFields, series: SeriesRule[], move: TimeMove): Mo
     ...exceptions,
   };
   const rule = untilFirst({ ...event, ...result, recurrence: next }, next);
+  const fields = { ...result, recurrence: sameRule(rule, event.recurrence!) ? event.recurrence : rule };
+  // What was checked off goes along, each with its own time of day. Two times
+  // that became one can't both, so a new history starts.
+  const history =
+    met || !follows || !newSeries
+      ? startingAgain(event, { ...event, ...fields }, new Date())
+      : movedHistory(event, movedBy(event, own, newSeries[0]!, move.alone ? 0 : move.days), { ...event, ...fields }, {
+          from: localTime(timeOf(move.moved)),
+          to: localTime(time),
+          days: move.alone ? move.days : 0,
+        });
   return {
-    fields: { ...result, recurrence: sameRule(rule, event.recurrence!) ? event.recurrence : rule },
+    fields: { ...fields, ...(history !== event.history && { history }) },
     landed: fromRule(new Date(move.grabbedDay + time)),
+  };
+}
+
+/** The day an occurrence at the start's time went to, as for a skip of it. */
+function movedBy(event: SeriesFields, own: SeriesRule, next: SeriesRule, days: number): Place {
+  if (days === 0) return (occurrence) => occurrence;
+  const before = alone(own, own.dtstart.getTime());
+  const after = alone(next, own.dtstart.getTime() + days * DAY_MS);
+  return (occurrence) => {
+    const iso = occurrence.toISOString();
+    return new Date(placement(before, after, [iso], event).place(iso) ?? occurrence);
   };
 }
 

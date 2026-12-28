@@ -1,4 +1,4 @@
-import { START_FIELDS, type EventContent, type OccurrenceOverride } from "@schedule-app/shared";
+import { HistoryEraSchema, START_FIELDS, type EventContent, type HistoryEra, type OccurrenceOverride } from "@schedule-app/shared";
 import { readableRule } from "./recurrence.js";
 
 /**
@@ -51,6 +51,8 @@ function isOverride(value: unknown): value is OccurrenceOverride {
   );
 }
 
+const isEra = (value: unknown): value is HistoryEra => HistoryEraSchema.safeParse(value).success;
+
 /** The items of a list that can be used. The same list when all can. */
 function usable<T>(value: unknown, check: (item: unknown) => item is T): T[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -88,6 +90,7 @@ export function readEventContent(raw: unknown): EventContent | null {
     recurrence: start ? readableRule(raw.recurrence, new Date(start)) : undefined,
     skippedOccurrences: start ? usable(raw.skippedOccurrences, isTime) : undefined,
     occurrenceOverrides: start ? usable(raw.occurrenceOverrides, isOverride) : undefined,
+    history: start ? usable(raw.history, isEra) : undefined,
   };
 
   // Unknown fields stay, and so do usable ones exactly as stored.

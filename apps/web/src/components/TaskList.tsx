@@ -1,12 +1,12 @@
 import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { VIEW_ONLY } from "../lib/checkoffs.js";
-import { rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
+import { doneKey, rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 
 export interface TaskListHandle {
   /** Focuses the row last used, or what is nearest to it now. */
   focus: () => void;
-  /** Focuses this event's row, if it has one that can be seen. */
-  show: (eventId: string) => boolean;
+  /** Focuses the row with this key, if it can be seen. */
+  show: (key: string) => boolean;
 }
 
 interface TaskListProps {
@@ -37,12 +37,14 @@ interface At {
 }
 
 /** Where a row is now. If it is gone, the same event's first row, as when a
- * whole series moved, or else the row that took its place. */
-function nearestRow(rows: ListRow[], at: At): number {
+ * whole series moved, or else the row that took its place. `checked` is
+ * whether it went because it was checked off, or no longer is. */
+function nearestRow(rows: ListRow[], at: At, checked: boolean): number {
   const same = rows.findIndex((row) => row.key === at.key);
   if (same >= 0) return same;
-  // Not one that was checked off, or no longer is: that is out of the way.
-  const sameEvent = rows.findIndex((row) => row.eventId === at.eventId && (row.kind === "done") === at.done);
+  const sameEvent = checked
+    ? -1
+    : rows.findIndex((row) => row.eventId === at.eventId && (row.kind === "done") === at.done);
   if (sameEvent >= 0) return sameEvent;
   // Counted within its part of the list: the other one may have grown.
   const firstDone = rows.findIndex((row) => row.kind === "done");
@@ -79,10 +81,11 @@ export function TaskList({
   /** Whether that was on its checkbox, where moving on stays. */
   const onCheckboxRef = useRef(false);
 
-  const { dateText, timeOf, dateOf } = useMemo(
+  const { dateText, timeOf, dateOf, startOf } = useMemo(
     () => ({
       dateText: new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(day.start),
       timeOf: rowTimes(day),
+      startOf: (date: Date) => date.toLocaleTimeString(undefined, { timeStyle: "short" }),
       dateOf: (date: Date) =>
         date.toLocaleDateString(undefined, {
           day: "numeric",
@@ -97,7 +100,9 @@ export function TaskList({
     () => [...tasks, ...goals, ...(doneOpen ? done : [])],
     [tasks, goals, done, doneOpen]
   );
-  const stop = current ? nearestRow(rows, current) : 0;
+  const isChecked = (at: At) =>
+    at.done ? [...tasks, ...goals].some((row) => doneKey(row.key) === at.key) : done.some((row) => row.key === doneKey(at.key));
+  const stop = current ? nearestRow(rows, current, isChecked(current)) : 0;
 
   function focusRow(index: number, options?: FocusOptions) {
     const row = sectionRef.current?.querySelectorAll("li")[index];
@@ -106,8 +111,8 @@ export function TaskList({
   }
   useImperativeHandle(ref, () => ({
     focus: () => focusRow(stop),
-    show: (eventId) => {
-      const index = rows.findIndex((row) => row.eventId === eventId);
+    show: (key) => {
+      const index = rows.findIndex((row) => row.key === key);
       onCheckboxRef.current = false;
       if (index >= 0) focusRow(index);
       return index >= 0;
@@ -132,12 +137,26 @@ export function TaskList({
     focusRow(to);
   }
 
+  // Of something that is on more than once, the time tells which one it is.
+  const several = useMemo(() => {
+    const seen = new Set<string>();
+    const twice = new Set<string>();
+    for (const { eventId } of [...tasks, ...done]) (seen.has(eventId) ? twice : seen).add(eventId);
+    return twice;
+  }, [tasks, done]);
+  const timeText = (row: ListRow): string | null => {
+    if (row.kind === "task") return timeOf(row);
+    if (row.kind === "goal" || !row.start) return null;
+    return row.start >= day.start && row.start < day.end ? startOf(row.start) : dateOf(row.start);
+  };
+
   const draw = (row: ListRow, index: number) => (
     <Row
       key={row.key}
       row={row}
       index={row.kind === "done" ? index - tasks.length - goals.length : index}
-      time={row.kind === "task" ? timeOf(row) : row.kind === "done" && row.start ? dateOf(row.start) : null}
+      time={timeText(row)}
+      which={several.has(row.eventId) && row.kind !== "goal" && row.start ? startOf(row.start) : null}
       tabbable={index === stop}
       onFocus={setCurrent}
       viewOnlyId={viewOnlyId}
@@ -222,6 +241,8 @@ interface RowProps {
   index: number;
   /** Null for what has none. */
   time: string | null;
+  /** Which one it is, when there are several. */
+  which: string | null;
   tabbable: boolean;
   viewOnlyId: string;
   onFocus: (at: At) => void;
@@ -229,35 +250,31 @@ interface RowProps {
   onCheck: NonNullable<TaskListProps["onCheck"]>;
 }
 
-const occurrenceOf = (row: ListRow) => (row.kind === "task" ? row.recurrenceId.getTime() : null);
+const occurrenceOf = (row: ListRow) => (row.kind === "goal" ? undefined : row.recurrenceId?.getTime());
 
 const Row = memo(
-  function Row({ row, index, time, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+  function Row({ row, index, time, which, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
     const name = row.title?.trim() ? row.title : "Untitled event";
     const done = row.kind === "done";
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
     return (
       <li className={done ? "task-list-row-done" : undefined}>
-        {row.mayCheck === null ? (
-          <span className="task-list-check" />
-        ) : (
-          <label className="task-list-check">
-            <input
-              type="checkbox"
-              aria-label={`Done: ${name}`}
-              checked={done}
-              // Not disabled: it says why when it is tried.
-              aria-disabled={!row.mayCheck}
-              aria-describedby={row.mayCheck ? undefined : viewOnlyId}
-              tabIndex={tabbable ? 0 : -1}
-              onFocus={focused}
-              onChange={(e) => {
-                e.currentTarget.focus();
-                onCheck(row, !done);
-              }}
-            />
-          </label>
-        )}
+        <label className="task-list-check">
+          <input
+            type="checkbox"
+            aria-label={`Done: ${name}${which ? `, ${which}` : ""}`}
+            checked={done}
+            // Not disabled: it says why when it is tried.
+            aria-disabled={!row.mayCheck}
+            aria-describedby={row.mayCheck ? undefined : viewOnlyId}
+            tabIndex={tabbable ? 0 : -1}
+            onFocus={focused}
+            onChange={(e) => {
+              e.currentTarget.focus();
+              onCheck(row, !done);
+            }}
+          />
+        </label>
         <button
           type="button"
           tabIndex={tabbable ? 0 : -1}
@@ -287,6 +304,7 @@ const Row = memo(
     a.row.mayCheck === b.row.mayCheck &&
     a.index === b.index &&
     a.time === b.time &&
+    a.which === b.which &&
     a.tabbable === b.tabbable &&
     // The callbacks differ every time, but do the same for the same occurrence.
     occurrenceOf(a.row) === occurrenceOf(b.row)

@@ -10,7 +10,7 @@ import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
 import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails.js";
 import { isForEvent } from "./itemKind.js";
-import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
+import { ChangedElsewhereError, mergeChanges, withHistory } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
   knownKeyring,
@@ -182,7 +182,7 @@ export async function updateEvent(
   const entry = await editableEntry(session, eventId, "edit");
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     const { event: latest, nonce } = await readEvent(session, eventId);
-    const merged = mergeChanges(base, changes, latest);
+    const merged = withHistory(mergeChanges(base, changes, latest), latest, new Date());
     const content = toContent(latest, merged);
     try {
       await apiFetch(session, `/events/${eventId}`, {

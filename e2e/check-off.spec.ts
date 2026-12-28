@@ -110,3 +110,45 @@ test("done things fit a phone, large text and forced colours", async ({ page }) 
     await expectAccessible(page, at);
   }
 });
+
+test("of something that repeats, one day is checked off, and it stays so when the series moves", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await atNoon(page);
+  const user = username("checkdaily");
+  await register(page, user, "Daily");
+  await expectSignedIn(page, user);
+  await form(page).getByLabel("Event title").fill("Breakfast");
+  await form(page).getByLabel("Start time").fill(on(8));
+  await form(page).getByRole("button", { name: /repeat/i }).click();
+  await form(page).getByRole("button", { name: /^Add / }).click();
+  await box(page, "Breakfast").focus();
+  await page.keyboard.press("Space");
+  await expect(list(page).getByText("Nothing left today.")).toBeVisible();
+  await doneToggle(page).click();
+
+  // Later that day, from its details.
+  await list(page).getByRole("button", { name: /Breakfast$/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Breakfast" });
+  await expect(dialog.getByRole("checkbox", { name: /^Done on / })).toBeChecked();
+  await expectAccessible(page, "the details of an occurrence");
+  await dialog.getByLabel("Starts").fill(on(10));
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(list(page).getByRole("button", { name: /10:00.*Breakfast$/ })).toBeFocused();
+  await expect(box(page, "Breakfast")).toBeChecked();
+
+  // A week of it: only today's is marked, on its own place.
+  await page.setViewportSize({ width: 1280, height: 844 });
+  for (let i = 0; i < 40 && !(await page.getByText(/^\d+ days$|^1 week$/).count()); i++) {
+    await page.getByRole("button", { name: "Zoom out" }).click();
+  }
+  await expect(page.locator(".event-modal-done")).toHaveCount(1);
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/repeat-1280.png` });
+  for (const colors of ["none", "active"] as const) {
+    await page.emulateMedia({ forcedColors: colors });
+    await expectAccessible(page, `a week, forced colours ${colors}`);
+  }
+
+  // Tomorrow it is there again.
+  await page.clock.setFixedTime(new Date(Date.now() + 86_400_000));
+  await expect(box(page, "Breakfast")).not.toBeChecked({ timeout: 15_000 });
+});

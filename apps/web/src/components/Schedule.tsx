@@ -7,8 +7,8 @@ import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import type { Session } from "../lib/session.js";
-import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
-import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
+import { checkable, VIEW_ONLY, type Checkable } from "../lib/checkoffs.js";
+import { doneKey, doneRows, goalRows, taskRows, type ListRow } from "../lib/taskList.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
 import { useToday } from "../hooks/useToday.js";
 import { TaskList, type TaskListHandle } from "./TaskList.js";
@@ -128,43 +128,49 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
-  const { checkoffs, problem, setDone } = useCheckoffs(session, !loading);
-  const { tasks, goals, done, doneIds, doneToday } = useMemo(() => {
-    const finished = events.filter((e) => isDone(checkoffs, e));
-    const ids = new Set(finished.map((e) => e.id));
-    const open = events.filter((e) => !ids.has(e.id));
+  const { isDone, isChecked, problem, setDone } = useCheckoffs(session, !loading);
+  const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
+  const { tasks, goals, done, doneToday } = useMemo(() => {
+    const onToday = taskRows(events, today);
+    const finished = onToday.filter((row) => isDone(byId.get(row.eventId)!, row.recurrenceId));
     return {
-      tasks: taskRows(open, today),
-      goals: goalRows(open),
-      done: doneRows(finished),
-      doneIds: ids,
-      doneToday: taskRows(finished, today).length > 0,
+      tasks: onToday.filter((row) => !finished.includes(row)),
+      goals: goalRows(events.filter((e) => !isDone(e))),
+      // Of what repeats, only today's: the rest is on the timeline.
+      done: doneRows(
+        events.filter((e) => isDone(e)),
+        finished.filter((row) => byId.get(row.eventId)!.recurrence)
+      ),
+      doneToday: finished.length > 0,
     };
-  }, [events, checkoffs, today]);
+  }, [events, byId, isDone, today]);
 
   const [checked, setChecked] = useState<JustChecked | null>(null);
   const [notChecked, setNotChecked] = useState<string | null>(null);
   // Gone once it is no longer true.
-  const justChecked =
-    checked && events.some((e) => e.id === checked.eventId) && doneIds.has(checked.eventId) === checked.done
-      ? checked
-      : null;
+  const justChecked = checked && byId.has(checked.eventId) && isChecked(checked) === checked.done ? checked : null;
 
-  function check(event: { eventId: string; title: string; mayCheck: boolean | null }, finished: boolean) {
-    const { eventId, title } = event;
-    const failure = event.mayCheck ? setDone(eventId, finished) : VIEW_ONLY;
+  const whatIs = (row: ListRow): Checkable =>
+    checkable(byId.get(row.eventId)!, row.kind === "goal" ? undefined : row.recurrenceId);
+
+  function check(row: ListRow, finished: boolean) {
+    const what = whatIs(row);
+    const failure = row.mayCheck ? setDone(what, finished) : VIEW_ONLY;
     setNotChecked(failure);
-    setChecked(failure ? null : { eventId, title, done: finished, canUndo: true });
+    setChecked(failure ? null : { ...what, title: row.title, done: finished, canUndo: true });
   }
 
-  function undoCheck({ eventId, title, done: finished }: JustChecked) {
+  function undoCheck({ eventId, occurrence, title, done: finished }: JustChecked) {
     // At once, so that its row is there to go to.
     flushSync(() => {
-      const failure = setDone(eventId, !finished);
+      const failure = setDone({ eventId, occurrence }, !finished);
       setNotChecked(failure);
-      setChecked(failure ? null : { eventId, title, done: !finished, canUndo: false });
+      setChecked(failure ? null : { eventId, occurrence, title, done: !finished, canUndo: false });
     });
-    if (!taskListRef.current?.show(eventId)) taskListRef.current?.focus();
+    const list = taskListRef.current;
+    const row = [...tasks, ...done, ...goals].find((r) => r.eventId === eventId && whatIs(r).occurrence === occurrence);
+    const key = row && (row.kind === "done" ? row.key.slice(doneKey("").length) : row.key);
+    if (!key || !(list?.show(key) || list?.show(doneKey(key)))) list?.focus();
   }
   /** As above, for what was checked off in the event's panel. */
   const checkedInPanelRef = useRef<JustChecked | null>(null);
@@ -257,7 +263,7 @@ export function Schedule({ session, data }: ScheduleProps) {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
                 openedFromListRef.current = true;
-                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "task" ? row.recurrenceId : undefined });
+                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "goal" ? undefined : row.recurrenceId });
               }}
             >
               <DoneNote checked={justChecked} problem={notChecked ?? problem} onUndo={undoCheck} />
@@ -265,7 +271,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             <Timeline
               ref={timelineRef}
               events={scheduled}
-              doneIds={doneIds}
+              isDone={isDone}
               onEditEvent={(eventId, origin, occurrenceStart) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -394,13 +400,11 @@ export function Schedule({ session, data }: ScheduleProps) {
           origin={editing.origin}
           occurrence={editing.occurrenceStart}
           saveError={error}
-          done={doneIds.has(editingEvent.id)}
+          done={isDone(editingEvent, editing.occurrenceStart)}
           onDone={(finished) => {
-            const failure = setDone(editingEvent.id, finished);
-            if (!failure) {
-              const { id: eventId, title } = editingEvent;
-              checkedInPanelRef.current = { eventId, title, done: finished, canUndo: true };
-            }
+            const what = checkable(editingEvent, editing.occurrenceStart);
+            const failure = setDone(what, finished);
+            if (!failure) checkedInPanelRef.current = { ...what, title: editingEvent.title, done: finished, canUndo: true };
             return failure;
           }}
           onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
