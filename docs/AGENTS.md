@@ -145,8 +145,8 @@ one as soon as it is cleared or answered.
 
 ## What waits for the owner
 
-Until the MVP is published, or someone outside the owner's network gets an
-account, whichever comes first (`docs/DECISIONS.md`, 2026-12-28):
+Until the MVP is published, or someone other than the owner gets an account,
+whichever comes first (`docs/DECISIONS.md`, 2026-12-28):
 
 - **Reviews by the outside reviewer** reach container Claude directly. It acts
   on signed comments ("Reviewed by Cloud Claude ...") on its own PRs.

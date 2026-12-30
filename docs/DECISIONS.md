@@ -6,8 +6,8 @@ old one.
 
 ## 2026-12-28: Until the MVP, less waits for the owner
 
-**Decision:** Until the MVP is published, or someone outside the owner's
-network gets an account, whichever comes first:
+**Decision:** Until the MVP is published, or someone other than the owner gets
+an account, whichever comes first:
 
 1. The outside reviewer's signed comments on container Claude's PRs reach it
    directly, and it acts on them.
