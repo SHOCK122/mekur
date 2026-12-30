@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
 import { hasStart } from "../lib/eventContent.js";
+import { deadlineText, dueAt, timelineItems } from "../lib/deadline.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
@@ -40,15 +41,20 @@ interface Editing {
 /** An event just added, or one that got a start or lost it. */
 interface Added {
   eventId: string;
-  /** When it first happens. Null for a goal. */
+  /** Where it first is on the timeline. Null for a goal without a
+   * deadline. */
   at: Date | null;
   text: string;
   /** Not added with the form, so the page stays where it is. */
   edited?: boolean;
 }
 
-/** When it first happens. Null for a goal, and for a repeat that never does. */
-const firstTime = (event: DecryptedEvent) => (hasStart(event) ? firstOccurrence(event) : null);
+/** When it first happens or, without a start, is due. Null for what is
+ * nowhere on the timeline. */
+function firstTime(event: DecryptedEvent): Date | null {
+  if (hasStart(event)) return firstOccurrence(event);
+  return event.deadline === undefined ? null : dueAt(event.deadline);
+}
 
 /**
  * The signed-in view: the timeline, the create form, and the dialogs that
@@ -85,7 +91,7 @@ export function Schedule({ session, data }: ScheduleProps) {
   const outOfViewEvent = outOfView && events.find((e) => e.id === outOfView.eventId);
   const noted =
     outOfViewEvent &&
-    hasStart(outOfViewEvent) === (outOfView.at !== null) &&
+    (outOfView.at !== null || !hasStart(outOfViewEvent)) &&
     firstTime(outOfViewEvent)?.getTime() === outOfView.at?.getTime()
       ? outOfView
       : null;
@@ -95,26 +101,31 @@ export function Schedule({ session, data }: ScheduleProps) {
     setOutOfView(null);
     const event = await data.create(content);
     const at = event && firstTime(event);
-    if (at) setAdded({ eventId: event.id, at, text: `Added for ${when(at)}` });
+    if (at) {
+      const text = hasStart(event) ? `Added for ${when(at)}` : `Added, due ${deadlineText(event.deadline!)}`;
+      setAdded({ eventId: event.id, at, text });
+    }
     else if (event && !hasStart(event)) setAdded({ eventId: event.id, at: null, text: "Added to your goals" });
     return event !== null;
   }
 
-  /** Set when the open event got a start or lost it, so it went elsewhere.
+  /** Set when the open event got a start or a deadline, or lost it, so that
+   * it went elsewhere.
    * Said once its panel is gone: nothing behind that is read out. */
   const wentRef = useRef<Added | null>(null);
 
   async function saveOpened(event: DecryptedEvent, changes: Partial<EventContent>, shown: DecryptedEvent) {
     const saved = await data.change(event.id, changes, shown);
-    if (saved && "startTime" in changes) {
+    if (saved) {
       const next = { ...shown, ...changes };
       const at = firstTime(next);
-      if (hasStart(shown) && !at) {
-        wentRef.current = { eventId: event.id, at: null, text: "Now one of your goals", edited: true };
-      }
-      else if (!hasStart(shown) && at) {
-        wentRef.current = { eventId: event.id, at, text: `Now on the timeline, ${when(at)}`, edited: true };
-      }
+      const went = (text: string) => (wentRef.current = { eventId: event.id, at, text, edited: true });
+      const due = next.deadline && `due ${deadlineText(next.deadline)}`;
+      if (hasStart(next)) {
+        if (!hasStart(shown) && at) went(`Now on the timeline, ${when(at)}`);
+      } else if (hasStart(shown)) went(due ? `Now one of your goals, ${due}` : "Now one of your goals");
+      else if (due && !shown.deadline) went(`Now on the timeline, ${due}`);
+      else if (!due && shown.deadline) went("No longer on the timeline, still one of your goals");
     }
     return saved;
   }
@@ -128,6 +139,7 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
+  const onTimeline = useMemo(() => timelineItems(events), [events]);
   const { checkoffs, problem, setDone } = useCheckoffs(session, !loading);
   const { tasks, goals, done, doneIds, doneToday } = useMemo(() => {
     const finished = events.filter((e) => isDone(checkoffs, e));
@@ -264,7 +276,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             </TaskList>
             <Timeline
               ref={timelineRef}
-              events={scheduled}
+              events={onTimeline}
               doneIds={doneIds}
               onEditEvent={(eventId, origin, occurrenceStart) => {
                 data.clearError();

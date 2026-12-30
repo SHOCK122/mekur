@@ -235,6 +235,24 @@ button[aria-disabled="true"]:not(.header-link) {
   gap: 0.6rem;
 }
 
+.deadline-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.6rem;
+}
+
+.deadline-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.deadline-fields p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 /* Pattern names ("On the first Wednesday of February") are longer than a
    half-width column; give them the whole row. */
 .repeat-on {
@@ -703,6 +721,13 @@ button[aria-disabled="true"]:not(.header-link) {
   font-variant-numeric: tabular-nums;
 }
 
+.task-list-due {
+  /* On a line of its own, under the title. */
+  flex: 1 0 100%;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
 .task-list-title {
   flex: 1 1 6rem;
   min-width: 0;
@@ -1131,6 +1156,14 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-inline-end: 0.2rem;
 }
 
+.due-mark {
+  width: 0.8em;
+  height: 0.96em;
+  margin-inline-end: 0.25rem;
+  vertical-align: -0.1em;
+  fill: currentColor;
+}
+
 /* An em-square hit target for events with no readable label. */
 .event-modal-square {
   display: inline-block;
@@ -1329,10 +1362,18 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 /* The name anchors to the START edge, which flips with the layout. */
-.timeline-horizontal.direction-reverse .event-modal-label {
+.timeline-horizontal.direction-reverse .event-modal-label,
+.timeline-horizontal .event-modal-due .event-modal-label {
   left: auto;
   right: 0;
   text-align: right;
+}
+
+/* The name of a deadline is before it in time. */
+.timeline-horizontal.direction-reverse .event-modal-due .event-modal-label {
+  left: 0;
+  right: auto;
+  text-align: left;
 }
 
 /* ---- Names beside a vertical timeline ---- */

@@ -214,6 +214,27 @@ describe("counted repeats and weekday filters", () => {
 });
 
 describe("content without a start", () => {
+  it("can have a deadline, which is left out when it can't be used, and stays stored", () => {
+    for (const deadline of ["2027-01-14", "2027-01-14T16:00:00.000Z"]) {
+      expect(readEventContent({ title: "Card", deadline })?.deadline).toBe(deadline);
+    }
+    for (const deadline of ["2027-02-30", "14 January", 5, null, { days: 2 }, "2027-01-14T10:00"]) {
+      const read = readEventContent({ title: "Card", deadline })!;
+      expect(read.title).toBe("Card");
+      expect(read.deadline, String(deadline)).toBeUndefined();
+      expect(storedContent(read, { title: "Cards" })).toEqual({ title: "Cards", deadline });
+      expect(storedContent(read, { deadline: "2027-01-15" }).deadline).toBe("2027-01-15");
+    }
+    // Next to a repeat it isn't used, and removing the repeat doesn't bring
+    // it back.
+    const startTime = "2027-01-14T09:00:00.000Z";
+    const recurrence = { freq: "DAILY", interval: 1 };
+    const read = readEventContent({ title: "Card", startTime, recurrence, deadline: "2027-01-14" })!;
+    expect(read.deadline).toBeUndefined();
+    expect(storedContent(read, { title: "Cards" }).deadline).toBe("2027-01-14");
+    expect(storedContent(read, { recurrence: undefined }).deadline).toBeUndefined();
+  });
+
   it("is read as a goal, and one with a broken start isn't", () => {
     expect(readEventContent({ title: "Learn Spanish" })).toMatchObject({ title: "Learn Spanish" });
     expect(readEventContent({ title: "Learn Spanish" })).not.toHaveProperty("startTime", expect.anything());

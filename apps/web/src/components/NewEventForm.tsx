@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
+import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
+import { deadlineFromInput, NO_DEADLINE, type DeadlineInput } from "../lib/deadline.js";
 import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
@@ -33,9 +35,10 @@ interface Draft {
   /** With no end an item is a moment unless this is ticked. */
   continuous: boolean;
   recurrence: RecurrenceRule | undefined;
+  deadline: DeadlineInput;
 }
 
-const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined };
+const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined, deadline: NO_DEADLINE };
 
 export function NewEventForm({
   onCreate,
@@ -187,6 +190,8 @@ function EventForm({
   children,
 }: EventFormProps) {
   const { title, end, continuous, recurrence } = draft;
+  const repeats = !noTime && recurrence !== undefined;
+  const deadline = repeats ? undefined : deadlineFromInput(draft.deadline);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const headingId = useId();
@@ -204,7 +209,7 @@ function EventForm({
 
     if (noTime) {
       setBusy(true);
-      await onSubmit({ title: title.trim() });
+      await onSubmit({ title: title.trim(), ...(deadline && { deadline }) });
       setBusy(false);
       return;
     }
@@ -226,6 +231,7 @@ function EventForm({
       endTime,
       ...(!endTime && continuous ? { continuous: true } : {}),
       recurrence,
+      ...(deadline && { deadline }),
     });
     setBusy(false);
   }
@@ -316,6 +322,13 @@ function EventForm({
           hasEnd={Boolean(end)}
         />
       )}
+
+      {!repeats && <DeadlineFields value={draft.deadline} onChange={(next) => onDraft({ deadline: next })} />}
+      <div role="status" className="field-hint">
+        {repeats && draft.deadline.date && (
+          <p>Something that repeats can’t have a deadline yet. The one you chose won’t be saved.</p>
+        )}
+      </div>
 
       {error && (
         <p className="auth-error" role="alert">

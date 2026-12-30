@@ -164,6 +164,13 @@ export const OccurrenceOverrideSchema = z
   });
 export type OccurrenceOverride = z.infer<typeof OccurrenceOverrideSchema>;
 
+/**
+ * When an item is due: an instant or, without a time, a date. A date is due
+ * by the end of that day, local time. It is stored as a date so that it
+ * stays the same day in every time zone.
+ */
+export const DeadlineSchema = z.union([z.iso.date(), IsoDateTimeSchema]);
+
 /** What an item can only have together with a start. */
 export const START_FIELDS = [
   "endTime",
@@ -206,6 +213,8 @@ export const EventContentSchema = z
      * only, never position. Folding it into the sort key would reintroduce
      * ties inside each importance group. */
     important: z.boolean().optional(),
+    /** Not on items that repeat. Encrypted with the rest. */
+    deadline: DeadlineSchema.optional(),
     recurrence: RecurrenceRuleSchema.optional(),
     /** Occurrences of a recurring series that have been skipped, by their
      * start time. This is the iCalendar EXDATE concept: the series rule is
@@ -242,6 +251,10 @@ export const EventContentSchema = z
       path: ["endTime"],
     }
   )
+  .refine((event) => event.deadline === undefined || event.recurrence === undefined, {
+    message: "an item that repeats can't have a deadline",
+    path: ["deadline"],
+  })
   .superRefine((event, ctx) => {
     if (event.startTime !== undefined) return;
     for (const field of START_FIELDS) {

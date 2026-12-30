@@ -1,5 +1,6 @@
 import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { VIEW_ONLY } from "../lib/checkoffs.js";
+import { deadlineText } from "../lib/deadline.js";
 import { rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 
 export interface TaskListHandle {
@@ -138,6 +139,8 @@ export function TaskList({
       row={row}
       index={row.kind === "done" ? index - tasks.length - goals.length : index}
       time={row.kind === "task" ? timeOf(row) : row.kind === "done" && row.start ? dateOf(row.start) : null}
+      // What is done is no longer due.
+      due={row.deadline && row.kind !== "done" ? deadlineText(row.deadline) : null}
       tabbable={index === stop}
       onFocus={setCurrent}
       viewOnlyId={viewOnlyId}
@@ -222,6 +225,8 @@ interface RowProps {
   index: number;
   /** Null for what has none. */
   time: string | null;
+  /** By when, for what has a deadline. */
+  due: string | null;
   tabbable: boolean;
   viewOnlyId: string;
   onFocus: (at: At) => void;
@@ -232,7 +237,7 @@ interface RowProps {
 const occurrenceOf = (row: ListRow) => (row.kind === "task" ? row.recurrenceId.getTime() : null);
 
 const Row = memo(
-  function Row({ row, index, time, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+  function Row({ row, index, time, due, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
     const name = row.title?.trim() ? row.title : "Untitled event";
     const done = row.kind === "done";
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
@@ -276,6 +281,12 @@ const Row = memo(
             </span>
           )}
           <span className="task-list-title">{name}</span>
+          {due !== null && (
+            <span className="task-list-due">
+              <span className="visually-hidden">, </span>
+              {due}
+            </span>
+          )}
         </button>
       </li>
     );
@@ -287,6 +298,7 @@ const Row = memo(
     a.row.mayCheck === b.row.mayCheck &&
     a.index === b.index &&
     a.time === b.time &&
+    a.due === b.due &&
     a.tabbable === b.tabbable &&
     // The callbacks differ every time, but do the same for the same occurrence.
     occurrenceOf(a.row) === occurrenceOf(b.row)

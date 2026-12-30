@@ -1,4 +1,5 @@
 import { START_FIELDS, type EventContent, type OccurrenceOverride } from "@schedule-app/shared";
+import { isDeadline } from "./deadline.js";
 import { readableRule } from "./recurrence.js";
 
 /**
@@ -75,6 +76,7 @@ export function readEventContent(raw: unknown): EventContent | null {
   const { startTime } = raw;
   if (startTime === undefined ? !isString(raw.title) : !isTime(startTime)) return null;
   const start = startTime as string | undefined;
+  const recurrence = start ? readableRule(raw.recurrence, new Date(start)) : undefined;
   const readable: EventContent = {
     // Untitled events are shown as such.
     title: isString(raw.title) ? raw.title : "",
@@ -85,7 +87,9 @@ export function readEventContent(raw: unknown): EventContent | null {
     continuous: start ? optional(raw.continuous, isBoolean) : undefined,
     important: optional(raw.important, isBoolean),
     rank: optional(raw.rank, isRank),
-    recurrence: start ? readableRule(raw.recurrence, new Date(start)) : undefined,
+    // Something that repeats has none in this version.
+    deadline: recurrence ? undefined : optional(raw.deadline, isDeadline),
+    recurrence,
     skippedOccurrences: start ? usable(raw.skippedOccurrences, isTime) : undefined,
     occurrenceOverrides: start ? usable(raw.occurrenceOverrides, isOverride) : undefined,
   };
@@ -110,13 +114,14 @@ export function titleOf(raw: unknown): string | undefined {
 
 /** `content` as it is stored: with `changes`, and with the stored value of
  * every field that couldn't be used and hasn't been changed. What belongs to
- * a start isn't put back when the start was added or removed: it could come
- * to life without anyone having seen it. */
+ * a start isn't put back when the start was added or removed, nor a deadline
+ * when the repeat was: it could come to life without anyone having seen it. */
 export function storedContent(content: EventContent, changes: Partial<EventContent> = {}): EventContent {
   const { [STORED]: stored = {}, ...shown } = content as EventContent & WithStored;
   const next: Record<string, unknown> = { ...shown, ...changes };
   const otherStart = hasStart(content) !== (next.startTime !== undefined);
   for (const [field, value] of Object.entries(stored)) {
+    if (field === "deadline" && (content.recurrence === undefined) !== (next.recurrence === undefined)) continue;
     if (otherStart && (START_FIELDS as readonly string[]).includes(field)) continue;
     const before = (shown as Record<string, unknown>)[field];
     if (JSON.stringify(next[field]) === JSON.stringify(before)) next[field] = value;
