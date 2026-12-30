@@ -1311,6 +1311,17 @@ describe("monthly and yearly series that began long ago", () => {
     expect(performance.now() - began).toBeLessThan(1500);
   });
 
+  it("shows the last one while it goes on, long after the series ended", () => {
+    const event = { startTime: "2000-03-01T09:00:00Z", endTime: "2030-03-01T09:00:00Z" };
+    const rules: RecurrenceRule[] = [
+      { freq: "YEARLY", interval: 1, until: "2003-06-01T00:00:00Z" },
+      { freq: "YEARLY", interval: 1, count: 4 },
+    ];
+    for (const recurrence of rules) {
+      expect(expandOccurrences({ ...event, recurrence }, ...day).map((o) => o.start.toISOString())).toEqual(["2003-03-01T09:00:00.000Z"]);
+    }
+  });
+
   it("ends where its count does", () => {
     const event = { startTime: "2000-01-31T09:00:00Z", recurrence: { freq: "MONTHLY", interval: 1, count: 10 } as RecurrenceRule };
     const all = expandOccurrences(event, new Date("2000-01-01T00:00:00Z"), new Date("2010-01-01T00:00:00Z"));

@@ -92,7 +92,7 @@ describe("expandOccurrences compared with plain rrule", () => {
     const to = new Date(from.getTime() + int(0, 6) * period + DAY);
     if (next() < 0.5) rule.count = int(1, 90);
     if (next() < 0.3) rule.until = new Date(start.getTime() + int(0, 60) * period).toISOString();
-    return { rule, start, from, to, durationMs: pick([0, 30 * MINUTE, period * 2]) };
+    return { rule, start, from, to, durationMs: pick([0, 30 * MINUTE, period * 2, period * 30]) };
   }
 
   /** How many occurrences there were to compare. */
