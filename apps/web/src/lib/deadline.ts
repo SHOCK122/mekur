@@ -84,13 +84,16 @@ export function timelineItems(events: DecryptedEvent[]): TimelineItem[] {
   });
 }
 
-/** A change made on the timeline, as it has to be saved. */
+/** A change made on the timeline, as it has to be saved. A move to where no
+ * deadline can be stored, such as past the year 9999, leaves it as it was. */
 export function changesToSave(item: TimelineItem, changes: Partial<EventContent>): Partial<EventContent> {
   if (!item.due || changes.startTime === undefined) return changes;
   const { startTime, ...rest } = changes;
-  if (item.due === "time") return { ...rest, deadline: startTime };
-  const day = Temporal.Instant.from(startTime).toZonedDateTimeISO(here()).toPlainDate();
-  return { ...rest, deadline: day.toString() };
+  const deadline =
+    item.due === "time"
+      ? startTime
+      : Temporal.Instant.from(startTime).toZonedDateTimeISO(here()).toPlainDate().toString();
+  return isDeadline(deadline) ? { ...rest, deadline } : rest;
 }
 
 /** Where a deadline without a time goes when it is moved to `startTime`: to

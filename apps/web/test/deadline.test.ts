@@ -96,5 +96,11 @@ describe("on the timeline", () => {
     expect(changesToSave(day!, { startTime, rank: "b" })).toEqual({ deadline: "2027-01-20", rank: "b" });
     expect(changesToSave(time!, { startTime })).toEqual({ deadline: startTime });
     expect(changesToSave(day!, { rank: "b" })).toEqual({ rank: "b" });
+    // Neither can be stored.
+    for (const year of ["+010000", "-000001"]) {
+      for (const which of [day!, time!]) {
+        expect(changesToSave(which, { startTime: `${year}-01-05T12:00:00.000Z`, rank: "b" })).toEqual({ rank: "b" });
+      }
+    }
   });
 });

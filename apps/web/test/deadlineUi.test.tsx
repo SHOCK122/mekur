@@ -17,6 +17,9 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const DATE = "Deadline (optional)";
 const TIME = "Due time (optional)";
 
+/** So that the end of today is in view. */
+const inTheAfternoon = () => void vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 14, 14) });
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -102,10 +105,7 @@ describe("the edit panel", () => {
 });
 
 describe("on the timeline", () => {
-  const NOW = new Date(2027, 0, 14, 14);
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-  });
+  beforeEach(inTheAfternoon);
   const draw = (more: Partial<DecryptedEvent>, onChangeEvent = vi.fn()) => {
     const events = timelineItems([{ id: "e", title: "Card", canEdit: true, ...more }]);
     render(<Timeline events={events} onEditEvent={() => {}} onChangeEvent={onChangeEvent} />);
@@ -184,6 +184,7 @@ describe("on the timeline", () => {
 });
 
 describe("in the schedule", () => {
+  beforeEach(inTheAfternoon);
   let session: Session;
   function Harness() {
     return <Schedule session={session} data={useEvents(session)} />;
