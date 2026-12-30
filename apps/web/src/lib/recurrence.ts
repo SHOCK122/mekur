@@ -928,8 +928,7 @@ export function withoutSkippedOccurrence(
 }
 
 /** Milliseconds in one repetition, for frequencies of fixed length.
- * Months and years vary, so they are excluded and handled by walking --
- * they are infrequent enough that walking is cheap. */
+ * Months and years vary (see advancedMonths). */
 const FIXED_PERIOD_MS: Partial<Record<RecurrenceRule["freq"], number>> = {
   MINUTELY: 60_000,
   HOURLY: 3_600_000,
@@ -955,18 +954,23 @@ function fixedPeriodMs(recurrence: RecurrenceRule): number | undefined {
  * produced -- it just skips the ones nobody asked for. A weekly rule with
  * BYDAY keeps its weekday pattern for the same reason.
  *
+ * Months and years vary in length, so they are counted on the calendar (see
+ * advancedMonths).
+ *
  * A `count` limits the series as a whole, so then the start moves by whole
  * cycles (see Cycle) and the count drops by what they contained.
  */
 function advancedStart(
-  { dtstart, recurrence, cycle }: SeriesRule,
+  series: SeriesRule,
   rangeStart: Date,
   lookbackMs: number
-): { dtstart: Date; count?: number } {
+): Partial<ConstructorParameters<typeof RRule>[0]> {
+  const { dtstart, recurrence, cycle } = series;
   const { count } = recurrence;
   const unchanged = { dtstart, count };
   const periodMs = fixedPeriodMs(recurrence);
-  if (periodMs === undefined || !cycle) return unchanged;
+  if (periodMs === undefined) return advancedMonths(series, rangeStart.getTime() - Math.min(lookbackMs, CALENDAR_LOOKBACK_MS));
+  if (!cycle) return unchanged;
 
   const from = rangeStart.getTime() - Math.min(lookbackMs, IN_PROGRESS_LOOKBACK_PERIODS * periodMs);
   const behindBy = from - dtstart.getTime();
@@ -984,6 +988,72 @@ function advancedStart(
     dtstart: new Date(dtstart.getTime() + passed * stepMs),
     count: count - passed * cycle.occurrences,
   };
+}
+
+/** How far before the window an occurrence of a monthly or yearly series is
+ * looked for that is still in progress. Of those only the latest is shown,
+ * so it takes a run of skipped ones to need more than one period. */
+const CALENDAR_LOOKBACK_MS = 10 * 366 * DAY_MS;
+
+/** advancedStart for months and years: the rule from the first day of a
+ * later month or year that the series falls in, before `from`. The date that
+ * a plain rule takes from its start is then given in words, as rrule itself
+ * fills it in. */
+function advancedMonths(series: SeriesRule, from: number): Partial<ConstructorParameters<typeof RRule>[0]> {
+  const { dtstart, recurrence, ruleOptions } = series;
+  const until = new Date(from);
+  const step = Math.max(1, recurrence.interval) * (recurrence.freq === "YEARLY" ? 12 : 1);
+  const month = dtstart.getUTCMonth();
+  const passed = (until.getUTCFullYear() - dtstart.getUTCFullYear()) * 12 + until.getUTCMonth() - month;
+  // One more back, as above.
+  const steps = Math.floor(passed / step) - 1;
+  if (!(steps > 0)) return { dtstart };
+  const start = new Date(startOfMonth(dtstart, recurrence.freq === "YEARLY" ? -month : 0));
+  start.setUTCMonth(start.getUTCMonth() + steps * step);
+  const advanced = { dtstart: start, ...(recurrence.count !== undefined && { count: undefined, until: lastCounted(series) }) };
+  if (ruleOptions?.bymonthday || ruleOptions?.byweekday) return advanced;
+  return {
+    ...advanced,
+    bymonthday: dtstart.getUTCDate(),
+    ...(recurrence.freq === "YEARLY" && !ruleOptions?.bymonth ? { bymonth: month + 1 } : {}),
+  };
+}
+
+/** The first of a month, `months` from the one `date` is in, at the same
+ * time of day. */
+function startOfMonth(date: Date, months: number): number {
+  const first = new Date(date);
+  first.setUTCDate(1);
+  first.setUTCMonth(first.getUTCMonth() + months);
+  return first.getTime();
+}
+
+const lastCountedCache = new Map<string, Date | undefined>();
+const LAST_COUNTED_LIMIT = 500;
+/** Something this rare is still being counted after the year 3000. */
+const LAST_COUNTED_TIME = Date.UTC(3000, 0);
+
+/** Where a monthly or yearly series with a `count` ends, on the rule's
+ * clock: with that as its end, it can start anywhere. Counting takes a walk
+ * from its start, so the answer is remembered. A count above
+ * MAX_CALENDAR_WALK, which the app never writes, is read as no limit, and
+ * so is one that ends after the year 3000. */
+function lastCounted({ ruleOptions, dtstart, recurrence }: SeriesRule): Date | undefined {
+  const end = ruleOptions?.until ?? undefined;
+  if (recurrence.count! > MAX_CALENDAR_WALK) return end;
+  const key = JSON.stringify([ruleOptions, dtstart.toISOString()]);
+  if (lastCountedCache.has(key)) return lastCountedCache.get(key);
+  let last: Date | undefined;
+  new RRule({ ...ruleOptions, dtstart }).all((date) => {
+    last = date;
+    return date.getTime() < LAST_COUNTED_TIME;
+  });
+  if (last && last.getTime() >= LAST_COUNTED_TIME) last = end;
+  // None at all: it ends before its first one.
+  last ??= end;
+  if (lastCountedCache.size >= LAST_COUNTED_LIMIT) lastCountedCache.clear();
+  lastCountedCache.set(key, last);
+  return last;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RRule } from "rrule";
-import type { RecurrenceRule } from "@schedule-app/shared";
+import { RecurrenceRuleSchema, type RecurrenceRule } from "@schedule-app/shared";
 import { expandOccurrences } from "../src/lib/recurrence.js";
 
 /**
@@ -73,42 +73,72 @@ describe("expandOccurrences compared with plain rrule", () => {
     return { rule, start, from, to, durationMs };
   }
 
+  /** Months and years of any kind, from starts that not every one has. */
+  function randomCalendarCase(): ReturnType<typeof randomCase> {
+    const freq = pick(["MONTHLY", "YEARLY"] as const);
+    const rule: RecurrenceRule = { freq, interval: int(1, 5) };
+    const zone = pick(ZONES);
+    if (zone) rule.tzid = zone;
+    const kind = int(0, 4);
+    if (kind === 1 || kind === 2) rule.byDay = some(WEEKDAYS);
+    if (kind === 2 || kind === 3) rule.byMonthDay = some([1, 2, 13, 28, 29, 30, 31, -1, -2, -30]);
+    if (kind === 4) Object.assign(rule, { byDay: some(WEEKDAYS), bySetPos: [pick([1, 2, 3, -1, -2])] });
+    if (next() < 0.4) rule.byMonth = some([1, 2, 3, 7, 10, 12]);
+    // Expansion leaves out days that never come, such as 30 February.
+    if (!RecurrenceRuleSchema.safeParse(rule).success) return randomCalendarCase();
+    const period = PERIOD[freq] * rule.interval;
+    const start = new Date(Date.UTC(int(1999, 2004), int(0, 11), pick([1, 15, 28, 29, 30, 31]), int(0, 23), 30));
+    const from = new Date(start.getTime() + int(-2, 60) * period + int(0, 31) * DAY);
+    const to = new Date(from.getTime() + int(0, 6) * period + DAY);
+    if (next() < 0.5) rule.count = int(1, 90);
+    if (next() < 0.3) rule.until = new Date(start.getTime() + int(0, 60) * period).toISOString();
+    return { rule, start, from, to, durationMs: pick([0, 30 * MINUTE, period * 2]) };
+  }
+
+  /** How many occurrences there were to compare. */
+  function compare({ rule, start, from, to, durationMs }: ReturnType<typeof randomCase>, i: number): number {
+    const { tzid: zone } = rule;
+    const toRule = (d: Date) => (zone ? wallOf(d, zone) : d);
+    const reference: Date[] = [];
+    new RRule({
+      dtstart: toRule(start),
+      freq: RRule[rule.freq],
+      interval: rule.interval,
+      byweekday: rule.byDay?.map((d) => RRule[d]),
+      bymonthday: rule.byMonthDay,
+      bymonth: rule.byMonth,
+      bysetpos: rule.bySetPos,
+      count: rule.count,
+      until: rule.until ? toRule(new Date(rule.until)) : undefined,
+    }).all((ruleDate) => {
+      const date = zone ? instantOf(ruleDate, zone) : ruleDate;
+      if (date <= to) reference.push(date);
+      return date <= to;
+    });
+    const inside = reference.filter((d) => d >= from);
+    const inProgress = reference.filter((d) => d < from && d.getTime() + durationMs > from.getTime()).slice(-1);
+    const expected = [...inProgress, ...inside].slice(0, 500).map((d) => d.toISOString());
+
+    const event = {
+      startTime: start.toISOString(),
+      endTime: durationMs ? new Date(start.getTime() + durationMs).toISOString() : undefined,
+      recurrence: rule,
+    };
+    const actual = expandOccurrences(event, from, to).map((o) => o.start.toISOString());
+    expect(actual, JSON.stringify({ i, ...event, from, to })).toEqual(expected);
+    return expected.length;
+  }
+
   it("gives the same occurrences for many random rules", () => {
     let occurrences = 0;
-    for (let i = 0; i < 1500; i++) {
-      const { rule, start, from, to, durationMs } = randomCase();
-      const { tzid: zone } = rule;
-      const toRule = (d: Date) => (zone ? wallOf(d, zone) : d);
-      const reference: Date[] = [];
-      new RRule({
-        dtstart: toRule(start),
-        freq: RRule[rule.freq],
-        interval: rule.interval,
-        byweekday: rule.byDay?.map((d) => RRule[d]),
-        bymonthday: rule.byMonthDay,
-        bymonth: rule.byMonth,
-        bysetpos: rule.bySetPos,
-        count: rule.count,
-        until: rule.until ? toRule(new Date(rule.until)) : undefined,
-      }).all((ruleDate) => {
-        const date = zone ? instantOf(ruleDate, zone) : ruleDate;
-        if (date <= to) reference.push(date);
-        return date <= to;
-      });
-      const inside = reference.filter((d) => d >= from);
-      const inProgress = reference.filter((d) => d < from && d.getTime() + durationMs > from.getTime()).slice(-1);
-      const expected = [...inProgress, ...inside].slice(0, 500).map((d) => d.toISOString());
-
-      const event = {
-        startTime: start.toISOString(),
-        endTime: durationMs ? new Date(start.getTime() + durationMs).toISOString() : undefined,
-        recurrence: rule,
-      };
-      const actual = expandOccurrences(event, from, to).map((o) => o.start.toISOString());
-      expect(actual, JSON.stringify({ i, ...event, from, to })).toEqual(expected);
-      occurrences += expected.length;
-    }
+    for (let i = 0; i < 1500; i++) occurrences += compare(randomCase(), i);
     // The rules do occur.
     expect(occurrences).toBeGreaterThan(5000);
+  });
+
+  it("gives the same occurrences for many monthly and yearly rules", () => {
+    let occurrences = 0;
+    for (let i = 0; i < 150; i++) occurrences += compare(randomCalendarCase(), i);
+    expect(occurrences).toBeGreaterThan(1000);
   });
 });
