@@ -342,22 +342,23 @@ export interface LabelSize {
  * A deliberately generous guess at a label's size, used until the real
  * label has been rendered and measured (and always in jsdom, which has no
  * layout). Mirrors `.event-modal-label`: 0.8rem text, 0.15rem/0.35rem
- * padding, an optional star and check mark. Generous so the first frame errs towards
+ * padding, an optional star, check mark and due sign. Generous so the first frame errs towards
  * spare room rather than overlap.
  */
 export function estimateLabelSize(
   title: string | undefined,
   important: boolean,
   rootFontPx: number,
-  done = false
+  done = false,
+  due = false
 ): LabelSize {
   const em = 0.8 * rootFontPx;
   const text = title?.trim() ?? "";
   // 0.62em is wider than the average glyph of common UI fonts; bold is
   // wider still. An untitled event shows a 1em square instead.
   const textEm = text ? [...text].length * (important ? 0.68 : 0.62) : 1;
-  // The star, the check mark, and their margins.
-  const starEm = (important ? 1.25 : 0) + (done ? 1.25 : 0);
+  // The star, the check mark, the due sign, and their margins.
+  const starEm = (important ? 1.25 : 0) + (done ? 1.25 : 0) + (due ? 1.25 : 0);
   // The label's padding is 0.15rem one way and 0.35rem the other, and
   // vertical layouts set the text sideways, swapping them. Both directions
   // allow for the larger.

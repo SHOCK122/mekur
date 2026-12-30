@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_OCCURRENCE_OVERRIDES, START_FIELDS, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
 import { mayCheckOff, VIEW_ONLY } from "../lib/checkoffs.js";
+import { deadlineFromInput, deadlineText, deadlineToInput } from "../lib/deadline.js";
 import { hasStart } from "../lib/eventContent.js";
 import type { DecryptedEvent } from "../lib/events.js";
+import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
 import {
@@ -107,6 +109,9 @@ export function EventEditPanel({
   // With no end an item is a moment unless it is continuous.
   const [continuous, setContinuous] = useState(Boolean(event.continuous));
   const [recurrence, setRecurrence] = useState<RecurrenceRule | undefined>(event.recurrence);
+  const [initialDeadline] = useState(() => deadlineToInput(event.deadline));
+  const [deadline, setDeadline] = useState(initialDeadline);
+  const repeats = !noTime && recurrence !== undefined;
   // The moves that apply. Decrypted content is untrusted, and moves left
   // behind by a change to the series no longer apply: neither is shown,
   // and saving a move drops them.
@@ -173,7 +178,6 @@ export function EventEditPanel({
 
   /** Saves whether it is done, which isn't part of the event, and closes. */
   function finish() {
-    const repeats = !noTime && recurrence !== undefined;
     const failure = chosenDone !== null && chosenDone !== done && !repeats ? onDone(chosenDone) : null;
     if (failure) setError(failure);
     else requestClose();
@@ -249,7 +253,11 @@ export function EventEditPanel({
   }
 
   function changedApartFromTimes(): Partial<EventContent> {
+    // As with times, one that wasn't touched here stays exactly as it was.
+    const touched = deadline.date !== initialDeadline.date || deadline.time !== initialDeadline.time;
+    const nextDeadline = repeats ? undefined : touched ? deadlineFromInput(deadline) : opened.deadline;
     return {
+      ...(nextDeadline !== opened.deadline ? { deadline: nextDeadline } : {}),
       ...(title !== (opened.title ?? "") ? { title: title.trim() } : {}),
       ...(important !== Boolean(opened.important) ? { important } : {}),
     };
@@ -485,6 +493,22 @@ export function EventEditPanel({
                 />
               )
             )}
+
+            {readOnly
+              ? event.deadline && <p>Due {deadlineText(event.deadline)}</p>
+              : !onlyThisOne && (
+                  <>
+                    {!repeats && <DeadlineFields value={deadline} onChange={setDeadline} />}
+                    <div role="status" className="field-hint">
+                      {repeats && deadline.date && (
+                        <p>
+                          Something that repeats can’t have a deadline yet.{" "}
+                          {opened.deadline ? "Saving removes it." : "It won’t be saved."}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
           </fieldset>
 
           {moved.length > 0 && !noTime && (

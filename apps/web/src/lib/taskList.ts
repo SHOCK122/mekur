@@ -23,12 +23,13 @@ interface RowBase {
   key: string;
   eventId: string;
   title: string;
+  deadline?: string;
   /** Whether this person can check it off. Null when that can't be done to
    * the row as a whole. */
   mayCheck: boolean | null;
 }
 
-/** Something with no time. Its key is the same as for a task that doesn't
+/** Something with no start; it may have a deadline. Its key is the same as for a task that doesn't
  * repeat, so that an item which gets a start, or loses it, is still the same
  * row. */
 export interface GoalRow extends RowBase {
@@ -68,6 +69,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
         eventId: event.id,
         recurrenceId,
         title: event.title,
+        deadline: event.deadline,
         mayCheck: mayCheckOff(event),
         start,
         end,
@@ -89,7 +91,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
   );
 }
 
-/** What has no time, in the order it was added. */
+/** What has no start, in the order it was added. */
 export function goalRows(events: DecryptedEvent[]): GoalRow[] {
   return events
     .filter((event) => !hasStart(event))
@@ -115,6 +117,7 @@ export function doneRows(events: DecryptedEvent[]): DoneRow[] {
 const rowBase = (event: DecryptedEvent) => ({
   eventId: event.id,
   title: event.title,
+  deadline: event.deadline,
   mayCheck: mayCheckOff(event),
 });
 

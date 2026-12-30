@@ -33,6 +33,8 @@ planner in one, private without making a fuss about it. See
   change its times, drag it away from the base to raise its priority.
 - **Today's list** — what is on today, in time order, beside the timeline
   or above it on a phone.
+- **Deadlines** — a day, or a day and a time. Something with only a
+  deadline is on the timeline when it is due.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.

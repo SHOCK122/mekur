@@ -957,7 +957,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [x] **Goals** (#131): items without a start time. "No time" is a choice when
       adding and editing, and now stays the default.
       - They are in the list after today's tasks, in the order they were
-        added, and nowhere on the timeline.
+        added, and on the timeline only if they have a deadline.
       - An end, "Continuous", a repeat, skips and moves need a start
         (`START_FIELDS`). Removing the start says which of them go with it.
       - If another device changed one of those meanwhile, removing the start is
@@ -965,6 +965,21 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         (`mergeWithoutStart`).
       - A start that is there but can't be read isn't taken for a goal: the item
         is listed as one that can't be displayed, as before.
+- [x] **Deadlines** (#132), on anything that doesn't repeat: a date, with a
+      time if there is one.
+      - Without a time it is stored as a date, so it is the same day in every
+        time zone, and due by the end of that day (`lib/deadline.ts`).
+      - Something with a deadline and no start is on the timeline at its
+        deadline, with an hourglass, also once overdue. It moves like a
+        moment. Without a time it is a minute before midnight and moves by
+        whole days.
+      - Its name is before the line, not after it, so that at the end of a
+        day it is in that day.
+      - The timeline draws it as an item that starts at its deadline
+        (`timelineItems`); what is saved is the deadline (`changesToSave`).
+      - An item that gets a repeat loses its deadline, and the form says so.
+        Deadlines on repeating items, and marks for items that also have a
+        start, are #146.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
