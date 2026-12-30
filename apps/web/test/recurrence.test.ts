@@ -1293,3 +1293,32 @@ describe("firstOccurrence", () => {
     expect(firstOccurrence({ startTime, recurrence, skippedOccurrences: [startTime, second] })).toBeNull();
   });
 });
+
+describe("monthly and yearly series that began long ago", () => {
+  const WEEK: RecurrenceRule["byDay"] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+  const day = [new Date("2026-12-28T00:00:00Z"), new Date("2026-12-28T23:59:00Z")] as const;
+  const tzid = "Europe/Paris";
+  it.each<[string, RecurrenceRule, string?]>([
+    ["every day of the year", { freq: "YEARLY", interval: 1, tzid, byDay: WEEK }],
+    ["every day of the year, with a count", { freq: "YEARLY", interval: 1, tzid, byDay: WEEK, count: 1e9 }],
+    ["every day of the month, with a count", { freq: "MONTHLY", interval: 1, tzid, byDay: WEEK, count: 1e9 }],
+    ["lasting centuries", { freq: "YEARLY", interval: 1, tzid, byDay: WEEK }, "2002-01-01T07:00:00Z"],
+    // Before time zones, Paris was 9 minutes and 21 seconds ahead of UTC.
+  ])("draws %s without walking there", (_name, recurrence, endTime) => {
+    const event = { startTime: "0002-01-01T07:00:00Z", endTime, recurrence };
+    const began = performance.now();
+    for (let i = 0; i < 5; i++) expect(expandOccurrences(event, ...day).at(-1)!.start.toISOString()).toBe("2026-12-28T06:09:21.000Z");
+    expect(performance.now() - began).toBeLessThan(1500);
+  });
+
+  it("ends where its count does", () => {
+    const event = { startTime: "2000-01-31T09:00:00Z", recurrence: { freq: "MONTHLY", interval: 1, count: 10 } as RecurrenceRule };
+    const all = expandOccurrences(event, new Date("2000-01-01T00:00:00Z"), new Date("2010-01-01T00:00:00Z"));
+    // Seven months a year have a 31st.
+    expect(all.at(-1)!.start.toISOString()).toBe("2001-05-31T09:00:00.000Z");
+    expect(all).toHaveLength(10);
+    const late = expandOccurrences(event, new Date("2001-05-01T00:00:00Z"), new Date("2010-01-01T00:00:00Z"));
+    expect(late.map((o) => o.start.toISOString())).toEqual(["2001-05-31T09:00:00.000Z"]);
+    expect(expandOccurrences(event, new Date("2001-07-01T00:00:00Z"), new Date("2010-01-01T00:00:00Z"))).toEqual([]);
+  });
+});
