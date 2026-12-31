@@ -8,7 +8,7 @@ import { readEventContent, storedContent } from "../src/lib/eventContent.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { clearEventCaches } from "../src/lib/eventCache.js";
 import { createShareCode, decodeShareCode, listEvents, updateEvent, type DecryptedEvent } from "../src/lib/events.js";
-import { clearKeyringCache } from "../src/lib/keyring.js";
+import { clearKeyringCache, KEYRING_LIMIT } from "../src/lib/keyring.js";
 import { mergeChanges } from "../src/lib/mergeChanges.js";
 import { placedOf, treeOf, underShared } from "../src/lib/nesting.js";
 import type { Session } from "../src/lib/session.js";
@@ -229,11 +229,13 @@ describe("accepting what came along", () => {
     }
   });
 
-  it("refuses more than can be shown, before it changes anything", async () => {
-    start(Array.from({ length: 499 }, (_, n) => held(n + 100)));
+  it("refuses more than there is room for, before it changes anything", async () => {
+    // Room for one more, and not for two.
+    const size = (more: number) => Math.ceil((JSON.stringify({ entries: [held(100, { filler: "x".repeat(more) })] }).length + 16) / 3) * 4;
+    start([held(100, { filler: "x".repeat(Math.floor(((KEYRING_LIMIT - size(0)) * 3) / 4) - 600) })]);
     exists(1, 2);
     const before = JSON.stringify(server.contents());
-    await expect(acceptInvitation(session, await invited([nestedItem(2, 1)]))).rejects.toThrow(/at most 500/);
+    await expect(acceptInvitation(session, await invited([nestedItem(2, 1)]))).rejects.toThrow(/full/);
     expect(JSON.stringify(server.contents())).toBe(before);
   });
 });

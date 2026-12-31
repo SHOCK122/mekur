@@ -250,8 +250,11 @@ problem.
   checked when subscribing and when sending. There is no fixed list of push
   services, so less common browsers and self-hosted services work. Each
   user keeps their 20 newest subscriptions.
-- **Every list is bounded.** Batch reads take at most 500 capabilities;
-  the inbox returns the newest 200.
+- **Every list is bounded.** Batch reads take at most 500 capabilities, so
+  the client reads a larger schedule in several requests; the inbox returns
+  the newest 200. The server can see that such requests come together, and
+  so about how many items an account has. The size of the keyring already
+  shows that.
 - **Behind a proxy**, `TRUST_PROXY` must list the proxy's address or range
   (docker-compose sets `uniquelocal`, the private ranges), or every request
   appears to come from nginx and all users share a single rate-limit
