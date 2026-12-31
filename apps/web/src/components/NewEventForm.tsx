@@ -296,7 +296,9 @@ function EventForm({
       {onNoTime && (
         <label className="checkbox-label no-time">
           <input type="checkbox" checked={noTime} onChange={(e) => onNoTime(e.target.checked)} />
-          No time <span className="field-hint">(a goal, below today’s list)</span>
+          <span>
+            No time <span className="field-hint">(a goal, below today’s list)</span>
+          </span>
         </label>
       )}
       {onNoTime && (
@@ -332,7 +334,9 @@ function EventForm({
       {!noTime && !end && (
         <label className="checkbox-label">
           <input type="checkbox" checked={continuous} onChange={(e) => onDraft({ continuous: e.target.checked })} />
-          Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+          <span>
+            Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+          </span>
         </label>
       )}
 
