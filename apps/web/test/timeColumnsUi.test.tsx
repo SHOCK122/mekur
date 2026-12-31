@@ -92,6 +92,9 @@ describe("the time columns", () => {
     const seen = new Set<string>();
     for (let i = 0; i < 14; i++) {
       seen.add(shown().join());
+      // Something always says what the lines mark, once.
+      expect(screen.queryAllByTestId("timeline-labels")).toHaveLength(shown().includes("time") ? 0 : 1);
+      expect(screen.getAllByTestId("day-in-view")).toHaveLength(1);
       fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
     }
     expect([...seen]).toEqual(["time,day,month", "day,month", "month", "year"]);

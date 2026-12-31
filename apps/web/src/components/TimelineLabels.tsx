@@ -3,13 +3,15 @@ import { useLabelStrength } from "../hooks/useLabelStrength.js";
 import { useTextSize } from "../hooks/useTextSize.js";
 import type { Orientation } from "../lib/timeline.js";
 import type { GridLevelLines, GridView } from "../lib/timelineGrid.js";
-import { LABEL_SPACE_PX, labelTexts, longestTexts, placeLabels } from "../lib/timelineLabels.js";
+import { LABEL_SPACE_PX, labelTexts, longestTexts, placeLabels, stripWidth } from "../lib/timelineLabels.js";
 import { TimelineGrid } from "./TimelineGrid.js";
 
 interface TimelineLabelsProps {
   levels: GridLevelLines[];
   view: GridView;
   axis: Orientation["axis"];
+  /** Whether screen readers get the day from here. */
+  saysDay?: boolean;
 }
 
 /**
@@ -19,7 +21,7 @@ interface TimelineLabelsProps {
  * view is pinned where time begins. Screen readers get that day as text and
  * skip the rest.
  */
-export function TimelineLabels({ levels, view, axis }: TimelineLabelsProps) {
+export function TimelineLabels({ levels, view, axis, saysDay = true }: TimelineLabelsProps) {
   const { startMs, direction, timeZone } = view;
   const stripRef = useRef<HTMLDivElement>(null);
   const sampleRef = useRef<HTMLSpanElement>(null);
@@ -31,10 +33,7 @@ export function TimelineLabels({ levels, view, axis }: TimelineLabelsProps) {
   const measure = horizontal ? size.width : () => size.lineHeight;
   const longest = useMemo(() => longestTexts(texts, measure), [texts, size, horizontal]);
   // Wide enough for any label, so it keeps one width while the view moves.
-  const stripWidth = useMemo(
-    () => (horizontal ? 0 : Math.max(...Object.values(longestTexts(texts, size.width))) + 2 * LABEL_SPACE_PX),
-    [texts, size, horizontal]
-  );
+  const width = useMemo(() => (horizontal ? 0 : stripWidth(texts, size.width)), [texts, size, horizontal]);
   // Beside a vertical timeline there is little width, so it takes two lines.
   const pin = horizontal ? [texts.date(startMs)] : [texts.day(startMs), texts.monthAndYear(startMs)];
   const { labels, pinned } = placeLabels(
@@ -51,20 +50,22 @@ export function TimelineLabels({ levels, view, axis }: TimelineLabelsProps) {
   const edge = horizontal ? (forward ? "left" : "right") : forward ? "top" : "bottom";
   return (
     <>
-      <p className="visually-hidden" data-testid="day-in-view">
-        Earliest day in view: {texts.fullDate(startMs)}
-      </p>
+      {saysDay && (
+        <p className="visually-hidden" data-testid="day-in-view">
+          Earliest day in view: {texts.fullDate(startMs)}
+        </p>
+      )}
       <div
         ref={stripRef}
         className="timeline-labels"
-        style={horizontal ? undefined : { width: stripWidth }}
+        style={horizontal ? undefined : { width }}
         aria-hidden="true"
         data-testid="timeline-labels"
       >
         <span ref={sampleRef} className="timeline-label-sample">
           0
         </span>
-        <TimelineGrid levels={levels} axis={axis} depth={horizontal ? size.lineHeight * 2 : stripWidth} />
+        <TimelineGrid levels={levels} axis={axis} depth={horizontal ? size.lineHeight * 2 : width} />
         {labels.map(({ ms, level, text, start, strength }) => (
           <span
             key={ms}

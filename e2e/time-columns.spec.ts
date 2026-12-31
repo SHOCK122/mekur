@@ -28,17 +28,16 @@ const problems = (page: Page) =>
     const stack = rect(document.querySelector(".timeline-stack")!);
     const view = rect(document.querySelector(".timeline-viewport")!);
     const reverse = document.querySelector(".timeline-viewport")!.classList.contains("direction-reverse");
-    const parts = [...all(".time-column"), ...all(".time-handle")];
+    const parts = [...all(".time-columns .timeline-labels"), ...all(".time-column"), ...all(".time-handle")];
     parts.reduce((left, part) => {
       if (rect(part).left < left - 0.5) found.push(`${part.className} covers what is before it`);
       return part.classList.contains("time-handle") ? left : rect(part).right;
     }, stack.right);
     for (const part of parts) if (rect(part).right > frame.right + 0.5) found.push(`${part.className} sticks out`);
     if (document.documentElement.scrollWidth > innerWidth) found.push("the page scrolls sideways");
-    for (const name of all(".timeline-name button, .event-modal")) {
-      if (all(".time-column, .time-handle").some((part) => rect(part).left < rect(name).right - 0.5 && rect(name).width > 0)) {
-        if (rect(name).right > stack.right + 0.5 && !name.closest(".timeline-viewport")) found.push("a name is covered");
-      }
+    for (const name of all(".timeline-name:not(.timeline-name-left-out) button")) {
+      if (rect(name).right > stack.right + 0.5 || rect(name).left < stack.left - 0.5) found.push("a name is covered");
+      if (rect(name).width < 23.9) found.push("a name is too narrow to hit");
     }
     for (const value of all(".time-column-value > span, .time-column-mark")) {
       const column = rect(value.closest(".time-column")!);
@@ -48,9 +47,9 @@ const problems = (page: Page) =>
     for (const value of all(".time-column-middle")) {
       if (Math.abs(rect(value).top + rect(value).height / 2 - (view.top + view.height / 2)) > 1.5) found.push("not in the middle");
     }
-    // Each time is just after its own line, also in the timeline itself.
-    const marks = all(".time-column-mark");
-    if (marks.length < 2) found.push("no times");
+    // Each time or label is just after its own line in the timeline.
+    const marks = all(".time-column-mark, .timeline-label:not(.timeline-label-pinned)");
+    if (marks.length < 2) found.push("nothing says what the lines are");
     const lines = all(".timeline-canvas .grid-line")
       .flatMap((path) => path.getAttribute("d")!.split("M").slice(1).map((line) => Number(line.split(/[ HV]/)[1])))
       .map((y) => view.top + y);
@@ -61,9 +60,11 @@ const problems = (page: Page) =>
     return found;
   });
 
-test("time columns: open, close, line up and fit, in every vertical layout", async ({ page }) => {
-  test.setTimeout(90_000);
-  await setup(page, "columns");
+// Widths differ by font, and so does what fits.
+for (const font of ["", "serif", "monospace"]) test(`time columns open, close, line up and fit, in every vertical layout (${font || "own"} font)`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await setup(page, `columns${font}`);
+  if (font) await page.addStyleTag({ content: `* { font-family: ${font} !important; }` });
   await page.getByRole("button", { name: "Layout options" }).click();
   const selects = page.locator(".timeline-controls-panel select");
   for (const [width, text] of [[1280, 100], [390, 100], [390, 200]] as const) {
@@ -78,16 +79,29 @@ test("time columns: open, close, line up and fit, in every vertical layout", asy
         const target = (await handle(page).boundingBox())!;
         expect(Math.min(target.width, target.height), at).toBeGreaterThanOrEqual(24);
         await handle(page).click();
-        // With little room, the month is with the day.
-        const narrow = width === 390 && text === 200;
-        await expect(page.locator(".time-column"), at).toHaveCount(narrow ? 2 : 3);
-        const middle = await page.locator("[data-column=day] .time-column-middle > span").count();
-        expect(middle, at).toBe(narrow ? 3 : 2);
         await page.waitForTimeout(100);
+        // With little room, the month is with the day. The rest always stays.
+        const there = await columns(page);
+        expect(there.slice(0, 2), at).toEqual(["time", "day"]);
+        const middle = await page.locator("[data-column=day] .time-column-middle > span").count();
+        expect(middle, at).toBe(there.includes("month") ? 2 : 3);
+        if (text === 100) expect(there, at).toContain("month");
         expect(await problems(page), at).toEqual([]);
         if (process.env.PICTURES) {
           await page.locator(".timeline-viewport").scrollIntoViewIfNeeded();
           await page.screenshot({ path: `${process.env.PICTURES}/columns-${width}-${text}-${direction}-${base}.png` });
+        }
+        if (base === 0) {
+          // Zoomed out the times go, and the gridlines' labels are there.
+          for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom out" }).click();
+          await page.waitForTimeout(600);
+          expect((await columns(page))[0], at).toBe("day");
+          expect(await problems(page), `zoomed out, ${at}`).toEqual([]);
+          if (process.env.PICTURES && !font && direction === "forward") {
+            await page.screenshot({ path: `${process.env.PICTURES}/labels-${width}-${text}.png` });
+          }
+          for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+          await page.waitForTimeout(400);
         }
         await handle(page).click();
         await expect(page.locator(".time-column"), at).toHaveCount(0);

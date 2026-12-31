@@ -138,6 +138,11 @@ export function longestTexts(texts: LabelTexts, measure: (text: string) => numbe
 /** Space between a line and its label, and around every label. */
 export const LABEL_SPACE_PX = 4;
 
+/** The width that holds any label beside a vertical timeline. */
+export function stripWidth(texts: LabelTexts, width: (text: string) => number): number {
+  return Math.max(...Object.values(longestTexts(texts, width))) + 2 * LABEL_SPACE_PX;
+}
+
 export interface PlacedLabel {
   ms: number;
   level: GridLevelId;

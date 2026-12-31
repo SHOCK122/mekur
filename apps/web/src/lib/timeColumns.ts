@@ -29,16 +29,16 @@ export function columnsAt(msPerPx: number): TimeColumn[] {
   ];
 }
 
-/** What the events and their names keep of the width, at least. */
+/** With less than this for the events and their names, the month has no
+ * column of its own. */
 export const MIN_EVENTS_PX = 128;
 
-/** Those of the columns that leave enough room. Without its own column the
- * month is said with the day, so the last to go is the time. */
+/** The columns for the room there is. Only the month can go, as it is said
+ * with the day then: what time and day it is always stays. */
 export function columnsThatFit(columns: TimeColumn[], widths: Record<TimeColumn, number>, available: number): TimeColumn[] {
   const fits = (some: TimeColumn[]) => some.reduce((sum, column) => sum + widths[column], MIN_EVENTS_PX) <= available;
   if (fits(columns) || !columns.includes("day")) return columns;
-  const withoutMonth = columns.filter((column) => column !== "month");
-  return fits(withoutMonth) ? withoutMonth : ["day"];
+  return columns.filter((column) => column !== "month");
 }
 
 export interface ColumnValue {

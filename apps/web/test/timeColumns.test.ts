@@ -21,11 +21,10 @@ describe("which columns there are", () => {
 describe("which columns fit", () => {
   const widths = { time: 60, day: 34, month: 40, year: 36 };
   const fitting = (room: number, dayPx = 200) => columnsThatFit(columnsAt(DAY / dayPx), widths, MIN_EVENTS_PX + room);
-  it("folds the month into the day first, and then goes without the time", () => {
+  it("folds the month into the day, but always keeps the time and the day", () => {
     expect(fitting(134)).toEqual(["time", "day", "month"]);
     expect(fitting(133)).toEqual(["time", "day"]);
-    expect(fitting(93)).toEqual(["day"]);
-    expect(fitting(0)).toEqual(["day"]);
+    expect(fitting(0)).toEqual(["time", "day"]);
     expect(fitting(73, 20)).toEqual(["day"]);
   });
   it("keeps a month or a year that is alone", () => {

@@ -3,8 +3,9 @@ import { useLabelStrength } from "../hooks/useLabelStrength.js";
 import { useTextSize } from "../hooks/useTextSize.js";
 import { columnsThatFit, valuesAround, type DateUnit, type TimeColumn } from "../lib/timeColumns.js";
 import type { GridLevelLines, GridView } from "../lib/timelineGrid.js";
-import { LABEL_SPACE_PX, labelTexts, longestTexts, placeLabels, timesOnly } from "../lib/timelineLabels.js";
+import { LABEL_SPACE_PX, labelTexts, longestTexts, placeLabels, stripWidth, timesOnly } from "../lib/timelineLabels.js";
 import { TimelineGrid } from "./TimelineGrid.js";
+import { TimelineLabels } from "./TimelineLabels.js";
 
 /** How many days, months or years are shown on each side of the middle. */
 const NEIGHBOURS = 2;
@@ -21,8 +22,9 @@ interface TimeColumnsProps {
 
 /**
  * Beside a vertical timeline: the times along it, and the day, month and
- * year in the middle of the view. They take the place of the gridlines'
- * labels. Screen readers get the date as text instead.
+ * year in the middle of the view. The times take the place of the
+ * gridlines' labels, which are there when the times aren't: something
+ * always says what the lines mark. Screen readers get the date as text instead.
  */
 export function TimeColumns({ id, columns: useful, levels, view }: TimeColumnsProps) {
   const { startMs, endMs, lengthPx, direction, timeZone } = view;
@@ -69,11 +71,13 @@ export function TimeColumns({ id, columns: useful, levels, view }: TimeColumnsPr
     observer.observe(frame);
     return () => observer.disconnect();
   }, []);
-  const columns = columnsThatFit(useful, widths, frameWidth - HANDLE_PX);
+  const labels = useMemo(() => stripWidth(texts, size.width), [texts, size]);
+  const timed = useful.includes("time");
+  const columns = columnsThatFit(useful, widths, frameWidth - HANDLE_PX - (timed ? 0 : labels));
   const months = columns.includes("month");
 
   const heightOf = (count: number) => count * size.lineHeight + 2 * LABEL_SPACE_PX;
-  const marks = columns.includes("time")
+  const marks = timed
     ? placeLabels(
         levels,
         view,
@@ -93,6 +97,7 @@ export function TimeColumns({ id, columns: useful, levels, view }: TimeColumnsPr
       <span ref={sampleRef} className="timeline-label-sample" aria-hidden="true">
         0
       </span>
+      {!timed && <TimelineLabels levels={levels} view={view} axis="vertical" saysDay={false} />}
       {columns.map((column) => {
         const width = widths[column];
         if (column === "time") {
