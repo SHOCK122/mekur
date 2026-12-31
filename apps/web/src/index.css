@@ -780,7 +780,7 @@ button[aria-disabled="true"]:not(.header-link) {
   flex-wrap: wrap;
   gap: 0.15rem 1.1rem;
   min-width: 0;
-  max-height: 8rem;
+  max-height: 9.5rem;
   margin: 0;
   padding: 0;
   overflow-y: auto;
