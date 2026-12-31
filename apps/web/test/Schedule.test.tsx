@@ -6,7 +6,7 @@ import type { EventContent } from "@schedule-app/shared";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { toLocalInput } from "../src/lib/datetime.js";
-import type { Session } from "../src/lib/session.js";
+import { saveSession, type Session } from "../src/lib/session.js";
 import { stubCapabilityServer, lastKeyringWrite, lastEventUpdate, type MockEvent } from "./mockServer.js";
 import { testSession } from "./testSession.js";
 
@@ -251,6 +251,37 @@ describe("Schedule", () => {
     render(<Harness />);
     expect(await screen.findByText(/you.re offline/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cached meeting" })).toBeInTheDocument();
+  });
+
+  it.each([429, 500, 502])("doesn't say offline when the server answers with %i, and says so once it works", async (status) => {
+    saveSession(session);
+    const content = { title: "Lunch", startTime: new Date(Date.now() - HOUR).toISOString() };
+    const answer = stubCapabilityServer(session, [{ id: "00000000-0000-4000-8000-0000000000db", content }]);
+    let failing = false;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      failing && url === "/api/events/batch-read"
+        ? { ok: false, status, json: async () => ({ error: "Something went wrong" }) }
+        : answer(url, init)
+    );
+    const Refreshing = () => {
+      const data = useEvents(session);
+      return (
+        <>
+          <button onClick={() => void data.refresh()}>Read again</button>
+          <Schedule session={session} data={data} />
+        </>
+      );
+    };
+    render(<Refreshing />);
+    await screen.findByRole("button", { name: "Lunch" });
+    failing = true;
+    fireEvent.click(screen.getByText("Read again"));
+    expect(await screen.findByText(/^Your schedule couldn’t be updated just now — showing your last synced events\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/offline/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Lunch" })).toBeInTheDocument();
+    failing = false;
+    fireEvent.click(screen.getByText("Read again"));
+    await waitFor(() => expect(screen.queryByText(/couldn’t be updated/)).toBeNull());
   });
 
   const SERIES = "00000000-0000-4000-8000-0000000000da";

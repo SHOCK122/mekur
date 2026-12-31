@@ -121,7 +121,8 @@ pseudonymous voters and cannot link the same person across two events.
 cannot be retracted. Revoking a token stops *new* access; existing holders
 keep it until the event is re-keyed and redistributed to remaining
 participants. Join codes must therefore be treated as sensitive as
-passwords, and the UI should say so.
+passwords, and the UI says so. The server can revoke a token, but the app
+doesn't offer that yet, so it must not promise it.
 
 ### Unified event model
 Group and personal events collapse into one type. A personal event is one
@@ -302,7 +303,8 @@ What exists today:
    network.
 2. **Event data, read-only** -- the last synced, decrypted event list is
    cached in `localStorage`. If loading fails, the cached copy is shown
-   with an offline notice. If the server refuses the session instead, the
+   with a notice: that the device is offline if no answer came, or else
+   that the schedule couldn't be updated just now. If the server refuses the session instead, the
    page says that it has ended and offers to sign in again.
 
 What does **not** exist: offline *edits*. An earlier version of this
