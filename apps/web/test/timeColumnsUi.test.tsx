@@ -156,7 +156,7 @@ describe("moving the timeline with them", () => {
     // jsdom: the view is 320px high and a row 40px. The day after is below.
     const press = (y: number) => {
       fireEvent.pointerDown(column("Day"), { clientX: 5, clientY: y });
-      fireEvent.pointerMove(column("Day"), { clientX: 5, clientY: y + 2 });
+      fireEvent.pointerMove(column("Day"), { clientX: 5, clientY: y + 2, buttons: 1 });
       fireEvent.pointerUp(column("Day"), { clientX: 5, clientY: y + 2 });
       fireEvent.click(column("Day"), { clientX: 5, clientY: y + 2 });
     };
@@ -169,8 +169,8 @@ describe("moving the timeline with them", () => {
 
   it("moves along with a drag, stops with it, and isn't a click then", async () => {
     const { onNewEvent } = await opened();
-    const at = (type: "pointerDown" | "pointerMove" | "pointerUp" | "click", clientY: number, timeStamp: number) => {
-      const event = createEvent[type](column("Day"), { clientX: 5, clientY });
+    const at = (type: "pointerDown" | "pointerMove" | "pointerUp" | "click", clientY: number, timeStamp: number, buttons = 1) => {
+      const event = createEvent[type](column("Day"), { clientX: 5, clientY, buttons });
       Object.defineProperty(event, "timeStamp", { value: timeStamp });
       fireEvent(column("Day"), event);
     };
@@ -185,7 +185,12 @@ describe("moving the timeline with them", () => {
     at("pointerUp", -2000, 1510);
     at("click", -2000, 1510);
     // The mouse goes on without its button.
-    at("pointerMove", -3000, 1600);
+    at("pointerMove", -3000, 1600, 0);
+    expect(day()).toBe(stopped);
+    // Also when letting go wasn't heard of.
+    at("pointerDown", 160, 2000);
+    at("pointerMove", 100, 2100, 0);
+    at("pointerMove", 40, 2200);
     expect(day()).toBe(stopped);
     expect(onNewEvent).not.toHaveBeenCalled();
   });

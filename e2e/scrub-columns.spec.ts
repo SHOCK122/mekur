@@ -99,6 +99,27 @@ test("the timeline moves with its columns, by mouse and keyboard", async ({ page
   await expectAccessible(page, "time columns that can be moved");
 });
 
+test("a drag ends when the button is let go, wherever that is", async ({ page }) => {
+  await open(page, "scrubaway");
+  const canvas = (await page.locator(".timeline-canvas").boundingBox())!;
+  for (const name of ["Day", "Month", "Time"]) {
+    const box = (await column(page, name).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    // Out of the column in one movement, and let go there.
+    await page.mouse.move(canvas.x + 100, y);
+    await page.mouse.up();
+    // The time says it to the minute, whichever column moved it.
+    const before = await said(page, "Time");
+    await page.mouse.move(x, y - 60, { steps: 5 });
+    await page.mouse.move(x, y + 90, { steps: 10 });
+    await page.mouse.move(x, y - 90, { steps: 10 });
+    expect.soft(await said(page, "Time"), name).toBe(before);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
+
 test.describe("by touch", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

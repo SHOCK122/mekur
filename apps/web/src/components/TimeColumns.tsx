@@ -151,6 +151,8 @@ export function TimeColumns({ id, levels, view, onMoveBy, onMoveTo }: TimeColumn
 
   function press(e: React.PointerEvent, column: TimeColumnId) {
     if (e.button !== 0 || !e.isPrimary) return;
+    // From the start, or letting go outside the column would go unnoticed.
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     dragRef.current = {
       column,
       startX: e.clientX,
@@ -166,13 +168,18 @@ export function TimeColumns({ id, levels, view, onMoveBy, onMoveTo }: TimeColumn
   function drag(e: React.PointerEvent) {
     const drag = dragRef.current;
     if (!drag?.down) return;
+    if (e.buttons === 0) {
+      // It was let go where this didn't hear of it.
+      dragRef.current = null;
+      setRolling(null);
+      return;
+    }
     // A finger on the times scrolls the page, as there is nowhere else for
     // that beside open columns. The timeline next to them moves the same way.
     if (drag.column === "time" && e.pointerType === "touch") return;
     if (!drag.moved) {
       if (isClick(e.clientX - drag.startX, e.clientY - drag.startY, e.pointerType)) return;
       drag.moved = true;
-      e.currentTarget.setPointerCapture?.(e.pointerId);
       setRolling({ column: drag.column, passed: drag.passed });
     }
     const down = e.clientY - drag.y;
