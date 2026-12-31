@@ -299,6 +299,7 @@ describe("the tags in the share dialog", () => {
     start([tagsEntry([work]), held(1, { tags: [work.id] })], { 1: { tags: ["trip"] } });
     const tags = await open();
     expect(tags).toHaveTextContent("Shared: trip.");
+    expect(tags).toHaveTextContent("Making it private doesn’t undo that others have seen it.");
     expect(tags).toHaveTextContent(`Only you see: ${work.name}.`);
     await userEvent.click(within(tags).getByRole("button", { name: "Share this tag" }));
     expect(await within(tags).findByText("The tags are shared.")).toBeInTheDocument();

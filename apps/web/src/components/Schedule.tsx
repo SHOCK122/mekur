@@ -178,6 +178,8 @@ export function Schedule({ session, data }: ScheduleProps) {
     return counts;
   }, [events]);
 
+  const nextRank = () => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)));
+
   const { folded, fold } = useFolded(session.userId);
   /** The item whose place among others is being changed, from the list. */
   const [arrangingId, setArrangingId] = useState<string | null>(null);
@@ -219,6 +221,12 @@ export function Schedule({ session, data }: ScheduleProps) {
     const saved = await data.changeNesting(change);
     if (saved && change.kind === "under") fold([change.parent], false);
     return saved;
+  }
+
+  async function addUnder(parent: string, title: string): Promise<boolean> {
+    const added = await data.create({ title, rank: nextRank() }, undefined, parent);
+    if (added) fold([parent], false);
+    return added !== null;
   }
 
   function parentName(event: DecryptedEvent): string | null {
@@ -444,7 +452,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         }}
         returnFocus={returnFocus}
         saveError={error}
-        nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
+        nextRank={nextRank}
       >
         <AddedNote
           text={noted && (notedIsHidden ? `${noted.text}, but hidden by its tags` : noted.text)}
@@ -539,7 +547,13 @@ export function Schedule({ session, data }: ScheduleProps) {
         >
           <div className="arrange-dialog">
             <h2>{itemName(arranging)}</h2>
-            <NestingFields event={arranging} events={events} over={over} onChange={changeNesting} />
+            <NestingFields
+              event={arranging}
+              events={events}
+              over={over}
+              onChange={changeNesting}
+              onAdd={(title) => addUnder(arranging.id, title)}
+            />
             {error && (
               <p className="auth-error" role="alert">
                 {error}
@@ -633,7 +647,15 @@ export function Schedule({ session, data }: ScheduleProps) {
           }}
           under={{
             name: parentName(editingEvent),
-            fields: <NestingFields event={editingEvent} events={events} over={over} onChange={changeNesting} />,
+            fields: (
+              <NestingFields
+                event={editingEvent}
+                events={events}
+                over={over}
+                onChange={changeNesting}
+                onAdd={(title) => addUnder(editingEvent.id, title)}
+              />
+            ),
           }}
           onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}

@@ -204,6 +204,7 @@ export function ShareEvent({
             <>
               <p>
                 Shared: <strong>{shared.join(", ")}</strong>. Everyone who has this item sees them.
+                Making {shared.length === 1 ? "it" : "them"} private doesn&rsquo;t undo that others have seen {shared.length === 1 ? "it" : "them"}.
               </p>
               <button
                 type="button"

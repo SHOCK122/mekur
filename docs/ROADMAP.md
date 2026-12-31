@@ -928,6 +928,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Nesting doesn't take something with a time out of today's list: it
         isn't put inside a goal. If what an item is under isn't on today, it
         is one level up, or on its own, and says what it is under.
+      - A new goal can be made under an item, from where items are arranged.
+        It gets its place in the same save that adds it to the keyring.
       - When an item is deleted or left, those under it take its place.
       - [x] Sending what is under an item along with an invitation (#147), at
         most 100 items, for viewing only. Not in event codes, which would
