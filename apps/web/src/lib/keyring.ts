@@ -1,5 +1,5 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
-import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
+import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH, type NestedItem } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
 import {
   changedDetails,
@@ -9,7 +9,7 @@ import {
   type ItemDetails,
   type TagDefinition,
 } from "./itemDetails.js";
-import { nestingAfter, type NestingChange } from "./nesting.js";
+import { nestingAfter, nestingProblem, treeOf, type NestingChange, type Placed } from "./nesting.js";
 import { DEFAULT_TAGS, nameProblem, tidyName, withTagChange, withTags, type TagChange } from "./tags.js";
 import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
@@ -191,6 +191,47 @@ export async function addKeyringEntry(
   });
 }
 
+/**
+ * Adds items that came along with `top`, each under the one it was under
+ * there. One already held stays where this person has it, and is replaced
+ * only if it is in `broken`: what they hold for it no longer works.
+ *
+ * `all` can have items that aren't in `usable`. What was under one of those
+ * goes under the next one up, as does what would be too many levels deep.
+ */
+export async function addNestedEntries(
+  session: Session,
+  top: string,
+  all: NestedItem[],
+  usable: ReadonlySet<string>,
+  broken: ReadonlySet<string>
+): Promise<void> {
+  const parentOf = new Map(all.map((item) => [item.eventId, item.parent]));
+  /** What it was under, from the nearest up to `top`. */
+  const above = (id: string) => {
+    const ids = new Set<string>();
+    for (let at = parentOf.get(id); at && at !== top && !ids.has(at); at = parentOf.get(at)) ids.add(at);
+    return [...ids, top];
+  };
+  await mutateKeyring(session, (entries) => {
+    let next = entries;
+    for (const { eventId, viewToken, eventKey } of all) {
+      if (!usable.has(eventId)) continue;
+      if (next.some((e) => isEntryFor(e, eventId))) {
+        if (broken.has(eventId)) next = next.map((e) => (isEntryFor(e, eventId) ? { ...e, viewToken, eventKey } : e));
+        continue;
+      }
+      next = [...next, { eventId, viewToken, eventKey, addedAt: new Date().toISOString() }];
+      const placed = placedIn(next);
+      const tree = treeOf(placed);
+      const held = new Set(placed.map((item) => item.id));
+      const parent = above(eventId).find((id) => held.has(id) && nestingProblem(tree, eventId, id) === null);
+      if (parent) next = withNesting(next, { kind: "under", id: eventId, parent });
+    }
+    return next;
+  });
+}
+
 /** Whether an entry is for an event, in the form a batch read asks for. */
 export function isPresentable(entry: KeyringEntry): boolean {
   if (!isForEvent(entry)) return false;
@@ -219,17 +260,20 @@ export async function changeNesting(session: Session, change: NestingChange): Pr
   });
 }
 
-function withNesting(entries: KeyringEntry[], change: NestingChange): KeyringEntry[] {
-  // A damaged entry may have no id.
-  const idOf = (entry: KeyringEntry) =>
-    isForEvent(entry) && typeof entry.eventId === "string" ? entry.eventId.toLowerCase() : undefined;
-  const placed = entries.flatMap((entry) => {
+/** A damaged entry may have no id. */
+const idOf = (entry: KeyringEntry) =>
+  isForEvent(entry) && typeof entry.eventId === "string" ? entry.eventId.toLowerCase() : undefined;
+
+const placedIn = (entries: KeyringEntry[]): Placed[] =>
+  entries.flatMap((entry) => {
     const id = idOf(entry);
     const details = id === undefined ? undefined : readDetails(entry.details);
     return id === undefined ? [] : [{ id, parent: details?.parent, place: details?.place }];
   });
+
+function withNesting(entries: KeyringEntry[], change: NestingChange): KeyringEntry[] {
   const after = new Map(
-    nestingAfter(placed, { ...change, id: change.id.toLowerCase() }).map((item) => [item.id, item])
+    nestingAfter(placedIn(entries), { ...change, id: change.id.toLowerCase() }).map((item) => [item.id, item])
   );
   return entries.map((entry) => {
     const item = after.get(idOf(entry) ?? "");

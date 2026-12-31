@@ -929,8 +929,10 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         isn't put inside a goal. If what an item is under isn't on today, it
         is one level up, or on its own, and says what it is under.
       - When an item is deleted or left, those under it take its place.
-      - [ ] What checking off a parent does (#142), and sharing nesting
-        (#147).
+      - [x] Sending what is under an item along with an invitation (#147), at
+        most 100 items, for viewing only. Not in event codes, which would
+        become very long. Later changes to the arrangement aren't sent (#155).
+      - [ ] What checking off a parent does (#142).
 - [x] **The private check-off file** (#150, plan in
       `docs/plans/checkoffs.md`), in three parts.
       - [x] What is in it, which change wins, and how it stays small
@@ -1016,7 +1018,11 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         is announced, with a button that shows it.
       - When a hidden tag is deleted, items without tags are shown again:
         the tag's items may be among them.
-      - [ ] Sharing them (#147).
+      - [x] Sharing them (#147), by name, in the item's encrypted content. The
+        share dialog has it, for people who can edit the item, and can make
+        them private again. They are in the recipient's filter: as their own
+        tag if the name is the same, and otherwise as one more
+        (`withSharedTags` in `lib/tags.ts`).
 - [ ] **Plain lists** of anything.
 
 ## Phase 9 -- Sync efficiency & offline writes

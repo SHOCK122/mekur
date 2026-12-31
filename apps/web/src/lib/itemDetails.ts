@@ -3,7 +3,8 @@ import { EventIdSchema } from "@schedule-app/shared";
 /**
  * How one person organises their items. It stays in their encrypted keyring
  * and is never part of an item's content, an invitation or a code, so the
- * people they share with don't see it.
+ * people they share with don't see it. Someone can choose to share the names
+ * of an item's tags, or the items under it: those are then copied from here.
  *
  * What is stored is checked here when it is read. A part that can't be used
  * is left out, but stays stored: a newer version may know what it means.

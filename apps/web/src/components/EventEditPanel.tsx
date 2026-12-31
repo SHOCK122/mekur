@@ -554,7 +554,15 @@ export function EventEditPanel({
                 )}
           </fieldset>
 
-          {!onlyThisOne && <TagPicker tags={tags} value={tagDraft} onChange={setTagDraft} />}
+          {!onlyThisOne && (
+            <TagPicker
+              tags={tags}
+              value={tagDraft}
+              onChange={setTagDraft}
+              shared={event.tags}
+              canShare={!readOnly}
+            />
+          )}
 
           {!onlyThisOne && under && (
             <FoldedPart label={under.name ? "Under" : "Put under another item"} summary={under.name}>

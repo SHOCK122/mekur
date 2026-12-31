@@ -24,8 +24,6 @@ interface RowBase {
   eventId: string;
   title: string;
   deadline?: string;
-  /** Ids of its tags. */
-  tags?: string[];
   /** Whether this person can check it off. Null when that can't be done to
    * the row as a whole. */
   mayCheck: boolean | null;
@@ -77,7 +75,6 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
         recurrenceId,
         title: event.title,
         deadline: event.deadline,
-        tags: event.privateDetails?.tags,
         mayCheck: mayCheckOff(event),
         start,
         end,
@@ -126,7 +123,6 @@ const rowBase = (event: DecryptedEvent) => ({
   eventId: event.id,
   title: event.title,
   deadline: event.deadline,
-  tags: event.privateDetails?.tags,
   mayCheck: mayCheckOff(event),
 });
 
