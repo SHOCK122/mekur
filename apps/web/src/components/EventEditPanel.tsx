@@ -124,6 +124,8 @@ export function EventEditPanel({
   const [deadline, setDeadline] = useState(initialDeadline);
   const repeats = !noTime && recurrence !== undefined;
   const [tagDraft, setTagDraft] = useState({ ...NO_TAGS, chosen: event.privateDetails?.tags ?? [] });
+  // They can be saved while the rest isn't, and the panel then stays open.
+  const savedTagsRef = useRef(tagDraft);
   // The moves that apply. Decrypted content is untrusted, and moves left
   // behind by a change to the series no longer apply: neither is shown,
   // and saving a move drops them.
@@ -287,7 +289,7 @@ export function EventEditPanel({
 
   /** Whether there was nothing to save, or it was saved. */
   async function saveTags(): Promise<boolean> {
-    const chosen = draftChange(tagDraft, tags, opened.privateDetails?.tags);
+    const chosen = draftChange(tagDraft, tags, savedTagsRef.current);
     if ("problem" in chosen) {
       setError(chosen.problem);
       return false;
@@ -295,6 +297,10 @@ export function EventEditPanel({
     if (!chosen.change) return true;
     setBusy(true);
     const saved = await onSaveTags(chosen.change);
+    if (saved) {
+      savedTagsRef.current = chosen.draft;
+      setTagDraft(chosen.draft);
+    }
     setBusy(false);
     return saved;
   }

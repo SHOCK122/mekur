@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectAccessible, expectSignedIn, register, signIn, timelineItem, username } from "./helpers.js";
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
@@ -19,10 +19,17 @@ const dayFrom = (page: Page, days: number) =>
     };
   }, days);
 
+/** Opens the part of a form with the deadline. */
+async function unfold(part: Locator) {
+  const button = part.getByRole("button", { name: /^Deadline/ });
+  if ((await button.getAttribute("aria-expanded")) === "false") await button.press("Enter");
+}
+
 async function add(page: Page, title: string, date: string, time?: string) {
   await form(page).getByLabel("Event title").fill(title);
   await form(page).getByRole("checkbox", { name: /^No time/ }).check();
-  await form(page).getByLabel("Deadline (optional)").fill(date);
+  await unfold(form(page));
+  await form(page).getByLabel("Due date").fill(date);
   if (time) await form(page).getByLabel("Due time (optional)").fill(time);
   await form(page).getByRole("button", { name: "Add goal" }).press("Enter");
   await expect(form(page).getByLabel("Event title")).toHaveValue("");
@@ -74,7 +81,8 @@ test("a deadline: set, moved, undone and removed, by keyboard and by dragging", 
   await expect(due).toBeVisible();
   await due.click();
   const dialog = page.getByRole("dialog", { name: "Edit Send Sam a card" });
-  await expect(dialog.getByLabel("Deadline (optional)")).toHaveValue(yesterday.value);
+  await unfold(dialog);
+  await expect(dialog.getByLabel("Due date")).toHaveValue(yesterday.value);
   await expect(dialog.getByLabel("Due time (optional)")).toHaveValue("");
   await expectAccessible(page, "the panel of a deadline");
   await dialog.getByLabel("Due time (optional)").fill("17:00");
@@ -83,7 +91,8 @@ test("a deadline: set, moved, undone and removed, by keyboard and by dragging", 
   await expect(goal(page, "Send Sam a card")).toContainText("5:00");
 
   await goal(page, "Send Sam a card").press("Enter");
-  await dialog.getByLabel("Deadline (optional)").fill("");
+  await unfold(dialog);
+  await dialog.getByLabel("Due date").fill("");
   await dialog.getByRole("button", { name: "Save" }).press("Enter");
   await expect(form(page).getByText("No longer on the timeline, still one of your goals")).toBeAttached();
   await expect(due).toHaveCount(0);
@@ -175,12 +184,12 @@ test("deadlines fit every layout, a phone, large text and forced colours", async
       await expectAccessible(page, at);
       await picture(page, `${width}-${text}-${colors}-${layout.replace(":", "-")}`);
     }
-    await form(page).getByLabel("Deadline (optional)").fill(today.value);
+    await form(page).getByLabel("Due date").fill(today.value);
     const cut = await page.evaluate(() =>
       Array.from(document.querySelectorAll(".deadline-fields input, .task-list button")).some((e) => e.scrollWidth > e.clientWidth + 1)
     );
     expect(cut, `cut off at ${width}px, ${text}%`).toBe(false);
     await picture(page, `form-${width}-${text}-${colors}`);
-    await form(page).getByLabel("Deadline (optional)").fill("");
+    await form(page).getByLabel("Due date").fill("");
   }
 });

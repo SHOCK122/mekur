@@ -85,6 +85,25 @@ export interface TagDraft {
 
 export const NO_TAGS: TagDraft = { chosen: [], created: [], typed: "" };
 
+/** The same choice, once tags it was to make are there: they are chosen now. */
+export function settled(draft: TagDraft, tags: readonly TagDefinition[]): TagDraft {
+  const made = draft.created.flatMap((name) => tagNamed(tags, name)?.id ?? []);
+  if (made.length === 0) return draft;
+  return {
+    ...draft,
+    chosen: [...new Set([...draft.chosen, ...made])],
+    created: draft.created.filter((name) => !tagNamed(tags, name)),
+  };
+}
+
+/** The names of what is chosen, and of what is typed: that is saved too. */
+export function draftNames(draft: TagDraft, tags: readonly TagDefinition[]): string[] {
+  const { chosen, created, typed } = settled(draft, tags);
+  const names = [...tags.filter((tag) => chosen.includes(tag.id)).map((tag) => tag.name), ...created];
+  const last = tidyName(typed);
+  return last && !names.some((name) => compared(name) === compared(last)) ? [...names, last] : names;
+}
+
 /** Adds what is typed: a new tag, or one there is already. */
 export function addTyped(
   draft: TagDraft,
@@ -100,14 +119,17 @@ export function addTyped(
   return { draft: next, added: name };
 }
 
-/** What to save, or null when nothing changed. A name that was typed but not
+/** What to save, or null when nothing changed since `saved`, the choice that
+ * was saved last. `draft` is then what will have been. A name that was typed but not
  * added counts: whoever saves then meant it to. */
 export function draftChange(
   draft: TagDraft,
   tags: readonly TagDefinition[],
-  before: string[] = []
-): { change: TagChange | null } | { problem: string } {
-  const result = draft.typed.trim() ? addTyped(draft, tags) : { draft };
+  saved: TagDraft = NO_TAGS
+): { change: TagChange | null; draft: TagDraft } | { problem: string } {
+  const current = settled(draft, tags);
+  const before = settled(saved, tags).chosen;
+  const result = draft.typed.trim() ? addTyped(current, tags) : { draft: current };
   if ("problem" in result) return result;
   const { chosen, created } = result.draft;
   const change = {
@@ -115,5 +137,6 @@ export function draftChange(
     remove: before.filter((id) => !chosen.includes(id)),
     create: created,
   };
-  return { change: change.add.length + change.remove.length + change.create.length > 0 ? change : null };
+  const changed = change.add.length + change.remove.length + change.create.length > 0;
+  return { change: changed ? change : null, draft: result.draft };
 }

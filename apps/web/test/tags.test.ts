@@ -4,7 +4,7 @@ import { createEvent, listEvents } from "../src/lib/events.js";
 import type { TagDefinition } from "../src/lib/itemDetails.js";
 import { addTag, changeItemTags, clearKeyringCache, deleteTag, renameTag } from "../src/lib/keyring.js";
 import type { Session } from "../src/lib/session.js";
-import { addTyped, DEFAULT_TAGS, draftChange, MAX_TAG_NAME, nameProblem, NO_TAGS, tidyName } from "../src/lib/tags.js";
+import { addTyped, DEFAULT_TAGS, draftChange, draftNames, MAX_TAG_NAME, nameProblem, NO_TAGS, tidyName } from "../src/lib/tags.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
 
@@ -42,11 +42,20 @@ describe("a form's choice", () => {
   });
 
   it("is saved as what changed, with a name that was typed and not added", () => {
-    expect(draftChange(NO_TAGS, [gym])).toEqual({ change: null });
-    expect(draftChange({ chosen: ["a", "b"], created: [], typed: " Run " }, [gym], ["b", "c"])).toEqual({
+    expect(draftChange(NO_TAGS, [gym])).toEqual({ change: null, draft: NO_TAGS });
+    expect(draftChange({ chosen: ["a", "b"], created: [], typed: " Run " }, [gym], { ...NO_TAGS, chosen: ["b", "c"] })).toMatchObject({
       change: { add: ["a"], remove: ["c"], create: ["Run"] },
     });
     expect(draftChange({ ...NO_TAGS, typed: "x".repeat(99) }, [gym])).toHaveProperty("problem");
+  });
+});
+
+describe("a choice that was saved", () => {
+  it("counts tags made for it as chosen, once they are there", () => {
+    const saved = { ...NO_TAGS, created: ["gym"] };
+    expect(draftChange(saved, [gym], saved)).toMatchObject({ change: null, draft: { chosen: ["g"], created: [] } });
+    expect(draftChange(NO_TAGS, [gym], saved)).toMatchObject({ change: { add: [], remove: ["g"], create: [] } });
+    expect(draftNames({ ...saved, typed: " Run " }, [gym])).toEqual(["Gym", "Run"]);
   });
 });
 
