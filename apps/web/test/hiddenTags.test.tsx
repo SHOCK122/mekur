@@ -94,9 +94,8 @@ describe("the schedule", () => {
   });
 
   it("hides from the timeline too, and says so for today", async () => {
-    const startsAt = new Date();
-    startsAt.setHours(12, 0, 0, 0);
-    await createEvent(session, { title: "Meeting", startsAt: startsAt.toISOString() }, tagged(WORK!));
+    // Now is always in view, and today.
+    await createEvent(session, { title: "Meeting", startTime: new Date().toISOString() }, tagged(WORK!));
     await show();
     expect(onTimeline()).toBeInTheDocument();
     toggle("work");
