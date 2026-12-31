@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { encryptEnvelope, generateKeyPair, generateSymmetricKey, sealToRecipient, type KeyPair } from "@schedule-app/crypto";
 import { AppHeader } from "../src/components/AppHeader.js";
@@ -311,6 +311,57 @@ describe("AppHeader", () => {
       // The newest 50, those that weren't looked at yet, and the invitation.
       expect(server.ids()).toHaveLength(50 + 30 + 1);
       expect(server.ids()[49]).toBe("unknown-49");
+    });
+  });
+
+  describe("what an invitation is for", () => {
+    const start = new Date(new Date().getFullYear(), 11, 26, 12, 0);
+    const says = start.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    const show = async (overrides: Record<string, unknown>) => {
+      stubServer([inviteMessage(overrides)]);
+      render(<AppHeader session={session} onLogout={() => {}} onEventsChanged={() => {}} />);
+      return (await screen.findByText(/invited you to/)).textContent;
+    };
+    const buttons = () =>
+      within(screen.getByRole("region", { name: "Invitations" })).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+
+    it("is in the line, in the reader's own time, and in the name of each button", async () => {
+      expect(await show({ title: "Picnic", startTime: start.toISOString() })).toBe(`Bob invited you to “Picnic”, ${says}`);
+      expect(buttons()).toEqual([
+        "Accept Picnic",
+        "Reject Picnic",
+        "Add connection with Bob, who sent Picnic",
+        "Block Bob, who sent Picnic",
+      ]);
+    });
+
+    it("goes with what is under it", async () => {
+      const nested = [{ eventId: "00000000-0000-4000-8000-0000000000e2", viewToken: "v", eventKey, parent: "00000000-0000-4000-8000-0000000000e1" }];
+      expect(await show({ title: "Picnic", startTime: start.toISOString(), nested })).toBe(`Bob invited you to “Picnic”, ${says}, and 1 item under it`);
+    });
+
+    it.each([
+      ["has no title", { title: " ", startTime: start.toISOString() }, `Bob invited you to “Untitled event”, ${says}`],
+      ["has no start", { title: "Learn to sew" }, "Bob invited you to “Learn to sew”"],
+      ["has a start that can't be read", { title: "Picnic", startTime: "Saturday" }, "Bob invited you to “Picnic”"],
+      ["has a title over several lines", { title: "Picnic\n\nReload the page" }, "Bob invited you to “Picnic Reload the page”"],
+      ["has a title that is far too long", { title: "a".repeat(20_000) }, `Bob invited you to “${"a".repeat(99)}…”`],
+    ])("is still said when it %s", async (_, overrides, text) => {
+      expect(await show(overrides)).toBe(text);
+    });
+
+    it.each([
+      ["is older", {}],
+      ["has a title that isn't text", { title: { a: 1 }, startTime: start.toISOString() }],
+      ["has a start and no title", { startTime: start.toISOString() }],
+    ])("isn't said when the invitation %s", async (_, overrides) => {
+      expect(await show(overrides)).toBe("Bob invited you to an event");
+      expect(buttons()).toEqual(["Accept", "Reject", "Add connection", "Block"]);
+    });
+
+    it("isn't said for one by code, whose sender isn't known", async () => {
+      expect(await show({ viaCode: true, title: "Read this", startTime: start.toISOString() })).toBe("Someone invited you to an event");
+      expect(buttons()).toEqual(["Accept", "Reject"]);
     });
   });
 });

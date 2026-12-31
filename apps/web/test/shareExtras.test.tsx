@@ -116,7 +116,7 @@ describe("sending an invitation", () => {
     expect(screen.getByRole("checkbox", { name: /also send/i })).not.toBeChecked();
     await send();
     expect(Object.keys(delivered()).sort()).toEqual(
-      ["eventId", "eventKey", "fromDisplayName", "fromUsername", "kind", "viaCode", "viewToken"].sort()
+      ["eventId", "eventKey", "fromDisplayName", "fromUsername", "kind", "pad", "title", "viaCode", "viewToken"].sort()
     );
     const code = decodeShareCode(await createShareCode(session, id(1)));
     const content = decryptEnvelope(server.events.get(id(1))!, key);

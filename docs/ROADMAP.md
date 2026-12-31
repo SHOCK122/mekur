@@ -748,6 +748,9 @@ worth of dead code and fixes what the model switch broke.
 - [x] **Bug (#182): so was a server error** (429, 500). The last synced
       events stay, and the page says that the schedule couldn't be updated
       just now. "You're offline" is only for when no answer came.
+- [x] **Invitations say what they are for (#109):** the title and the start,
+      inside the encryption, and in the names of the buttons. Older ones, and
+      ones by one-time code, still say "an event".
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was

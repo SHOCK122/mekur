@@ -188,6 +188,15 @@ not that an item was left out (those the sender can only view, or that were
 deleted since). What was under such an item goes under the next one up. An
 event code is always for one event.
 
+A named invitation also says what the event is called and when it starts (for
+one that repeats, when it is next on), so that the recipient can decide before
+accepting. That is what it was when it was sent. Reading the event instead
+would always be current, but would show the server that someone reads it before
+they accepted anything. The title is cut to 100 characters by both sides, since
+the sender's app isn't trusted, and the title and start are filled up to a
+fixed size, so the envelope's size says nothing about them. An invitation by
+one-time code has neither: nothing from someone unknown is shown.
+
 **What the server can still see:** the size of the envelope, and so roughly
 how many items are in it. Each adds about 300 bytes. When it is accepted, the
 app asks for all of them in one request, as it does for the whole schedule

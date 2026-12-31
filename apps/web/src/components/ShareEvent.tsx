@@ -2,9 +2,11 @@ import { useId, useMemo, useRef, useState } from "react";
 import { MAX_NESTED_IN_INVITE, MAX_SHARED_TAGS } from "@schedule-app/shared";
 import { resolveTag, sendInvite, loadConnections } from "../lib/social.js";
 import { createShareCode, type DecryptedEvent } from "../lib/events.js";
+import { hasStart } from "../lib/eventContent.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
 import { findEntry } from "../lib/keyring.js";
 import { underShared } from "../lib/nesting.js";
+import { nextStart } from "../lib/recurrence.js";
 import { unsharedNames } from "../lib/tags.js";
 import { itemName } from "./NestingFields.js";
 import type { Session } from "../lib/session.js";
@@ -90,6 +92,7 @@ export function ShareEvent({
           return { eventId, viewToken, eventKey, parent };
         })
       );
+      const start = hasStart(event) ? nextStart(event, new Date()) : null;
       // After the checks: this uses up a one-time code.
       const target = await resolveTag(session, tag);
       // View access only: an invitee who should edit can be given an edit
@@ -98,7 +101,8 @@ export function ShareEvent({
         session,
         target,
         { eventId: event.id, viewToken: entry.viewToken, eventKey: entry.eventKey },
-        nested
+        nested,
+        { title: event.title, startTime: start?.toISOString() }
       );
       setStatus(
         target.viaCode
