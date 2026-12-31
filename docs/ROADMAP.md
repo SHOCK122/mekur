@@ -1057,7 +1057,11 @@ re-decrypted.
 - [ ] Offline writes: a mutation queue with conflict detection (compare
       `updatedAt`; surface conflicts rather than last-write-wins), rebuilt
       from the design in `docs/ARCHITECTURE.md`.
-- [ ] Keyring beyond 500 events: batch reads are capped at 500 per request.
+- [x] More than 500 items (#128): the app reads them in batches of at most
+      500. If one batch fails, it shows the last synced copy and says so,
+      never a part. The keyring holds at most 1 MiB encrypted: room for about 3,000
+      items, or 2,000 that each have a tag and are under another. When it is full, a save that needs more room is refused with an
+      explanation, and nothing is lost.
 - [ ] Keyring backup/export. The keyring is a single point of failure --
       lose it and every event in it is permanently unreachable. An
       encrypted export file is the cheapest real mitigation.
