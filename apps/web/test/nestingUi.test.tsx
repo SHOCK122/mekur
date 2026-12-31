@@ -83,6 +83,17 @@ describe("nesting", () => {
     await waitFor(() => expect(under("Wake")).toEqual(["Teeth", "Stretch", "Shower"]));
   });
 
+  it("says so when a new goal is hidden, because what has no tag is", async () => {
+    await show();
+    const dialog = arrange("Wake");
+    // From here on, "no tag" is hidden. The dialog stays open.
+    fireEvent.click(screen.getByRole("checkbox", { name: "no tag", hidden: true }));
+    const field = dialog.getByLabelText("New goal under this");
+    fireEvent.change(field, { target: { value: "Stretch" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("“Stretch” added, but hidden by its tags."));
+  });
+
   it("keeps a new goal when the item it was for goes at that moment", async () => {
     await show();
     const dialog = arrange("Wake");
