@@ -1148,6 +1148,16 @@ button[aria-disabled="true"]:not(.header-link) {
   max-width: 28rem;
 }
 
+.lists > .list-problem {
+  margin-block-end: 0.75rem;
+}
+
+.list-problem p,
+.list-problem ul {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .list-new input {
   flex: 1 1 10rem;
   min-width: 0;

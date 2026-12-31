@@ -80,6 +80,9 @@ export function Schedule({ session, data }: ScheduleProps) {
     [data.events]
   );
   const [openListId, setOpenListId] = useState<string | null>(null);
+  // It was deleted or left elsewhere. Should it come back, it stays closed.
+  const isListOpen = lists.some((list) => list.id === openListId);
+  if (openListId && !isListOpen && !loading) setOpenListId(null);
   // Later loads, such as after adding the first event, leave the timeline
   // where it is: replacing it would lose the view and the focus.
   const [loadedOnce, setLoadedOnce] = useState(!loading);
@@ -482,7 +485,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !sharingEvent && !openListId && (
+      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !sharingEvent && !isListOpen && (
         <p className="auth-error" role="alert">
           {error}
         </p>

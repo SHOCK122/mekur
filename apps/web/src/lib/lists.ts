@@ -139,6 +139,18 @@ function after(entries: ListEntry[], change: EntryChange): ListEntry[] | string 
   }
 }
 
+/** The texts that these changes would have put in a list, as last typed. */
+export function typedIn(changes: readonly EntryChange[]): string[] {
+  const texts = new Map<string, string>();
+  for (const change of changes) {
+    if (change.kind === "add") texts.set(change.id, change.text);
+    else if (change.kind === "edit") texts.set(change.id, change.to);
+    else if (change.kind === "remove") for (const { id } of change.entries) texts.delete(id);
+    else if (change.kind === "restore") for (const { entry } of change.entries) texts.set(entry.id, entry.text);
+  }
+  return [...texts.values()];
+}
+
 /** What undoes the removal of these. */
 export function restoring(entries: readonly ListEntry[], removed: readonly ListEntry[]): EntryChange {
   return {

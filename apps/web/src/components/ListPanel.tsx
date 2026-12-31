@@ -12,6 +12,7 @@ import {
   type List,
 } from "../lib/lists.js";
 import { ModalDialog } from "./ModalDialog.js";
+import { ListProblemNote } from "./ListProblemNote.js";
 import { itemName } from "./NestingFields.js";
 
 interface ListPanelProps {
@@ -29,6 +30,7 @@ interface ListPanelProps {
   onRename: (name: string) => Promise<boolean>;
   onRemove: () => Promise<void>;
   onShare: () => void;
+  onDiscard: () => void;
   onClose: () => void;
   returnFocus: () => void;
 }
@@ -50,6 +52,7 @@ export function ListPanel({
   onRename,
   onRemove,
   onShare,
+  onDiscard,
   onClose,
   returnFocus,
 }: ListPanelProps) {
@@ -307,16 +310,7 @@ export function ListPanel({
           </p>
         )}
         {problem && (
-          <div className="list-problem">
-            <p className="auth-error" role="alert">
-              {problem.text}
-            </p>
-            {problem.waiting && (
-              <button type="button" onClick={onRetry}>
-                Try again
-              </button>
-            )}
-          </div>
+          <ListProblemNote problem={problem} pending={[]} onRetry={onRetry} onDiscard={onDiscard} />
         )}
         <div className="list-said">
           <p role="status">{said}</p>
