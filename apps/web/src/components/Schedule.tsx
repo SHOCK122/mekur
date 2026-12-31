@@ -7,11 +7,12 @@ import { deadlineText, dueAt, timelineItems } from "../lib/deadline.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
-import type { TagChange } from "../lib/tags.js";
+import { hiddenWithout, isHidden, NO_TAG, type TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
 import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
+import { useHiddenTags } from "../hooks/useHiddenTags.js";
 import { useToday } from "../hooks/useToday.js";
 import { TaskList, type TaskListHandle } from "./TaskList.js";
 import { Timeline, type TimelineHandle } from "./Timeline.js";
@@ -22,6 +23,7 @@ import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { HiddenEvents } from "./HiddenEvents.js";
+import { TagFilter } from "./TagFilter.js";
 import { TagManager } from "./TagManager.js";
 import { UnreadableEvents } from "./UnreadableEvents.js";
 
@@ -49,6 +51,8 @@ interface Added {
   text: string;
   /** Not added with the form, so the page stays where it is. */
   edited?: boolean;
+  /** Only worth saying if its tags hide it. */
+  onlyIfHidden?: boolean;
 }
 
 /** When it first happens or, without a start, is due. Null for what is
@@ -69,6 +73,8 @@ export function Schedule({ session, data }: ScheduleProps) {
   // where it is: replacing it would lose the view and the focus.
   const [loadedOnce, setLoadedOnce] = useState(!loading);
   if (!loading && !loadedOnce) setLoadedOnce(true);
+  const { hidden, setHidden } = useHiddenTags(session.userId, data.tags);
+  const hides = (event: DecryptedEvent) => isHidden(event.privateDetails?.tags, hidden, data.tags);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
   // Deleting a recurring event is ambiguous -- this occurrence, or all of
@@ -91,8 +97,10 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   // Gone once it is no longer true: the event was deleted, or moved.
   const outOfViewEvent = outOfView && events.find((e) => e.id === outOfView.eventId);
+  const notedIsHidden = outOfViewEvent ? hides(outOfViewEvent) : false;
   const noted =
     outOfViewEvent &&
+    (notedIsHidden || !outOfView.onlyIfHidden) &&
     (outOfView.at !== null || !hasStart(outOfViewEvent)) &&
     firstTime(outOfViewEvent)?.getTime() === outOfView.at?.getTime()
       ? outOfView
@@ -121,6 +129,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     if (saved) {
       const next = { ...shown, ...changes };
       const at = firstTime(next);
+      wentRef.current = { eventId: event.id, at, text: "Saved", edited: true, onlyIfHidden: true };
       const went = (text: string) => (wentRef.current = { eventId: event.id, at, text, edited: true });
       const due = next.deadline && `due ${deadlineText(next.deadline)}`;
       if (hasStart(next)) {
@@ -151,12 +160,18 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
-  const onTimeline = useMemo(() => timelineItems(events), [events]);
+  const { shown, hiddenOnes } = useMemo(() => {
+    const isOut = (e: DecryptedEvent) => isHidden(e.privateDetails?.tags, hidden, data.tags);
+    return { shown: events.filter((e) => !isOut(e)), hiddenOnes: events.filter(isOut) };
+  }, [events, hidden, data.tags]);
+  const onTimeline = useMemo(() => timelineItems(shown), [shown]);
+  const hiddenToday = useMemo(() => taskRows(hiddenOnes, today).length > 0, [hiddenOnes, today]);
   const { checkoffs, problem, setDone } = useCheckoffs(session, !loading);
   const { tasks, goals, done, doneIds, doneToday } = useMemo(() => {
-    const finished = events.filter((e) => isDone(checkoffs, e));
-    const ids = new Set(finished.map((e) => e.id));
-    const open = events.filter((e) => !ids.has(e.id));
+    // Also of hidden ones: one of those can still be opened.
+    const ids = new Set(events.filter((e) => isDone(checkoffs, e)).map((e) => e.id));
+    const finished = shown.filter((e) => ids.has(e.id));
+    const open = shown.filter((e) => !ids.has(e.id));
     return {
       tasks: taskRows(open, today),
       goals: goalRows(open),
@@ -164,13 +179,13 @@ export function Schedule({ session, data }: ScheduleProps) {
       doneIds: ids,
       doneToday: taskRows(finished, today).length > 0,
     };
-  }, [events, checkoffs, today]);
+  }, [events, shown, checkoffs, today]);
 
   const [checked, setChecked] = useState<JustChecked | null>(null);
   const [notChecked, setNotChecked] = useState<string | null>(null);
   // Gone once it is no longer true.
   const justChecked =
-    checked && events.some((e) => e.id === checked.eventId) && doneIds.has(checked.eventId) === checked.done
+    checked && shown.some((e) => e.id === checked.eventId) && doneIds.has(checked.eventId) === checked.done
       ? checked
       : null;
 
@@ -268,17 +283,20 @@ export function Schedule({ session, data }: ScheduleProps) {
         </p>
       ) : (
         <div className="schedule-views">
-          <button
-            ref={tagsButtonRef}
-            type="button"
-            className="header-link manage-tags"
-            onClick={() => {
-              data.clearError();
-              setManagingTags(true);
-            }}
-          >
-            Manage tags
-          </button>
+          <div className="tag-bar">
+            <TagFilter tags={data.tags} hidden={hidden} hiddenCount={hiddenOnes.length} onChange={setHidden} />
+            <button
+              ref={tagsButtonRef}
+              type="button"
+              className="header-link"
+              onClick={() => {
+                data.clearError();
+                setManagingTags(true);
+              }}
+            >
+              Manage tags
+            </button>
+          </div>
           <div className="schedule-views-grid">
             <TaskList
               ref={taskListRef}
@@ -288,6 +306,7 @@ export function Schedule({ session, data }: ScheduleProps) {
               tags={data.tags}
               done={done}
               doneToday={doneToday}
+              hiddenToday={hiddenToday}
               onCheck={check}
               onOpen={(row, origin) => {
                 data.clearError();
@@ -337,9 +356,13 @@ export function Schedule({ session, data }: ScheduleProps) {
         nextRank={() => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)))}
       >
         <AddedNote
-          text={noted?.text ?? null}
+          text={noted && (notedIsHidden ? `${noted.text}, but hidden by its tags` : noted.text)}
           intoView={!noted?.edited}
           onShow={() => {
+            // At once, so that it is there to go to.
+            if (outOfViewEvent && notedIsHidden) {
+              flushSync(() => setHidden(hiddenWithout(outOfViewEvent.privateDetails?.tags, hidden, data.tags)));
+            }
             if (noted?.at) timelineRef.current?.show(noted.eventId, noted.at);
             else if (noted) taskListRef.current?.show(noted.eventId);
             setOutOfView(null);
@@ -420,7 +443,12 @@ export function Schedule({ session, data }: ScheduleProps) {
           counts={tagCounts}
           onAdd={data.addTag}
           onRename={data.renameTag}
-          onDelete={data.deleteTag}
+          onDelete={async (id) => {
+            const deleted = await data.deleteTag(id);
+            // Its items may have no tag now, and shouldn't go with it.
+            if (deleted && hidden.has(NO_TAG)) setHidden([...hidden].filter((other) => other !== NO_TAG && other !== id));
+            return deleted;
+          }}
           saveError={error}
           clearError={data.clearError}
           onClose={() => {
@@ -458,7 +486,14 @@ export function Schedule({ session, data }: ScheduleProps) {
             return failure;
           }}
           tags={data.tags}
-          onSaveTags={(change) => data.changeItemTags(editingEvent.id, change)}
+          onSaveTags={async (change) => {
+            const saved = await data.changeItemTags(editingEvent.id, change);
+            if (saved) {
+              const { id: eventId } = editingEvent;
+              wentRef.current = { eventId, at: firstTime(editingEvent), text: "Saved", edited: true, onlyIfHidden: true };
+            }
+            return saved;
+          }}
           onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {

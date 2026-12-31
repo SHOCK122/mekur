@@ -140,3 +140,63 @@ export function draftChange(
   const changed = change.add.length + change.remove.length + change.create.length > 0;
   return { change: changed ? change : null, draft: result.draft };
 }
+
+/** Stands for having no tag, among the ids of hidden tags. */
+export const NO_TAG = "no-tag";
+
+/** The tags that are hidden now, of those that were. If one of them was
+ * deleted, here or on another device, its items may have no tag any more.
+ * They would stay hidden along with the others that have none, so those are
+ * shown again. Without any tags nothing is hidden, as there is nothing to
+ * choose by. */
+export function currentlyHidden(stored: readonly string[], tags: readonly TagDefinition[]): Set<string> {
+  if (tags.length === 0) return new Set();
+  const there = stored.filter((id) => id === NO_TAG || tags.some((tag) => tag.id === id));
+  return new Set(there.length < stored.length ? there.filter((id) => id !== NO_TAG) : there);
+}
+
+/** What an item is shown by: its tags, or that it has none. */
+function shownBy(itemTags: readonly string[] | undefined, tags: readonly TagDefinition[]): string[] {
+  const known = (itemTags ?? []).filter((id) => tags.some((tag) => tag.id === id));
+  return known.length > 0 ? known : [NO_TAG];
+}
+
+/** An item is shown while any of its tags is. */
+export function isHidden(
+  itemTags: readonly string[] | undefined,
+  hidden: ReadonlySet<string>,
+  tags: readonly TagDefinition[]
+): boolean {
+  return hidden.size > 0 && shownBy(itemTags, tags).every((id) => hidden.has(id));
+}
+
+/** What stays hidden when an item with these tags has to be seen. */
+export function hiddenWithout(
+  itemTags: readonly string[] | undefined,
+  hidden: ReadonlySet<string>,
+  tags: readonly TagDefinition[]
+): string[] {
+  const show = shownBy(itemTags, tags);
+  return [...hidden].filter((id) => !show.includes(id));
+}
+
+// On this device only, and just ids: they say nothing about the names.
+const hiddenKey = (userId: string) => `schedule-app:hidden-tags:${userId}`;
+
+export function loadHiddenTags(userId: string): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(hiddenKey(userId)) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHiddenTags(userId: string, hidden: readonly string[]): void {
+  try {
+    if (hidden.length > 0) localStorage.setItem(hiddenKey(userId), JSON.stringify(hidden));
+    else localStorage.removeItem(hiddenKey(userId));
+  } catch {
+    // Without storage it lasts until the page is closed.
+  }
+}

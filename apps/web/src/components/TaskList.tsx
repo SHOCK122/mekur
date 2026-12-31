@@ -23,6 +23,8 @@ interface TaskListProps {
   done?: DoneRow[];
   /** Whether something that was on in `day` is among those. */
   doneToday?: boolean;
+  /** Whether something on today is hidden by its tags. */
+  hiddenToday?: boolean;
   /** Checks a row off, or undoes that. Also called when the person may not,
    * to say why. */
   onCheck?: (row: ListRow, done: boolean) => void;
@@ -69,6 +71,7 @@ export function TaskList({
   tags = NONE,
   done = [],
   doneToday = false,
+  hiddenToday = false,
   onOpen,
   onCheck = () => {},
   children,
@@ -180,7 +183,11 @@ export function TaskList({
           Use the up and down arrow keys to move through the list.
         </p>
       )}
-      {tasks.length === 0 && <p className="task-list-empty">{doneToday ? "Nothing left today." : "Nothing on today."}</p>}
+      {tasks.length === 0 && (
+        <p className="task-list-empty">
+          {hiddenToday ? "What is on today is hidden." : doneToday ? "Nothing left today." : "Nothing on today."}
+        </p>
+      )}
       <span id={viewOnlyId} hidden>
         {VIEW_ONLY}
       </span>

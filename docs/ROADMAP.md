@@ -997,7 +997,14 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         devices make the same tag, there is one.
       - The deadline and the tags are folded away in both forms, like the
         repeat, and say what is set (`FoldedPart.tsx`).
-      - [ ] Showing and hiding them (#139), and sharing them (#147).
+      - [x] Showing and hiding them (#139), in the list and on the timeline
+        together. An item is shown while any of its tags is, and items
+        without tags have a toggle of their own. What is hidden is kept on
+        the device, as ids. Something that is saved while its tags hide it
+        is announced, with a button that shows it.
+      - When a hidden tag is deleted, items without tags are shown again:
+        the tag's items may be among them.
+      - [ ] Sharing them (#147).
 - [ ] **Plain lists** of anything.
 
 ## Phase 9 -- Sync efficiency & offline writes

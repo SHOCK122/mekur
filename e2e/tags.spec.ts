@@ -108,3 +108,56 @@ test("tags fit a phone, large text and forced colours", async ({ page }) => {
     await expect(panel).toHaveCount(0);
   }
 });
+
+test("showing and hiding tags, by keyboard", async ({ page }) => {
+  const user = username("taghide");
+  await register(page, user, "Hides");
+  await expectSignedIn(page, user);
+  await add(page, "Report", ["work"]);
+  await add(page, "Swim", ["life"], ["Gym"]);
+  await add(page, "Loose", []);
+  const filter = page.getByRole("group", { name: "Show" });
+  const rows = goals(page).getByRole("listitem");
+
+  await filter.getByRole("checkbox", { name: "work" }).press("Space");
+  await expect(rows).toHaveText([/Swim/, /Loose/]);
+  await expect(page.getByText("1 item is hidden by this.")).toBeVisible();
+  await filter.getByRole("button", { name: "Only work" }).press("Enter");
+  await expect(rows).toHaveText([/Report/]);
+  await page.reload();
+  await expect(rows).toHaveText([/Report/]);
+
+  await add(page, "Run", ["life"]);
+  await expect(page.getByText("Added to your goals, but hidden by its tags")).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).press("Enter");
+  await expect(goal(page, "Run")).toBeFocused();
+  await expect(rows).toHaveText([/Report/, /Swim/, /Run/]);
+
+  for (const [width, text, colors] of [
+    [1280, 100, "none"],
+    [390, 100, "none"],
+    [390, 200, "none"],
+    [390, 200, "active"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ forcedColors: colors });
+    await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await filter.scrollIntoViewIfNeeded();
+    const m = await page.evaluate(() => ({
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      cut: Array.from(document.querySelectorAll(".tag-bar, .tag-bar fieldset")).some((e) => e.scrollWidth > e.clientWidth + 1),
+      small: Array.from(document.querySelectorAll(".tag-bar label, .tag-bar button")).some((e) => {
+        const { width: w, height: h } = e.getBoundingClientRect();
+        return w < 24 || h < 24;
+      }),
+    }));
+    const at = `showing tags at ${width}px, ${text}% text, forced colours ${colors}`;
+    expect(m, at).toEqual({ page: 0, cut: false, small: false });
+    await expectAccessible(page, at);
+    if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/show-${width}-${text}-${colors}.png` });
+  }
+
+  await page.getByRole("button", { name: "Show all" }).press("Enter");
+  await expect(rows).toHaveCount(4);
+  await expect(filter.getByRole("checkbox", { name: "work" })).toBeFocused();
+});
