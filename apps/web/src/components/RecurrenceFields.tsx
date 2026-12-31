@@ -113,7 +113,8 @@ function WeekdayFields({
 
 interface RecurrenceFieldsProps {
   value: RecurrenceRule | undefined;
-  onChange: (value: RecurrenceRule | undefined) => void;
+  /** `followed`: it only moved along with the start. */
+  onChange: (value: RecurrenceRule | undefined, followed?: boolean) => void;
   /** The event's start, which the monthly/yearly choices are derived
    * from ("the third Tuesday"). Null while the start field is unusable. */
   start: Date | null;
@@ -160,7 +161,7 @@ export function RecurrenceFields({ value, onChange, start, movedStart, hasEnd }:
     previousStart.current = now;
     if (!rule || !before) return;
     const next = followStart(rule, before, now);
-    if (next !== rule) change(next);
+    if (next !== rule) change(next, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startMs]);
 
