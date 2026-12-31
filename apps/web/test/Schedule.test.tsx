@@ -9,6 +9,7 @@ import { toLocalInput } from "../src/lib/datetime.js";
 import { saveSession, type Session } from "../src/lib/session.js";
 import { stubCapabilityServer, lastKeyringWrite, lastEventUpdate, type MockEvent } from "./mockServer.js";
 import { testSession } from "./testSession.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 let session: Session;
 
@@ -333,6 +334,8 @@ describe("Schedule", () => {
 });
 
 describe("adding an event outside the visible part of the timeline", () => {
+  withHorizontalLayout();
+
   const DAY = 24 * HOUR;
 
   async function setup(events: MockEvent[] = []) {

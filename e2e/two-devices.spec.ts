@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { expectSignedIn, localInput, register, timelineItem, username } from "./helpers.js";
+import { expectSignedIn, localInput, register, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 /** An account with one event, open on two devices. The second one has read
  * the event, and doesn't read it again until it saves something. */
@@ -28,6 +28,7 @@ async function rename(page: Page, title: string) {
 }
 
 test("a change made on one device survives moving the event on another", async ({ page, browser }) => {
+  await withHorizontalLayout(page);
   const other = await twoDevices(page, browser, "mia");
   await rename(page, "Dentist, Elm Street");
 

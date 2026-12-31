@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { expectAccessible, expectSignedIn, localInput, register, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectSignedIn, localInput, register, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 test("an event can't be lost by moving a series past its end or skipping its last occurrence", async ({ page }) => {
+  await withHorizontalLayout(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const user = username("hal");
   await register(page, user, "Hal Test");

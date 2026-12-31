@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectSignedIn, localInput, register, timelineItem, username } from "./helpers.js";
+import { expectSignedIn, localInput, register, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 const viewport = (page: Page) => page.locator(".timeline-viewport");
 
@@ -18,6 +18,7 @@ const levels = (page: Page) =>
   );
 
 test("gridlines follow the zoom, stay behind the events and never take input", async ({ page }) => {
+  await withHorizontalLayout(page);
   const user = username("gil");
   await register(page, user, "Gil Test");
   await expectSignedIn(page, user);

@@ -1,8 +1,13 @@
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
 import { ensureTemporal } from "../src/lib/temporal.js";
+import { LAYOUT_KEY } from "../src/lib/timelineLayout.js";
 
 // Node 22 has no Temporal.
 await ensureTemporal();
+
+// A layout chosen in one test is not for the next.
+afterEach(() => localStorage.removeItem(LAYOUT_KEY));
 
 // jsdom has no PointerEvent, so `fireEvent.pointerMove(el, { clientX })`
 // dispatched a plain Event and the coordinates were silently dropped:

@@ -11,6 +11,7 @@ import { clearKeyringCache } from "../src/lib/keyring.js";
 import { saveSession, type Session } from "../src/lib/session.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 const local = (value: string) => new Date(value).toISOString();
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -114,6 +115,8 @@ describe("the edit panel", () => {
 });
 
 describe("on the timeline", () => {
+  withHorizontalLayout();
+
   beforeEach(inTheAfternoon);
   const draw = (more: Partial<DecryptedEvent>, onChangeEvent = vi.fn()) => {
     const events = timelineItems([{ id: "e", title: "Card", canEdit: true, ...more }]);
@@ -193,6 +196,8 @@ describe("on the timeline", () => {
 });
 
 describe("in the schedule", () => {
+  withHorizontalLayout();
+
   beforeEach(inTheAfternoon);
   let session: Session;
   function Harness() {

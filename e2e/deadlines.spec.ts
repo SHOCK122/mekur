@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, signIn, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectSignedIn, register, signIn, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const goal = (page: Page, title: string) =>
@@ -40,6 +40,7 @@ const picture = async (page: Page, name: string) => {
 };
 
 test("a deadline: set, moved, undone and removed, by keyboard and by dragging", async ({ page }) => {
+  await withHorizontalLayout(page);
   const user = username("deadline");
   await register(page, user, "Deadline");
   await expectSignedIn(page, user);

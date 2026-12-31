@@ -5,6 +5,7 @@ import { NewEventForm } from "../src/components/NewEventForm.js";
 import { Timeline } from "../src/components/Timeline.js";
 import { isClick, roundToZoom, timeAtPoint } from "../src/lib/timelineInteraction.js";
 import type { Orientation } from "../src/lib/timeline.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -53,6 +54,8 @@ describe("roundToZoom", () => {
 });
 
 describe("clicking an empty spot", () => {
+  withHorizontalLayout();
+
   function setup() {
     const onNewEvent = vi.fn();
     const onEditEvent = vi.fn();

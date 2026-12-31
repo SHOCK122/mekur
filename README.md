@@ -28,8 +28,8 @@ planner in one, private without making a fuss about it. See
 
 ## What it does today
 
-- **Timeline** — a real time axis from minutes to years, in four
-  orientations, with a live present-time marker. Drag an event's edges to
+- **Timeline** — a real time axis from minutes to years, down
+  the page or across it in either direction, with a live present-time marker. Drag an event's edges to
   change its times, drag it away from the base to raise its priority. In
   vertical layouts, names that don't all fit become a list that moves the
   timeline with it.

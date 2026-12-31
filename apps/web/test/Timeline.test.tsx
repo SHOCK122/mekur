@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import { followStart, repeatPatterns, withPattern } from "../src/lib/recurrence.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 function makeEvent(overrides: Partial<DecryptedEvent> = {}): DecryptedEvent {
   const start = new Date(Date.now() + 60 * 60 * 1000);
@@ -19,6 +20,8 @@ function makeEvent(overrides: Partial<DecryptedEvent> = {}): DecryptedEvent {
 }
 
 describe("Timeline", () => {
+  withHorizontalLayout();
+
   it("renders an event inside the current view", () => {
     render(<Timeline events={[makeEvent()]} onEditEvent={() => {}} />);
     expect(screen.getByTestId("event-modal-e1")).toBeInTheDocument();

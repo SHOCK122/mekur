@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { expectSignedIn, localInput, register, timelineItem, username } from "./helpers.js";
+import { expectSignedIn, localInput, register, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 test("the zoom buttons zoom smoothly, and at once with reduced motion", async ({ page }) => {
+  await withHorizontalLayout(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const user = username("zoe");
   await register(page, user, "Zoe Test");
