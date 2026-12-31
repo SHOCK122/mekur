@@ -4,6 +4,36 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-28: Until the MVP, less waits for the owner
+
+**Decision:** Until the MVP is published, or someone other than the owner gets
+an account, whichever comes first:
+
+1. The outside reviewer's signed comments on container Claude's PRs reach it
+   directly, and it acts on them.
+2. Private findings go to container Claude, which checks and fixes them. The
+   outside reviewer reviews the fixes. The owner approves them in advance.
+   This replaces "Agents still report a weakness only to the owner" of
+   2026-12-27.
+3. Questions and proposals that are easy to undo go ahead about 24 hours after
+   the coordinator listed them, unless the owner objects.
+4. The outside reviewer may merge workflow files after review, unless they
+   loosen a safeguard.
+
+These stay with the owner: "Always ask the owner first" (`docs/PRODUCT.md`),
+the agents' rules and permissions, releases, and the scripts on the owner's
+server.
+
+With it come these rules for the scheduled agents, from version 7 of the
+server's scripts: a PR that waits for an answer is on hold and the builder
+works around it, at most three at a time; one private finding no longer ends
+the night, but a second from the same agent does; and the status "Reviewed"
+(#79) doesn't count as CI. Details are in `docs/AGENTS.md`.
+
+**Reason:** The owner doesn't want work to wait for them. Every change is
+still reviewed by someone who didn't write it. The end is when a mistake
+could reach other people.
+
 ## 2026-12-27: The MVP target moves to mid-February 2027
 
 **Decision:** The MVP target is mid-February 2027 instead of 2027-01-22.
