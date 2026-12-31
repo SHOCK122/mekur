@@ -68,6 +68,7 @@ export function InvitationRow({ invitation, sender, canConnect, busy, onAccept, 
             </button>
             <button
               type="button"
+              className="invitation-block"
               onClick={() => onConnect("blocked")}
               aria-label={named(`Block ${sender}, who sent`)}
               aria-disabled={busy}

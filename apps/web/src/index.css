@@ -489,6 +489,65 @@ button[aria-disabled="true"]:not(.header-link) {
   padding: 0.35rem 0.6rem;
 }
 
+/* The opposite of the others, so it looks different and stands apart. */
+.invitation-actions .invitation-block {
+  margin-left: 1rem;
+  background: none;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+
+.invitation-actions .invitation-block:hover {
+  background: var(--danger);
+  color: white;
+}
+
+.header-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+}
+
+.header-status p {
+  overflow-wrap: anywhere;
+}
+
+.blocked-people {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.blocked-people p {
+  margin: 0;
+}
+
+.blocked-people ul {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.blocked-people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.blocked-people li button {
+  font-size: 0.8rem;
+  padding: 0.35rem 0.6rem;
+}
+
 /* Centred, and scrolling when taller than the window, by the browser. */
 .modal-dialog {
   background: var(--surface);
