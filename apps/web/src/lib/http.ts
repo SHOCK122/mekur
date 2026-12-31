@@ -30,6 +30,14 @@ export class ApiError extends Error {
   }
 }
 
+/** No answer came: the device is offline, or the server can't be reached. */
+export class ConnectionError extends TypeError {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "ConnectionError";
+  }
+}
+
 /** The server no longer accepts this session's token: signing in again is
  * the only way on. */
 export class SessionEndedError extends ApiError {
@@ -97,6 +105,8 @@ export async function apiFetch(
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(keepalive ? { keepalive } : {}),
+  }).catch((err: unknown) => {
+    throw new ConnectionError(err);
   });
   // Without a session, a 401 means something else, such as a wrong password.
   if (response.status === 401 && session) {

@@ -11,6 +11,7 @@ import {
 } from "../lib/social.js";
 import { redeemShareCode } from "../lib/events.js";
 import type { Session } from "../lib/session.js";
+import { InvitationRow } from "./InvitationRow.js";
 import { NotificationToggle } from "./NotificationToggle.js";
 
 interface AppHeaderProps {
@@ -20,8 +21,6 @@ interface AppHeaderProps {
    * owner can reload it. */
   onEventsChanged: () => void;
 }
-
-const under = (count = 0) => (count === 0 ? "" : count === 1 ? " and 1 item under it" : ` and ${count} items under it`);
 
 /** Who an invitation is from, as this person should see it. A saved
  * connection's name wins over whatever name the sender put in the invite:
@@ -246,50 +245,23 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
           </h2>
           <ul>
             {invitations.map((invitation) => (
-              <li key={invitation.messageId} className="invitation">
-                {invitation.payload ? (
-                  <span>{senderLabel(session, invitation)} invited you to an event{under(invitation.payload.nested?.length)}</span>
-                ) : (
-                  <span>
-                    {senderLabel(session, invitation)} invited you to something this version of the app can&rsquo;t
-                    show. Reload the page to update the app, then accept it.
-                  </span>
-                )}
-                {/* aria-disabled: a natively disabled button loses focus. */}
-                <div className="invitation-actions">
-                  {invitation.payload && (
-                    <button type="button" onClick={() => handleAccept(invitation)} aria-disabled={busy}>
-                      Accept
-                    </button>
-                  )}
-                  <button type="button" onClick={() => handleReject(invitation)} aria-disabled={busy}>
-                    Reject
-                  </button>
-                  {/* No connect or block option for an anonymous invite: the
-                      code existed so that no lasting identity was exchanged,
-                      and there is nothing stable to connect to or block. */}
-                  {!invitation.from.viaCode &&
-                    invitation.senderPublicKey &&
-                    !findConnection(session.userId, invitation.senderPublicKey) && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleConnect(invitation, "connected")}
-                        aria-disabled={busy}
-                      >
-                        Add connection
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleConnect(invitation, "blocked")}
-                        aria-disabled={busy}
-                      >
-                        Block
-                      </button>
-                    </>
-                  )}
-                </div>
-              </li>
+              <InvitationRow
+                key={invitation.messageId}
+                invitation={invitation}
+                sender={senderLabel(session, invitation)}
+                // Not for an anonymous invite: the code existed so that no
+                // lasting identity was exchanged, and there is nothing stable
+                // to connect to or block.
+                canConnect={
+                  !invitation.from.viaCode &&
+                  invitation.senderPublicKey !== null &&
+                  !findConnection(session.userId, invitation.senderPublicKey)
+                }
+                busy={busy}
+                onAccept={() => handleAccept(invitation)}
+                onReject={() => handleReject(invitation)}
+                onConnect={(state) => handleConnect(invitation, state)}
+              />
             ))}
           </ul>
         </section>

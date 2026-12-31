@@ -1,12 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
+  BATCH_READ_LIMIT,
   EncryptedEnvelopeSchema,
   EventIdSchema,
   IsoDateTimeSchema,
   MAX_CAPABILITY_TOKEN_LENGTH,
 } from "@schedule-app/shared";
-import { BATCH_READ_LIMIT, type EventRepository } from "../repositories/eventRepository.js";
+import type { EventRepository } from "../repositories/eventRepository.js";
 import { isValidUuid } from "../lib/params.js";
 
 const EnvelopeBodySchema = z.object({ envelope: EncryptedEnvelopeSchema });
