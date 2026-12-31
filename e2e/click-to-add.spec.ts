@@ -119,8 +119,8 @@ test.describe("by touch", () => {
       for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }]);
       await touch("touchEnd", []);
       await page.waitForTimeout(400);
-      // The page glides on after a swipe, for longer on a busy computer. A tap
-      // before it is at rest only stops it.
+      // On a busy computer the browser can take longer to finish a swipe, and
+      // seems to ignore a tap until then.
       await page.evaluate(async () => {
         for (let last = NaN, still = 0; still < 15; last = scrollY) {
           still = scrollY === last ? still + 1 : 0;
