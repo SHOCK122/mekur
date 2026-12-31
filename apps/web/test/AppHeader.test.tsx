@@ -262,4 +262,55 @@ describe("AppHeader", () => {
     await waitFor(() => expect(deleted()).toEqual(["/api/inbox/msg-1", "/api/inbox/msg-garbage"]));
     expect(screen.queryByText(/invited you/i)).not.toBeInTheDocument();
   });
+
+  describe("messages of a kind this version doesn't know", () => {
+    const DAY = 24 * 3_600_000;
+    const now = Date.now();
+    const unknown = (n: number, daysAgo = 0, sender?: KeyPair) => ({
+      id: `unknown-${n}`,
+      createdAt: new Date(now - daysAgo * DAY - n).toISOString(),
+      envelope: sealToRecipient({ kind: "dismissed", what: n }, session.identityPublicKey, sender),
+    });
+    /** An inbox as the server keeps it: newest first, at most 200 at once. */
+    function inbox(messages: { id: string }[]) {
+      const base = stubServer().getMockImplementation()!;
+      let left = messages;
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/inbox") return { ok: true, status: 200, json: async () => ({ messages: left.slice(0, 200) }) };
+        if (init?.method === "DELETE") left = left.filter((m) => url !== `/api/inbox/${m.id}`);
+        return base(url, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      return { ids: () => left.map((m) => m.id) };
+    }
+    const open = () => render(<AppHeader session={session} onLogout={() => {}} onEventsChanged={() => {}} />);
+
+    it("stay and aren't shown, while what can't be opened goes", async () => {
+      const garbage = { ...unknown(2), envelope: sealToRecipient({ kind: "dismissed" }, generateKeyPair().publicKey) };
+      const nameless = { ...unknown(3), envelope: sealToRecipient({ what: 3 }, session.identityPublicKey) };
+      const server = inbox([unknown(1, 0, bob), garbage, nameless, inviteMessage()]);
+      open();
+      expect(await screen.findByText("1 invitation")).toBeInTheDocument();
+      await waitFor(() => expect(server.ids()).toEqual(["unknown-1", "msg-1"]));
+    });
+
+    it("go after 30 days, or when they are from someone who is blocked", async () => {
+      localStorage.setItem(
+        `schedule-app:connections:${session.userId}`,
+        JSON.stringify([{ publicKey: bob.publicKey, displayName: "Bob", state: "blocked" }])
+      );
+      const server = inbox([unknown(1, 0, bob), unknown(2, 29), unknown(3, 31)]);
+      open();
+      await waitFor(() => expect(server.ids()).toEqual(["unknown-2"]));
+    });
+
+    it("never hide an invitation, however many there are", async () => {
+      const server = inbox([...Array.from({ length: 230 }, (_, n) => unknown(n)), inviteMessage()]);
+      open();
+      expect(await screen.findByText(/Bob invited you/i)).toBeInTheDocument();
+      // The newest 50, those that weren't looked at yet, and the invitation.
+      expect(server.ids()).toHaveLength(50 + 30 + 1);
+      expect(server.ids()[49]).toBe("unknown-49");
+    });
+  });
 });
