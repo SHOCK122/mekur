@@ -30,7 +30,10 @@ import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
 import { TimelineLabels } from "./TimelineLabels.js";
 import { TimelineNames, lineAt } from "./TimelineNames.js";
-import { placeNames } from "../lib/timelineNames.js";
+import { placeNames, type NamePlacement } from "../lib/timelineNames.js";
+import { inTimeOrder, rolodexRows, wheelSteps, type RolodexEntry, type WheelSum } from "../lib/rolodex.js";
+import { motionAllowed } from "../lib/motion.js";
+import { useRolodex } from "../hooks/useRolodex.js";
 import { useZoom } from "../hooks/useZoom.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
 import {
@@ -122,6 +125,27 @@ interface TimelineProps {
   /** Starts a new event at a time picked on the timeline. */
   onNewEvent?: (start: Date) => void;
 }
+
+/** A name in the rolodex: one start in view. */
+interface ListedName extends RolodexEntry {
+  event: TimelineItem;
+  occurrence: Occurrence;
+  lane: number;
+}
+
+/** A press on the names while they are a rolodex. */
+interface ListPress {
+  startX: number;
+  startY: number;
+  /** How far the list has followed. */
+  doneY: number;
+  pointerType: string;
+  moved: boolean;
+  /** Whether it stopped the list on its way. */
+  stopped: boolean;
+}
+
+const NO_NAMES: ListedName[] = [];
 
 type DragMode = { kind: "resize"; edge: ResizeEdge } | { kind: "move" };
 
@@ -545,6 +569,98 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     [vertical, placements, viewStart, viewEnd, viewportSize.height, orientation.direction, nameHeight, inUse]
   );
 
+  /** The name with focus. Its event's start back then tells how far a series
+   * has moved since, so that its names stay the same ones. */
+  const [focusedAt, setFocusedAt] = useState<{ eventId: string; key: string; startMs: number } | null>(null);
+  const listed = useMemo(() => {
+    if (!vertical) return NO_NAMES;
+    return inTimeOrder(
+      placements.flatMap(({ item, lane }) => {
+        const { event } = item;
+        const since = focusedAt?.eventId === event.id ? new Date(event.startTime).getTime() - focusedAt.startMs : 0;
+        return item.occurrences
+          .filter(({ start }) => start >= viewStart && start <= viewEnd)
+          .map((occurrence): ListedName => {
+            const which = occurrence.recurrenceId.getTime();
+            const key = !event.recurrence
+              ? event.id
+              : occurrence.moved
+                ? `${event.id}!${which}`
+                : `${event.id}@${which - since}`;
+            return { key, startMs: occurrence.start.getTime(), event, occurrence, lane };
+          });
+      })
+    );
+  }, [vertical, placements, viewStart, viewEnd, focusedAt]);
+  const rolodex = useRolodex(listed, centre, setCentre);
+  /** Moves the view somewhere else than the rolodex was going. */
+  const moveView = (next: number | ((centre: number) => number)) => {
+    rolodex.stop();
+    setCentre(next);
+  };
+  const listPressRef = useRef<ListPress | null>(null);
+  const [overNames, setOverNames] = useState(false);
+  /** The names that Tab goes to: those in view when focus came in. The list
+   * can go on for ever, so with all of them there would be no way out. */
+  const [tabbable, setTabbable] = useState<ReadonlySet<string> | null>(null);
+  /** Whether the names are a rolodex: when they don't all fit. Once they are,
+   * they stay it for as long as someone is using them or moving the view. */
+  const [crowded, setCrowded] = useState(false);
+  const inHand = !rolodex.resting || overNames || tabbable !== null || pan !== null || drag !== null;
+  // Counted by start, as a repeating event has a name for each of its own.
+  const alreadyGoing = placements.filter(({ item }) => item.occurrences[0]!.start < viewStart).length;
+  const allFit = (listed.length + alreadyGoing) * nameHeight <= viewportSize.height;
+  const crowdedNow = listed.length > 0 && (!allFit || (crowded && inHand));
+  if (crowdedNow !== crowded) setCrowded(crowdedNow);
+
+  const rolodexNames = useMemo(() => {
+    if (!crowdedNow) return null;
+    const length = viewportSize.height;
+    const view = { startMs: viewStart.getTime(), endMs: viewEnd.getTime(), direction: orientation.direction };
+    // What is in progress keeps to the past edge, and leaves at least one
+    // line for an earlier name.
+    const lines = Math.max(1, Math.floor((length - nameHeight) / 2 / nameHeight) - 1);
+    const inProgress = placements.filter(({ item }) => item.occurrences[0]!.start < viewStart);
+    const edge = placeNames(
+      inProgress.map(({ item }) => ({
+        id: item.id,
+        recurrenceId: item.occurrences[0]!.recurrenceId,
+        startMs: item.occurrences[0]!.start.getTime(),
+        rank: item.rank,
+      })),
+      { ...view, lengthPx: lines * nameHeight },
+      nameHeight,
+      inUse
+    );
+    const down = orientation.direction === "forward" ? 0 : length - lines * nameHeight;
+    const rows = rolodexRows(
+      listed,
+      rolodex.index,
+      { ...view, lengthPx: length, takenPx: edge.placed.size * nameHeight },
+      nameHeight
+    );
+    const placed = new Map<string, NamePlacement>();
+    for (const [id, { top, startPx }] of edge.placed) placed.set(`~${id}`, { top: top + down, startPx: startPx + down });
+    for (const { entry, top, startPx, shown } of rows) if (shown) placed.set(entry.key, { top, startPx });
+    return { rows, inProgress: inTimeOrder(inProgress.map((p) => ({ ...p, key: `~${p.item.id}`, startMs: p.item.occurrences[0]!.start.getTime() }))), placed, leftOut: edge.leftOut };
+  }, [crowdedNow, placements, listed, rolodex.index, viewStart, viewEnd, viewportSize.height, orientation.direction, nameHeight, inUse]);
+
+  // A name that is drawn anew, because the names became a rolodex or stopped
+  // being one, or because its event moved, keeps the focus. If the list was
+  // moved away from it, the one in the middle has it once the list rests.
+  useLayoutEffect(() => {
+    if (!focusedAt || document.activeElement !== document.body) return;
+    const label = findName(focusedAt.eventId, centre);
+    if (label) label.focus({ preventScroll: true });
+    else if (rolodexNames) {
+      if (!rolodex.resting) return;
+      stackRef.current?.querySelector<HTMLElement>(".timeline-names [aria-current]")?.focus({ preventScroll: true });
+    } else {
+      setFocusedAt(null);
+      setTabbable(null);
+    }
+  });
+
   const eventOrder = useMemo(() => new Map(events.map((e, i) => [e.id, i])), [events]);
 
   const inEventOrder = useMemo(
@@ -619,12 +735,19 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     setScrollbarGutter(Math.max(0, gutter));
   }, [overflowing, stackExtent, stackAxisSize, orientation.axis, orientation.base]);
 
+  /** The name of an event. Of several, the one whose start is closest. */
+  function findName(eventId: string, at: number): HTMLElement | undefined {
+    const away = (name: HTMLElement) => Math.abs(Number(name.dataset.start) - at);
+    return Array.from(stackRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [])
+      .filter((name) => name.dataset.eventId === eventId)
+      .sort((a, b) => away(a) - away(b))[0];
+  }
+
   /** The event to focus once the view has moved to it. */
-  const [showing, setShowing] = useState<{ eventId: string } | null>(null);
+  const [showing, setShowing] = useState<{ eventId: string; at: number } | null>(null);
   useLayoutEffect(() => {
     if (!showing) return;
-    const labels = stackRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [];
-    const label = Array.from(labels).find((l) => l.dataset.eventId === showing.eventId);
+    const label = findName(showing.eventId, showing.at);
     // Focusing also scrolls to it, in the stack and on the page.
     (label ?? containerRef.current)?.focus();
   }, [showing]);
@@ -632,6 +755,10 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
   useImperativeHandle(ref, () => ({
     isInView: (eventId) => {
       const placed = placements.find((p) => p.item.id === eventId);
+      if (rolodexNames) {
+        const { rows, placed: at } = rolodexNames;
+        return at.has(`~${eventId}`) || rows.some(({ entry, shown }) => shown && entry.event.id === eventId);
+      }
       if (names) return names.placed.has(eventId) && placed!.item.occurrences[0]!.start <= viewEnd;
       return (
         placed !== undefined &&
@@ -643,8 +770,8 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
       );
     },
     show: (eventId, at) => {
-      setCentre(at.getTime());
-      setShowing({ eventId });
+      moveView(at.getTime());
+      setShowing({ eventId, at: at.getTime() });
     },
   }));
 
@@ -745,6 +872,11 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
   function beginPan(e: React.PointerEvent) {
     // Only the background pans; presses that land on an event are handled
     // by that event's own drag handlers.
+    if (crowdedNow && (e.target as Element).closest(".timeline-names")) {
+      beginListPress(e);
+      return;
+    }
+    rolodex.stop();
     const background = (e.target as Element).classList;
     const empty = background.contains("timeline-canvas") || background.contains("timeline-names");
     if (e.target !== containerRef.current && !empty) return;
@@ -754,6 +886,48 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         ? { pointerType: e.pointerType, moved: false }
         : null;
     setPan({ startX: e.clientX, startY: e.clientY, startCentre: centre });
+  }
+
+  /** A press on the names, or between them, while they are a rolodex. */
+  function beginListPress(e: React.PointerEvent) {
+    if (e.button || !e.isPrimary) return;
+    commitNudge();
+    const stopped = rolodex.stop();
+    draggedRef.current = false;
+    if ((e.target as Element).classList.contains("timeline-names")) {
+      pressRef.current = { pointerType: e.pointerType, moved: false };
+    }
+    listPressRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      doneY: e.clientY,
+      pointerType: e.pointerType,
+      moved: false,
+      stopped,
+    };
+  }
+
+  function moveList(e: React.PointerEvent, press: ListPress) {
+    if (!press.moved) {
+      if (isClick(e.clientX - press.startX, e.clientY - press.startY, press.pointerType)) return;
+      press.moved = true;
+      draggedRef.current = true;
+      if (pressRef.current) pressRef.current.moved = true;
+      // The name under the pointer can go while it is dragged.
+      stackRef.current?.setPointerCapture?.(e.pointerId);
+    }
+    const lines = (press.doneY - e.clientY) / nameHeight;
+    const by = motionAllowed() ? lines : Math.trunc(lines);
+    if (by === 0) return;
+    press.doneY -= by * nameHeight;
+    rolodex.moveBy(orientation.direction === "forward" ? by : -by);
+  }
+
+  function endListPress() {
+    const press = listPressRef.current;
+    listPressRef.current = null;
+    // A press can also have stopped it between two names.
+    if (press && (press.moved || press.stopped)) rolodex.settle();
   }
 
   /** A click on an empty spot starts a new event there. */
@@ -779,6 +953,10 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
   }
 
   function handlePointerMove(e: React.PointerEvent) {
+    if (listPressRef.current) {
+      moveList(e, listPressRef.current);
+      return;
+    }
     if (pan) {
       const press = pressRef.current;
       if (press && !press.moved) {
@@ -851,6 +1029,10 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
   }
 
   async function handlePointerUp() {
+    if (listPressRef.current) {
+      endListPress();
+      return;
+    }
     if (pan) {
       setPan(null);
       return;
@@ -1076,16 +1258,18 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     // Starting a drag cancels the press's default action, which includes
     // focusing the button. Whatever opens from here gives focus back to
     // what had it, so it has to be the event's name.
-    const names = stackRef.current?.querySelectorAll<HTMLElement>(".event-modal-label") ?? [];
-    Array.from(names)
-      .find((name) => name.dataset.eventId === event.id)
-      ?.focus({ preventScroll: true });
+    const name = e.currentTarget.matches(".event-modal-label")
+      ? e.currentTarget
+      : findName(event.id, occurrence.start.getTime());
+    // In a rolodex it may be too far off to be drawn.
+    (name ?? containerRef.current)?.focus({ preventScroll: true });
     // Which occurrence it is, not where it is now: a moved one is skipped
     // or moved again by the start the series gives it.
     void openEvent(event, e.currentTarget.getBoundingClientRect(), occurrence.recurrenceId);
   }
 
-  function handleEventKeyDown(e: React.KeyboardEvent, event: TimelineItem, labelled: Occurrence) {
+  /** `listedAs` is its name in the rolodex, if that is where it is. */
+  function handleEventKeyDown(e: React.KeyboardEvent, event: TimelineItem, labelled: Occurrence, listedAs?: string) {
     if (!event.canEdit || !onChangeEvent) return;
     const adjustment = keyboardAdjustment(e.key, e, orientation);
     if (!adjustment) return;
@@ -1115,7 +1299,11 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
 
     // Of a series, the occurrence on screen moves by exactly one step.
     const latest = withInFlight(event, savingRef.current);
-    const shown = occurrence ? undefined : placed?.occurrences.find((o) => !o.moved)?.recurrenceId;
+    const shown = occurrence
+      ? undefined
+      : listedAs
+        ? labelled.recurrenceId
+        : placed?.occurrences.find((o) => !o.moved)?.recurrenceId;
     const settle = (asked: TimelineChange): TimelineChange =>
       shown
         ? startingUnderPointer(pending ? applyTimelineChange(latest, pending.preview, null) : latest, shown, asked)
@@ -1133,7 +1321,13 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
 
     const next = applyAdjustment(adjustment, event, name, targetName(event, null), current, settle, daysAfter);
     if (!next) return;
-    if (adjustment.kind !== "rank") keepInView(event.id, occurrence, adjustment, current, next.asked);
+    if (adjustment.kind !== "rank") {
+      if (listedAs) {
+        // The list stays with it, so it stays in the middle.
+        const by = new Date(next.asked.startTime).getTime() - new Date(current.startTime).getTime();
+        rolodex.follow(listedAs, labelled.start.getTime() + by);
+      } else keepInView(event.id, occurrence, adjustment, current, next.asked);
+    }
 
     updateNudge({ eventId: event.id, occurrence, original, preview: next.change, name });
     if (commitTimer.current) clearTimeout(commitTimer.current);
@@ -1192,7 +1386,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
       // Room for the label, which sits just after the start.
       placed.labelMs
     );
-    if (pan !== 0) setCentre((c) => c + pan);
+    if (pan !== 0) moveView((c) => c + pan);
   }
 
   /** The preview after one key press, announcing the result: `asked` is one
@@ -1306,6 +1500,9 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * keeps zooming perceptually even across nine orders of magnitude --
    * a fixed additive step would crawl at one end and leap at the other.
    */
+  const { stepBy } = rolodex;
+  const forward = orientation.direction === "forward";
+  const wheelSumRef = useRef<WheelSum>({ px: 0, at: 0 });
   // Attached natively because React's wheel listener is passive, where
   // `preventDefault` does nothing: the wheel would zoom *and* scroll the
   // stack, jerking the view away from the base mid-zoom.
@@ -1315,19 +1512,26 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     const handleWheel = (e: WheelEvent) => {
       if (e.deltaY === 0) return;
       e.preventDefault();
+      // With Ctrl it is a pinch, which always zooms.
+      if (crowdedNow && !e.ctrlKey && (e.target as Element).closest(".timeline-names")) {
+        const { steps, sum } = wheelSteps(wheelSumRef.current, e);
+        wheelSumRef.current = sum;
+        if (steps !== 0) stepBy(forward ? steps : -steps);
+        return;
+      }
       zoomBy(Math.exp(e.deltaY * 0.002));
     };
     element.addEventListener("wheel", handleWheel, { passive: false });
     return () => element.removeEventListener("wheel", handleWheel);
-  }, [zoomBy]);
+  }, [zoomBy, stepBy, crowdedNow, forward]);
 
   function handlePan(fractionOfSpan: number) {
-    setCentre((current) => current + spanSeconds * 1000 * fractionOfSpan);
+    moveView((current) => current + spanSeconds * 1000 * fractionOfSpan);
   }
 
   /** An event's name, on its first occurrence in view: what is clicked,
    * focused and read out for the whole series. */
-  function renderName(event: TimelineItem, occurrence: Occurrence, shift = 0) {
+  function renderName(event: TimelineItem, occurrence: Occurrence, shift = 0, listedAs?: string) {
     const shape = occurrenceShape(occurrence.end, event.continuous);
     // The key help describes what the arrow keys will change, which is kept
     // while the name has focus even if it passes to another occurrence.
@@ -1339,6 +1543,11 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         className={`event-modal-label${doneIds.has(event.id) ? " event-label-done" : ""}`}
         data-label-key={labelKey(event, doneIds.has(event.id))}
         data-event-id={event.id}
+        data-start={occurrence.start.getTime()}
+        aria-current={listedAs !== undefined && listedAs === rolodex.current ? "true" : undefined}
+        tabIndex={
+          listedAs === undefined || (tabbable ? tabbable.has(listedAs) : listedAs === rolodex.current) ? undefined : -1
+        }
         style={shift > 0 ? { [orientation.direction === "forward" ? "right" : "left"]: -shift } : undefined}
         aria-describedby={
           [
@@ -1354,18 +1563,26 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
             .filter(Boolean)
             .join(" ") || undefined
         }
-        onPointerDown={(e) => beginDrag(e, event, { kind: "move" }, occurrence)}
-        onKeyDown={(e) => handleEventKeyDown(e, event, occurrence)}
+        // In a rolodex, dragging a name moves the list (see beginPan).
+        onPointerDown={(e) => {
+          if (!crowdedNow) beginDrag(e, event, { kind: "move" }, occurrence);
+        }}
+        onKeyDown={(e) => handleEventKeyDown(e, event, occurrence, listedAs)}
         // Each focus starts afresh from the occurrence the
         // label is on (a label unmounted while focused
         // never blurs).
         onFocus={() => {
           updateKeyTarget(null);
           setFocusedName(event.id);
+          if (vertical) {
+            setFocusedAt({ eventId: event.id, key: listedAs ?? event.id, startMs: new Date(event.startTime).getTime() });
+          }
+          if (listedAs !== undefined) rolodex.goTo(listedAs);
         }}
         onBlur={() => {
           updateKeyTarget(null);
           setFocusedName((current) => (current === event.id ? null : current));
+          setFocusedAt(null);
           commitNudge();
         }}
         onClick={(e) => handleEventClick(e, event, occurrence)}
@@ -1423,7 +1640,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
           <button type="button" onClick={() => handlePan(-0.25)} aria-label="Move back in time">
             &larr;
           </button>
-          <button type="button" onClick={() => setCentre(Date.now())}>
+          <button type="button" onClick={() => moveView(Date.now())}>
             Now
           </button>
           <button type="button" onClick={() => handlePan(0.25)} aria-label="Move forward in time">
@@ -1551,7 +1768,13 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
             } fit in the timeline; scroll it to see them.`
           : ""}
       </p>
-      {names !== null && names.leftOut > 0 && (
+      {rolodexNames && (
+        <p className="stack-overflow-note" data-testid="names-crowded">
+          The names don&rsquo;t all fit. Scroll or drag them to go through them.
+          {rolodexNames.leftOut > 0 && ` ${rolodexNames.leftOut} more in progress.`}
+        </p>
+      )}
+      {!rolodexNames && names !== null && names.leftOut > 0 && (
         <p className="stack-overflow-note" data-testid="names-left-out">
           {names.leftOut === 1 ? "1 name doesn't fit." : `${names.leftOut} names don't fit.`} Zoom in to see{" "}
           {names.leftOut === 1 ? "it" : "them"}.
@@ -1666,9 +1889,15 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
             {names && (
               <svg className="name-lines" width={viewport.width} height={viewportSize.height} aria-hidden="true">
                 <path
-                  d={placements
-                    .map(({ item, lane }) => {
-                      const at = names.placed.get(item.id);
+                  d={(rolodexNames
+                    ? [
+                        ...rolodexNames.inProgress.map(({ key, lane }) => ({ key, lane })),
+                        ...rolodexNames.rows.map(({ entry }) => ({ key: entry.key, lane: entry.lane })),
+                      ]
+                    : placements.map(({ item, lane }) => ({ key: item.id, lane }))
+                  )
+                    .map(({ key, lane }) => {
+                      const at = (rolodexNames ?? names).placed.get(key);
                       const from = (lane + 1) * laneSize;
                       const to = overflowing ? viewport.width : namesOffset;
                       if (!at || to <= from) return "";
@@ -1808,11 +2037,30 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         </div>
         {names && (
           <TimelineNames
-            names={inEventOrder.map(({ item }) => ({
-              id: item.id,
-              name: renderName(item.event, item.occurrences[0]!),
-            }))}
-            placed={names.placed}
+            names={
+              rolodexNames
+                ? [
+                    ...rolodexNames.inProgress.map(({ key, item }) => ({
+                      id: key,
+                      name: renderName(item.event, item.occurrences[0]!),
+                    })),
+                    ...rolodexNames.rows.map(({ entry: { key, event, occurrence }, top }) => ({
+                      id: key,
+                      name: renderName(event, occurrence, 0, key),
+                      current: key === rolodex.current,
+                      hiddenAt: top,
+                    })),
+                  ]
+                : inEventOrder.map(({ item }) => ({
+                    id: item.id,
+                    name: renderName(item.event, item.occurrences[0]!),
+                  }))
+            }
+            placed={(rolodexNames ?? names).placed}
+            rolodex={rolodexNames !== null}
+            moving={!rolodex.resting}
+            onOver={setOverNames}
+            onFocusInside={(inside) => setTabbable(inside ? new Set(listed.map(({ key }) => key)) : null)}
             nameHeight={nameHeight}
             length={viewportSize.height}
             base={orientation.base === "left" ? "left" : "right"}

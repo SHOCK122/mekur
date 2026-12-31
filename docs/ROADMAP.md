@@ -895,11 +895,31 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         are cut short until hovered or focused.
       - Lanes and events are at least 24px, only enough to hit. The event
         itself can be dragged and clicked, not just its name.
-      - When there are more names than fit, the lowest ranked are left out
-        and a note says how many. They stay in the page for screen readers
-        and the keyboard, and get room when focused.
+      - When there are more names than fit, they become a list (#122,
+        below). Only names of events in progress can still be left out, the
+        lowest ranked first, with a note of how many. They stay in the page
+        for screen readers and the keyboard, and get room when focused.
       - Dragging an event no longer opens it when let go, in any layout.
       - In forced colours, events have an outline in every layout.
+- [x] **Crowded names are a list that moves the timeline** (#122), a
+      rolodex, in vertical layouts (`lib/rolodex.ts`, `useRolodex.ts`).
+      - It starts when the starts in view need more lines than there are. A
+        repeating event has a name for each of its starts, so repeats alone
+        can start it. It stays while someone uses it or moves the view.
+      - The wheel, dragging and Tab move it by one start, which is then in
+        the middle of the view, highlighted by a frame and bold text.
+        Dragging a name no longer moves its event there: the event itself
+        can be dragged, and arrow keys on the name still move it.
+      - One turn of a mouse wheel is one start, whatever distance the
+        browser reports. Smaller movements add up to 50px. With Ctrl, which
+        is also a pinch, it zooms as elsewhere.
+      - Several events can start together, so the place in the list is kept
+        beside the time in the middle, and only used while they agree.
+      - Names of what is in progress stay at the past edge, in less than
+        half the view.
+      - Tab goes through the names that were in view when it came in, then
+        out. Every step brings more into view, so it would never end.
+      - Only names in view and three beyond each end are in the page.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

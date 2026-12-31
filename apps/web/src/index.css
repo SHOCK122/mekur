@@ -2033,6 +2033,30 @@ button[aria-disabled="true"]:not(.header-link) {
   overflow-wrap: anywhere;
 }
 
+/* The names as a list that moves the timeline with it. */
+.timeline-names-rolodex {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: pan-x;
+  user-select: none;
+}
+
+.timeline-names-rolodex .event-modal-label {
+  touch-action: pan-x;
+}
+
+/* While the list moves under the pointer, names don't unfold over the
+   highlighted one. */
+.timeline-names-moving .event-modal-label:hover:not(:focus-visible) {
+  white-space: nowrap;
+}
+
+/* A frame and bold text, so not by colour alone. */
+.timeline-name-current .event-modal-label {
+  border: 2px solid var(--text);
+  font-weight: 700;
+}
+
 /* No room: only for screen readers, until it gets focus and with it room. */
 .timeline-name-left-out {
   width: 1px;

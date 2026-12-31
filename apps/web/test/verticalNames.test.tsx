@@ -85,19 +85,159 @@ describe("names beside a vertical timeline", () => {
     expect(onChangeEvent).not.toHaveBeenCalled();
     expect(onEditEvent).toHaveBeenCalledTimes(1);
   });
+});
 
-  it("says how many don't fit, and makes room for one that gets focus", async () => {
-    // 320px has room for 12 names of 25.6px.
-    const ids = Array.from({ length: 15 }, (_, i) => String.fromCharCode(97 + i));
-    const { user } = await setup(ids.map((id, i) => event(id, i * 10, i * 10 + 5)));
-    expect(screen.getByTestId("names-left-out")).toHaveTextContent("3 names don't fit. Zoom in to see them.");
-    const leftOut = () => [...document.querySelectorAll(".timeline-name-left-out")].map((n) => n.textContent);
-    expect(leftOut()).toEqual(["Event a", "Event b", "Event c"]);
-    name("a").focus();
-    await waitFor(() => expect(leftOut()).toEqual(["Event b", "Event c", "Event d"]));
-    expect(name("a")).toHaveFocus();
+describe("names that don't all fit", () => {
+  // 320px has room for 12 names of 25.6px.
+  const many = (count = 15) =>
+    Array.from({ length: count }, (_, i) => event(String.fromCharCode(97 + i), (i - 7) * 10, (i - 7) * 10 + 5));
+  const current = () => document.querySelector(".timeline-names [aria-current]")?.textContent;
+  const layer = () => document.querySelector(".timeline-names")!;
+  const wheel = (element: Element, deltaY: number, more: object = {}) => fireEvent.wheel(element, { deltaY, ...more });
+  const scale = () => document.querySelector(".timeline-scale")!.textContent;
+
+  it("become a list, with the start nearest the middle highlighted", async () => {
+    await setup(many());
+    expect(screen.getByTestId("names-crowded")).toHaveTextContent("Scroll or drag them");
+    expect(screen.getByRole("group", { name: "Events in time order" })).toBe(layer());
+    expect(current()).toBe("Event h");
+    expect(document.querySelectorAll("[aria-current]")).toHaveLength(1);
+  });
+
+  it.each([
+    ["vertical:forward", 1],
+    ["vertical:reverse", -1],
+  ])("move by one for each turn of the wheel, and stop at the ends (%s)", async (layout, way) => {
+    await setup(many(), layout);
+    const before = scale();
+    wheel(name("h"), 100 * way);
+    expect(current()).toBe("Event i");
+    wheel(layer(), -100 * way);
+    wheel(layer(), -100 * way);
+    expect(current()).toBe("Event g");
+    for (let i = 0; i < 20; i++) wheel(layer(), 100 * way);
+    expect(current()).toBe("Event o");
+    for (let i = 0; i < 20; i++) wheel(layer(), -100 * way);
+    expect(current()).toBe("Event a");
+    expect(scale()).toBe(before);
+  });
+
+  it("go through events that start together one by one", async () => {
+    const start = at(0);
+    await setup(many().map((e) => ({ ...e, startTime: start, endTime: undefined })));
+    const seen = new Set([current()]);
+    for (let i = 0; i < 20; i++) {
+      wheel(layer(), -100);
+      seen.add(current());
+    }
+    for (let i = 0; i < 20; i++) {
+      wheel(layer(), 100);
+      seen.add(current());
+    }
+    expect(seen.size).toBe(15);
+  });
+
+  it("leave zooming to the wheel elsewhere, to a pinch, and when they fit", async () => {
+    const { viewport } = await setup(many());
+    const middle = current();
+    wheel(viewport, 1000);
+    expect(current()).toBe(middle);
+    const zoomed = scale();
+    wheel(layer(), 1000, { ctrlKey: true });
+    expect(scale()).not.toBe(zoomed);
+  });
+
+  it("zoom from the names when they fit", async () => {
+    await setup(many(3));
+    expect(screen.queryByTestId("names-crowded")).toBeNull();
+    const before = scale();
+    wheel(name("a"), 2000);
+    expect(scale()).not.toBe(before);
+  });
+
+  it("move when dragged, without changing or opening an event", async () => {
+    const { onChangeEvent, onEditEvent, onNewEvent, viewport } = await setup(many());
+    drag(name("h"), viewport, -52);
+    expect(current()).toBe("Event j");
+    expect(onEditEvent).not.toHaveBeenCalled();
+    drag(layer(), viewport, 26);
+    expect(current()).toBe("Event i");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onChangeEvent).not.toHaveBeenCalled();
+    expect(onEditEvent).not.toHaveBeenCalled();
+    expect(onNewEvent).not.toHaveBeenCalled();
+  });
+
+  it("open the event with one click, also an unsteady one", async () => {
+    const { onEditEvent, viewport } = await setup(many());
+    drag(name("j"), viewport, 3);
+    await waitFor(() => expect(onEditEvent).toHaveBeenCalledTimes(1));
+    expect(onEditEvent.mock.calls[0]![0]).toBe("j");
+    expect(name("j")).toHaveFocus();
+  });
+
+  it("highlight the one with focus, and let Tab out after the last", async () => {
+    const { user } = await setup(many());
+    name("h").focus();
+    for (const id of "ijklmno") {
+      await user.tab();
+      expect(name(id)).toHaveFocus();
+      expect(current()).toBe(`Event ${id}`);
+    }
     await user.tab();
-    await waitFor(() => expect(leftOut()).toEqual(["Event a", "Event c", "Event d"]));
-    expect(name("b")).toHaveFocus();
+    expect(layer()).not.toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("give focus to the one in the middle after being moved away from the one that had it", async () => {
+    await setup(Array.from({ length: 60 }, (_, i) => event(`n${i}`, i - 30)));
+    document.querySelector<HTMLElement>("[aria-current]")!.focus();
+    for (let i = 0; i < 25; i++) wheel(layer(), 100);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("aria-current", "true"), { timeout: 3000 });
+  });
+
+  it("start a new event from a click between them, without moving", async () => {
+    const { onNewEvent, viewport } = await setup(many());
+    // Between two starts.
+    fireEvent.click(screen.getByRole("button", { name: "Move forward in time" }));
+    const place = (name("h").parentElement as HTMLElement).style.transform;
+    drag(layer(), viewport, 0);
+    expect(onNewEvent).toHaveBeenCalledTimes(1);
+    expect((name("h").parentElement as HTMLElement).style.transform).toBe(place);
+  });
+
+  it("keep focus and highlight on an event moved with the arrow keys", async () => {
+    const { user, onChangeEvent } = await setup(many());
+    name("h").focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(name("h")).toHaveFocus();
+    expect(current()).toBe("Event h");
+    await waitFor(() => expect(onChangeEvent).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(onChangeEvent.mock.calls[0]![0]).toBe("h");
+    expect(name("h")).toHaveFocus();
+  });
+
+  it("have one for each start of a repeating event, and keep focus while the series moves", async () => {
+    const hourly = event("z", -659, -657, { recurrence: { freq: "HOURLY", interval: 1 } });
+    const { user } = await setup([hourly]);
+    const all = screen.getAllByRole("button", { name: "Event z" });
+    expect(all.length).toBeGreaterThan(12);
+    const middle = document.querySelector<HTMLElement>("[aria-current]")!;
+    middle.focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(document.activeElement).toBe(middle);
+    expect(middle).toHaveAttribute("aria-current", "true");
+  });
+
+  it("keep what is in progress apart, at the edge", async () => {
+    await setup([...many(), event("x", -3000, 3000)]);
+    expect((name("x").parentElement as HTMLElement).style.transform).toBe("translateY(0px)");
+    for (let i = 0; i < 20; i++) wheel(layer(), -100);
+    expect(current()).toBe("Event a");
+    expect(name("x")).not.toHaveAttribute("aria-current");
+  });
+
+  it("draw only the names near the visible part", async () => {
+    await setup(Array.from({ length: 300 }, (_, i) => event(`n${i}`, i - 150)));
+    expect(document.querySelectorAll(".timeline-name").length).toBeLessThan(25);
   });
 });
