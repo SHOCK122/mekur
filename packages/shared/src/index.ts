@@ -293,14 +293,19 @@ export const SealedEnvelopeSchema = EncryptedEnvelopeSchema.extend({
 });
 export type SealedEnvelope = z.infer<typeof SealedEnvelopeSchema>;
 
+export const MAX_KEYRING_CIPHERTEXT = 1024 * 1024;
+
 /**
  * The keyring is one envelope holding every capability an account has, so
- * it outgrows the per-event ciphertext cap. 1MB of base64 comfortably fits
- * the 500-event batch-read limit with room to spare.
+ * it outgrows the per-event ciphertext cap. 1 MiB of base64 holds about
+ * 3,000 items, or 2,000 that each have a tag and are under another.
  */
 export const KeyringEnvelopeSchema = EncryptedEnvelopeSchema.extend({
-  ciphertext: z.string().min(1).max(1024 * 1024),
+  ciphertext: z.string().min(1).max(MAX_KEYRING_CIPHERTEXT),
 });
+
+/** Most events that one batch read can ask for. */
+export const BATCH_READ_LIMIT = 500;
 
 /** The id the server gives an event. */
 export const EventIdSchema = z.guid();
