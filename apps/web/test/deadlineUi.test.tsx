@@ -91,7 +91,7 @@ describe("the edit panel", () => {
   });
 
   it("leaves one with seconds alone when something else is changed", async () => {
-    const save = edit({ deadline: "2027-01-14T16:00:31.000Z" });
+    const save = edit({ deadline: new Date(2027, 0, 14, 16, 0, 31).toISOString() });
     type("Title", "Cards");
     expect(await save()).toEqual({ title: "Cards" });
   });
