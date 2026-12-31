@@ -18,6 +18,7 @@ import {
   hasOccurrence,
   movedSeries,
   firstOccurrence,
+  nextStart,
 } from "../src/lib/recurrence.js";
 
 describe("expandOccurrences", () => {
@@ -1331,5 +1332,28 @@ describe("monthly and yearly series that began long ago", () => {
     const late = expandOccurrences(event, new Date("2001-05-01T00:00:00Z"), new Date("2010-01-01T00:00:00Z"));
     expect(late.map((o) => o.start.toISOString())).toEqual(["2001-05-31T09:00:00.000Z"]);
     expect(expandOccurrences(event, new Date("2001-07-01T00:00:00Z"), new Date("2010-01-01T00:00:00Z"))).toEqual([]);
+  });
+});
+
+describe("nextStart", () => {
+  const now = new Date("2027-03-10T12:00:00.000Z");
+  const startTime = "2027-01-04T09:00:00.000Z";
+  const rule = (freq: RecurrenceRule["freq"], more: Partial<RecurrenceRule> = {}): RecurrenceRule => ({ freq, interval: 1, tzid: "UTC", ...more });
+  it.each([
+    ["one that doesn't repeat", { startTime }, startTime],
+    ["a daily one", { startTime, recurrence: rule("DAILY") }, "2027-03-11T09:00:00.000Z"],
+    ["one that is on now", { startTime, endTime: "2027-01-04T13:00:00.000Z", recurrence: rule("DAILY") }, "2027-03-10T09:00:00.000Z"],
+    ["one whose next is skipped", { startTime, recurrence: rule("DAILY"), skippedOccurrences: ["2027-03-11T09:00:00.000Z"] }, "2027-03-12T09:00:00.000Z"],
+    [
+      "one whose next was moved behind the one after it",
+      { startTime, recurrence: rule("DAILY"), occurrenceOverrides: [{ occurrence: "2027-03-11T09:00:00.000Z", startTime: "2027-03-12T18:00:00.000Z" }] },
+      "2027-03-12T09:00:00.000Z",
+    ],
+    ["one every minute", { startTime, recurrence: rule("MINUTELY") }, "2027-03-10T12:00:00.000Z"],
+    ["one on leap days", { startTime: "2024-02-29T09:00:00.000Z", recurrence: rule("YEARLY", { byMonth: [2], byMonthDay: [29] }) }, "2028-02-29T09:00:00.000Z"],
+    ["one that hasn't begun", { startTime: "2030-01-04T09:00:00.000Z", recurrence: rule("MINUTELY") }, "2030-01-04T09:00:00.000Z"],
+    ["one that is over", { startTime, recurrence: rule("DAILY", { until: "2027-01-10T09:00:00.000Z" }) }, startTime],
+  ])("is right for %s", (_, event, expected) => {
+    expect(nextStart(event as never, now)?.toISOString()).toBe(new Date(expected).toISOString());
   });
 });

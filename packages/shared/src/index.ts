@@ -353,6 +353,23 @@ export const NestedItemSchema = SharedCapabilitySchema.omit({ editToken: true })
 });
 export type NestedItem = z.infer<typeof NestedItemSchema>;
 
+/** Longest title in an invitation. The event has the whole one. */
+export const MAX_INVITE_TITLE_LENGTH = 100;
+
+/** A title as an invitation shows it: on one line, cut to a sensible length,
+ * and without characters that turn the text around it. Empty when there is
+ * nothing to see in it. Both sides use it: the sender's app isn't trusted. */
+export function inviteTitle(title: string): string {
+  const line = title
+    .replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!/[^\p{C}\p{Z}\p{M}]/u.test(line)) return "";
+  if (line.length <= MAX_INVITE_TITLE_LENGTH) return line;
+  // Never half of a character that takes two places.
+  return `${line.slice(0, MAX_INVITE_TITLE_LENGTH - 1).replace(/\p{Cs}$/u, "").trimEnd()}…`;
+}
+
 /** An invitation, as it is sealed to the invited person. */
 export const EventInviteSchema = SharedCapabilitySchema.extend({
   kind: z.literal("event-invite"),
@@ -361,6 +378,11 @@ export const EventInviteSchema = SharedCapabilitySchema.extend({
   fromDisplayName: PersonNameSchema.optional(),
   fromUsername: PersonNameSchema.optional(),
   viaCode: z.boolean(),
+  /** What the event was called and when it started as this was sent, on named
+   * invites. Only to say what it is for. The title is empty when the event has
+   * none, and absent in older invites. */
+  title: z.string().transform(inviteTitle).optional().catch(undefined),
+  startTime: IsoDateTimeSchema.optional().catch(undefined),
   /** In order. One that can't be used is null, and doesn't stop the rest. */
   nested: z.array(NestedItemSchema.nullable().catch(null)).max(MAX_NESTED_IN_INVITE).optional().catch(undefined),
 });

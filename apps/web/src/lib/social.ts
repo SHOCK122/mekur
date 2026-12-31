@@ -2,6 +2,7 @@ import { sealToRecipient, openSealed } from "@schedule-app/crypto";
 import {
   Base64KeySchema,
   EventInviteSchema,
+  inviteTitle,
   MAX_PERSON_NAME_LENGTH,
   type EventInvite,
   type NestedItem,
@@ -59,16 +60,20 @@ export type InvitePayload = Omit<EventInvite, "nested"> & { nested?: NestedItem[
  *
  * `nested` is what is under the event, if the sender chose to share that
  * too. It is in the same envelope, so the server sees only a larger one.
+ *
+ * `about` says what the event is, so that a named invite can be answered
+ * without accepting it first.
  */
 export async function sendInvite(
   session: Session,
   target: ResolvedTarget,
   capability: { eventId: string; viewToken: string; editToken?: string; eventKey: string },
-  nested: NestedItem[] = []
+  nested: NestedItem[] = [],
+  about?: { title: string; startTime?: string }
 ): Promise<void> {
   // Named one by one: a keyring entry also holds the sender's own details.
   const { eventId, viewToken, editToken, eventKey } = capability;
-  const invite: InvitePayload = {
+  const invite: InvitePayload & { pad?: string } = {
     kind: "event-invite",
     eventId,
     viewToken,
@@ -76,6 +81,7 @@ export async function sendInvite(
     eventKey,
     viaCode: target.viaCode,
     ...(target.viaCode ? {} : { fromDisplayName: session.username, fromUsername: session.username }),
+    ...(target.viaCode || !about ? {} : padded(about)),
     ...(nested.length > 0
       ? {
           nested: nested.map((item) => ({
@@ -94,6 +100,23 @@ export async function sendInvite(
     method: "POST",
     body: { recipientId: target.userId, envelope: sealToRecipient(invite, target.publicKey, sender) },
   });
+}
+
+/** More than the longest title and a start take, in bytes: at most 4 for each
+ * character of the title. */
+const ABOUT_BYTES = 500;
+
+/** Always the same size, so that the envelope's size, which the server sees,
+ * says nothing about the title or whether there is a start. */
+function padded(about: { title: string; startTime?: string }): { title: string; startTime?: string; pad: string } {
+  const said = {
+    title: inviteTitle(about.title),
+    ...(about.startTime ? { startTime: new Date(about.startTime).toISOString() } : {}),
+  };
+  // Sealing writes the invitation as text inside other text, so a quotation
+  // mark takes more room each time.
+  const bytes = new TextEncoder().encode(JSON.stringify(JSON.stringify(said))).length;
+  return { ...said, pad: " ".repeat(Math.max(0, ABOUT_BYTES - bytes)) };
 }
 
 /** Who an invitation says it is from. */
@@ -178,6 +201,11 @@ export async function readInbox(session: Session): Promise<Inbox> {
 
 function readInvite(raw: unknown): InvitePayload {
   const { nested, ...invite } = EventInviteSchema.parse(raw);
+  // Whoever has a one-time code isn't known, so nothing they wrote is shown.
+  if (invite.viaCode) {
+    delete invite.title;
+    delete invite.startTime;
+  }
   const items = new Map<string, NestedItem>();
   for (const item of nested ?? []) {
     if (item && item.eventId !== invite.eventId && !items.has(item.eventId)) items.set(item.eventId, item);

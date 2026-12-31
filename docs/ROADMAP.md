@@ -746,6 +746,9 @@ worth of dead code and fixes what the model switch broke.
       **Sign in again** button, whichever request finds out. The events
       loaded before stay in view. Other server errors (429, 500) still show
       the offline notice.
+- [x] **Invitations say what they are for (#109):** the title and the start,
+      inside the encryption, and in the names of the buttons. Older ones, and
+      ones by one-time code, still say "an event".
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was

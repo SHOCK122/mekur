@@ -7,6 +7,7 @@ import {
   RecurrenceRuleSchema,
   IsoDateTimeSchema,
   MAX_OCCURRENCE_OVERRIDES,
+  inviteTitle,
 } from "../src/index.js";
 
 describe("EncryptedEnvelopeSchema", () => {
@@ -364,5 +365,22 @@ describe("validation carried over from zod 3", () => {
     const result = RecurrenceRuleSchema.safeParse({ freq: "WEEKLY", byDay: Array(100_000).fill("XX") });
     expect(result.error?.issues).toHaveLength(1);
     expect(result.error?.issues[0]?.path).toEqual(["byDay"]);
+  });
+});
+
+describe("inviteTitle", () => {
+  it.each([
+    ["Picnic", "Picnic"],
+    ["  Picnic \n\t by the   lake ", "Picnic by the lake"],
+    ["\u202eevil\u202c", "evil"],
+    // Joins the emoji, and shapes letters in some languages.
+    ["👩‍🚀 می‌خواهم", "👩‍🚀 می‌خواهم"],
+    ["\u200b\u200d", ""],
+    ["a".repeat(100), "a".repeat(100)],
+    ["a".repeat(101), `${"a".repeat(99)}…`],
+    [`${"a".repeat(98)}🎉🎉`, `${"a".repeat(98)}…`],
+  ])("shows %j as %j", (title, shown) => {
+    expect(inviteTitle(title)).toBe(shown);
+    expect(inviteTitle(shown)).toBe(shown);
   });
 });
