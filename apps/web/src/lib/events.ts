@@ -156,7 +156,8 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Read
 export async function createEvent(
   session: Session,
   content: EventContent,
-  tags?: TagChange
+  tags?: TagChange,
+  parent?: string
 ): Promise<DecryptedEvent> {
   // A fresh per-event key, so this event can later be shared without
   // exposing anything else the account holds.
@@ -171,7 +172,7 @@ export async function createEvent(
   const { id: eventId } = body.event;
   const { viewToken, editToken } = body;
   try {
-    await addKeyringEntry(session, { eventId, viewToken, editToken, eventKey }, undefined, tags);
+    await addKeyringEntry(session, { eventId, viewToken, editToken, eventKey }, undefined, tags, parent);
   } catch (err) {
     // It would stay on the server with nobody able to reach it. After any
     // other error the keyring may have been saved.
