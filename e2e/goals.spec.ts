@@ -42,7 +42,7 @@ test("a goal: added, given a time, and made a goal again, by keyboard", async ({
   await expect(timelineItem(page, "Learn Spanish")).toBeVisible();
   await expect(goals(page)).toHaveCount(0);
 
-  await list(page).getByRole("button", { name: /^Learn Spanish/ }).press("Enter");
+  await list(page).getByRole("button", { name: /^(?!Arrange ).*Learn Spanish/ }).press("Enter");
   await noTime.press("Space");
   await expect(dialog.getByRole("status").first()).toHaveText("Saving removes its start.");
   await dialog.getByRole("button", { name: "Save" }).press("Enter");

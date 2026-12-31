@@ -45,8 +45,8 @@ test("checking off by keyboard, undoing, and another device seeing it", async ({
   await expect(timelineItem(page, "Done: Pills")).toContainText("✓");
   await expectAccessible(page, "something done");
 
-  // Tab goes past the row and the Done section to Undo.
-  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+  // Tab goes past the row's own buttons and the Done section to Undo.
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
   await expect(list(page).getByRole("button", { name: "Undo: Pills" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(list(page).getByRole("button", { name: /^(?!Arrange ).*Pills$/ })).toBeFocused();
