@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { DecryptedEvent } from "../lib/events.js";
-import { nestingProblem, placedOf, treeOf, type NestingChange } from "../lib/nesting.js";
+import { hasRoomUnder, MAX_LEVELS, nestingProblem, placedOf, treeOf, type NestingChange } from "../lib/nesting.js";
 
 export const itemName = (event: { title?: string } | undefined) => event?.title?.trim() || "Untitled event";
 
@@ -11,15 +11,18 @@ interface NestingFieldsProps {
   over: ReadonlySet<string>;
   /** Saves at once. Resolves to whether it was saved. */
   onChange: (change: NestingChange) => Promise<boolean>;
+  /** Makes a goal under this one, at once. Resolves to whether it was. */
+  onAdd: (title: string) => Promise<boolean>;
 }
 
 /** Puts an item under another, takes it out, and moves it among the others
  * there. */
-export function NestingFields({ event, events, over, onChange }: NestingFieldsProps) {
+export function NestingFields({ event, events, over, onChange, onAdd }: NestingFieldsProps) {
   const listId = useId();
   const [chosen, setChosen] = useState("");
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
+  const [title, setTitle] = useState("");
 
   const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   const tree = useMemo(() => treeOf(placedOf(events)), [events]);
@@ -57,6 +60,20 @@ export function NestingFields({ event, events, over, onChange }: NestingFieldsPr
     setBusy(false);
     if (saved) setSaid(text);
     if (saved && what.kind === "under") setChosen("");
+  }
+
+  async function add() {
+    const name = title.trim();
+    if (busy) return;
+    if (!name) return setSaid("Type a title first.");
+    setSaid("");
+    setBusy(true);
+    const saved = await onAdd(name);
+    setBusy(false);
+    if (!saved) return;
+    // What was typed meanwhile stays.
+    setTitle((now) => (now.trim() === name ? "" : now));
+    setSaid(`“${name}” added.`);
   }
 
   const move = (by: -1 | 1) => {
@@ -148,6 +165,30 @@ export function NestingFields({ event, events, over, onChange }: NestingFieldsPr
             ))}
           </ol>
         </>
+      )}
+      {over.has(event.id) ? null : hasRoomUnder(tree, event.id) ? (
+        // Not a form: this can be inside that of the item.
+        <div className="nesting-choice">
+          <label>
+            New goal under this
+            <input
+              type="text"
+              value={title}
+              maxLength={500}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void add();
+              }}
+            />
+          </label>
+          <button type="button" aria-disabled={busy} onClick={add}>
+            Add under this
+          </button>
+        </div>
+      ) : (
+        <p className="field-hint">Nothing can go under this: items can be at most {MAX_LEVELS} levels deep.</p>
       )}
       <p className="field-hint">Saved at once. Only you see this, unless you send what is under an item along when you share it.</p>
     </div>

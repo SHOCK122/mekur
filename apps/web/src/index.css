@@ -787,7 +787,7 @@ button[aria-disabled="true"]:not(.header-link) {
   min-width: 0;
 }
 
-.nesting-choice select {
+.nesting-choice :is(select, input) {
   width: 100%;
   min-width: 0;
 }

@@ -126,7 +126,8 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Read
 export async function createEvent(
   session: Session,
   content: EventContent,
-  tags?: TagChange
+  tags?: TagChange,
+  parent?: string
 ): Promise<DecryptedEvent> {
   // A fresh per-event key, so this event can later be shared without
   // exposing anything else the account holds.
@@ -142,7 +143,8 @@ export async function createEvent(
     session,
     { eventId: body.event.id, viewToken: body.viewToken, editToken: body.editToken, eventKey },
     undefined,
-    tags
+    tags,
+    parent
   );
 
   return { ...content, id: body.event.id, canEdit: true };

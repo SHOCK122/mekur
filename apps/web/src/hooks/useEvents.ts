@@ -33,8 +33,9 @@ export interface EventsState {
   error: string | null;
   clearError: () => void;
   refresh: () => Promise<void>;
-  /** Resolves to the new event, or null (with `error` set). */
-  create: (content: EventContent, tags?: TagChange) => Promise<DecryptedEvent | null>;
+  /** Resolves to the new event, or null (with `error` set). `parent` is the
+   * id of the item to put it under. */
+  create: (content: EventContent, tags?: TagChange, parent?: string) => Promise<DecryptedEvent | null>;
   /** Applies changes to an event and saves it. Pass only the fields that
    * were changed: the others keep what is stored, which another device may
    * have changed. Resolves false (with `error` set) rather than throwing,
@@ -160,10 +161,10 @@ export function useEvents(session: Session): EventsState {
     error,
     clearError: () => setError(null),
     refresh,
-    create: async (content, itemTags) => {
+    create: async (content, itemTags, parent) => {
       let created: DecryptedEvent | null = null;
       await run(async () => {
-        created = await createEvent(session, content, itemTags);
+        created = await createEvent(session, content, itemTags, parent);
       }, "Could not create the event");
       return created;
     },
