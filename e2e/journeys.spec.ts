@@ -93,6 +93,16 @@ test("share an event and the other user sees it", async ({ browser }) => {
   await share.getByLabel("Username or one-time code").fill(bob.user);
   await share.getByRole("button", { name: "Send invitation" }).click();
   await expect(share.getByRole("status")).toHaveText(`Invitation sent to ${bob.name}.`);
+  await sender.page.reload();
+  await form.getByLabel("Event title").fill("Learn to cook");
+  await form.getByRole("checkbox", { name: /^No time/ }).check();
+  await form.getByRole("button", { name: "Add goal" }).click();
+  await sender.page.getByRole("button", { name: "Learn to cook", exact: true }).click();
+  await sender.page.getByRole("dialog", { name: "Edit Learn to cook" }).getByRole("button", { name: "Share" }).click();
+  const second = sender.page.getByRole("dialog", { name: "Share Learn to cook" });
+  await second.getByLabel("Username or one-time code").fill(bob.user);
+  await second.getByRole("button", { name: "Send invitation" }).click();
+  await expect(second.getByRole("status")).toHaveText(`Invitation sent to ${bob.name}.`);
   await sender.context.close();
 
   const recipient = await as(browser, bobState);
@@ -100,9 +110,21 @@ test("share an event and the other user sees it", async ({ browser }) => {
   const invitations = recipient.page.getByRole("region", { name: "Invitations" });
   // Invites carry the sender's username: the session doesn't keep the
   // display name (apps/web/src/lib/social.ts).
-  await expect(invitations.getByText(`${ada.user} invited you to an event`)).toBeVisible();
+  // Says what each is, as two look the same otherwise.
+  await expect(invitations.getByRole("listitem")).toHaveCount(2);
+  await expect(invitations.getByText(new RegExp(`^${ada.user} invited you to “Shared dinner”, .*\\d`))).toBeVisible();
+  await expect(invitations.getByText(`${ada.user} invited you to “Learn to cook”`)).toBeVisible();
+  for (const [width, text] of [[390, 100], [320, 100], [320, 200]] as const) {
+    await recipient.page.setViewportSize({ width, height: 844 });
+    await recipient.page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    const cut = await invitations.evaluate((e) => [e, ...Array.from(e.querySelectorAll("*"))].filter((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1).length);
+    expect(cut, `cut off at ${width}px with ${text}% text`).toBe(0);
+    if (process.env.PICTURES) await invitations.screenshot({ path: `${process.env.PICTURES}/invitations-${width}-${text}.png` });
+  }
+  await recipient.page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await recipient.page.setViewportSize({ width: 1280, height: 720 });
   await expectAccessible(recipient.page, "the invitations list");
-  await invitations.getByRole("button", { name: "Accept" }).click();
+  await invitations.getByRole("button", { name: "Accept Shared dinner" }).click();
   await expect(timelineItem(recipient.page, "Shared dinner")).toBeVisible();
   // Bob was given view access only.
   await timelineItem(recipient.page, "Shared dinner").click();

@@ -8,7 +8,7 @@ import { readEventContent, storedContent } from "../src/lib/eventContent.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { clearEventCaches } from "../src/lib/eventCache.js";
 import { createShareCode, decodeShareCode, listEvents, updateEvent, type DecryptedEvent } from "../src/lib/events.js";
-import { clearKeyringCache } from "../src/lib/keyring.js";
+import { clearKeyringCache, KEYRING_LIMIT } from "../src/lib/keyring.js";
 import { mergeChanges } from "../src/lib/mergeChanges.js";
 import { placedOf, treeOf, underShared } from "../src/lib/nesting.js";
 import type { Session } from "../src/lib/session.js";
@@ -116,7 +116,7 @@ describe("sending an invitation", () => {
     expect(screen.getByRole("checkbox", { name: /also send/i })).not.toBeChecked();
     await send();
     expect(Object.keys(delivered()).sort()).toEqual(
-      ["eventId", "eventKey", "fromDisplayName", "fromUsername", "kind", "viaCode", "viewToken"].sort()
+      ["eventId", "eventKey", "fromDisplayName", "fromUsername", "kind", "pad", "title", "viaCode", "viewToken"].sort()
     );
     const code = decodeShareCode(await createShareCode(session, id(1)));
     const content = decryptEnvelope(server.events.get(id(1))!, key);
@@ -229,11 +229,13 @@ describe("accepting what came along", () => {
     }
   });
 
-  it("refuses more than can be shown, before it changes anything", async () => {
-    start(Array.from({ length: 499 }, (_, n) => held(n + 100)));
+  it("refuses more than there is room for, before it changes anything", async () => {
+    // Room for one more, and not for two.
+    const size = (more: number) => Math.ceil((JSON.stringify({ entries: [held(100, { filler: "x".repeat(more) })] }).length + 16) / 3) * 4;
+    start([held(100, { filler: "x".repeat(Math.floor(((KEYRING_LIMIT - size(0)) * 3) / 4) - 600) })]);
     exists(1, 2);
     const before = JSON.stringify(server.contents());
-    await expect(acceptInvitation(session, await invited([nestedItem(2, 1)]))).rejects.toThrow(/at most 500/);
+    await expect(acceptInvitation(session, await invited([nestedItem(2, 1)]))).rejects.toThrow(/full/);
     expect(JSON.stringify(server.contents())).toBe(before);
   });
 });
@@ -324,5 +326,16 @@ describe("the tags in the share dialog", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("checkbox", { name: "trip" }));
     expect(screen.queryByRole("button", { name: /^(?!Arrange ).*Item 1/ })).toBeNull();
+  });
+});
+
+describe("an event code", () => {
+  it("comes with a warning that says what is true of it", async () => {
+    start([held(1)]);
+    await share();
+    await userEvent.click(screen.getByRole("button", { name: "Create a shareable event code" }));
+    const warning = await screen.findByText(/^Treat this like a password/);
+    expect(warning).toHaveTextContent(/anyone they forward it to — can read the event\. It can’t be turned off yet\.$/);
+    expect(document.body).not.toHaveTextContent(/revok/i);
   });
 });

@@ -73,7 +73,7 @@ function firstTime(event: DecryptedEvent): Date | null {
  * component only decides what to show.
  */
 export function Schedule({ session, data }: ScheduleProps) {
-  const { offline, error, loading } = data;
+  const { stale, error, loading } = data;
   /** Lists have a place of their own. `events` is everything else. */
   const { events, lists } = useMemo(
     () => ({ events: data.events.filter((e) => !isList(e)), lists: data.events.filter(isList) }),
@@ -350,9 +350,10 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   return (
     <div className="schedule" ref={scheduleRef}>
-      {offline && (
+      {stale && (
         <p className="offline-banner" role="status">
-          You&rsquo;re offline &mdash; showing your last synced events.
+          {stale === "offline" ? "You’re offline" : "Your schedule couldn’t be updated just now"} &mdash; showing your last
+          synced events.
         </p>
       )}
 
