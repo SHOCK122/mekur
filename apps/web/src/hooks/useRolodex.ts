@@ -86,8 +86,9 @@ export function useRolodex(entries: readonly RolodexEntry[], centre: number, set
       const { entries, index } = latest.current;
       if (entries.length === 0) return;
       const going = entries.findIndex((entry) => entry.key === target.current);
-      // From between two, the first step is to the next in that direction.
-      const from = going >= 0 ? going : by > 0 ? Math.floor(index + 1e-6) : Math.ceil(index - 1e-6);
+      // From between two, it is counted from the highlighted one, so that
+      // every step highlights another.
+      const from = going >= 0 ? going : Math.round(index);
       goTo(entries[Math.max(0, Math.min(entries.length - 1, from + by))]!.key);
     },
     [goTo]

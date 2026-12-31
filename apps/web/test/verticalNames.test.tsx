@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
@@ -120,6 +120,20 @@ describe("names that don't all fit", () => {
     for (let i = 0; i < 20; i++) wheel(layer(), -100 * way);
     expect(current()).toBe("Event a");
     expect(scale()).toBe(before);
+  });
+
+  it("highlight another name with every turn, also from between two starts", async () => {
+    // Now is in the middle, just past one start or just before another.
+    for (const off of [2, -2]) {
+      for (const way of [1, -1]) {
+        const events = many().map((e, i) => ({ ...e, startTime: at((i - 7) * 10 + off), endTime: undefined }));
+        await setup(events);
+        expect(current()).toBe("Event h");
+        wheel(layer(), 100 * way);
+        expect(current()).toBe(way > 0 ? "Event i" : "Event g");
+        cleanup();
+      }
+    }
   });
 
   it("go through events that start together one by one", async () => {
