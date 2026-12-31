@@ -98,10 +98,28 @@ export interface Invitation {
 
 export interface Inbox {
   invitations: Invitation[];
-  /** Messages that can never be used: corrupt, not a valid invitation, a
-   * forged sender proof, or sealed to a stale key. Returned so the caller can delete them -- left
-   * in place they'd count toward the server's inbox cap forever. */
+  /** Messages to delete. They can never be used: corrupt, not a valid
+   * invitation, a forged sender proof, or sealed to a stale key. Or they are
+   * of a kind this version doesn't know, and there are too many of those, or
+   * they are too old, or from someone who is blocked. Left in place they'd
+   * count toward the server's inbox cap forever. */
   unreadable: string[];
+  /** Whether there may be older messages than these. */
+  full: boolean;
+}
+
+/** Most messages that the server returns at once, the newest first. */
+const INBOX_PAGE = 200;
+/** Messages of a kind this version doesn't know stay for a newer one, up to
+ * this many and for this long. So they never hide invitations. */
+export const MAX_UNKNOWN = 50;
+export const UNKNOWN_MS = 30 * 24 * 3_600_000;
+
+/** Whether it says what it is, and that isn't an invitation. */
+function isUnknownKind(payload: unknown): boolean {
+  if (typeof payload !== "object" || payload === null) return false;
+  const { kind } = payload as { kind?: unknown };
+  return typeof kind === "string" && kind !== "event-invite";
 }
 
 /**
@@ -114,9 +132,16 @@ export async function readInbox(session: Session): Promise<Inbox> {
   const body = await apiFetch(session, "/inbox");
   const invitations: Invitation[] = [];
   const unreadable: string[] = [];
+  const unknown: { id: string; at: number }[] = [];
   for (const message of body.messages as { id: string; envelope: SealedEnvelope; createdAt: string }[]) {
     try {
       const opened = openSealed(message.envelope, session.identitySecretKey);
+      if (isUnknownKind(opened.payload)) {
+        const sender = Base64KeySchema.nullable().parse(opened.senderPublicKey);
+        if (findConnection(session.userId, sender)?.state === "blocked") unreadable.push(message.id);
+        else unknown.push({ id: message.id, at: new Date(message.createdAt).getTime() });
+        continue;
+      }
       const payload = isNewerInvite(opened.payload) ? null : EventInviteSchema.parse(opened.payload);
       invitations.push({
         messageId: message.id,
@@ -130,7 +155,10 @@ export async function readInbox(session: Session): Promise<Inbox> {
       unreadable.push(message.id);
     }
   }
-  return { invitations, unreadable };
+  unknown.sort((a, b) => b.at - a.at);
+  const cut = Date.now() - UNKNOWN_MS;
+  unreadable.push(...unknown.filter(({ at }, i) => i >= MAX_UNKNOWN || at < cut).map(({ id }) => id));
+  return { invitations, unreadable, full: body.messages.length >= INBOX_PAGE };
 }
 
 /** An invitation to a kind of item this version doesn't know. */

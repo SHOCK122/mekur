@@ -55,8 +55,8 @@ planner in one, private without making a fuss about it. See
   them. Connections and blocks stay on your device.
 - **Works offline for reading** — the app shell and your last-synced
   schedule load with no network. Offline *editing* is on the roadmap.
-- **Push notifications** — optional, deliberately generic ("Someone shared
-  an event with you"): the server can't read your events, so it can't
+- **Push notifications** — optional, deliberately generic ("You have
+  something new in mekur."): the server can't read your events, so it can't
   leak them.
 - **Agent-friendly API** — API keys for programmatic clients; the REST
   surface is documented via OpenAPI at `GET /api/openapi.json`.

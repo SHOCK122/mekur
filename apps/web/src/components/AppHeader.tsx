@@ -52,9 +52,12 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     }
   }
 
-  async function refreshInvitations() {
+  /** Reads the inbox once more if messages that are deleted now may have kept
+   * older ones out of view. Not more often: the rest is for the next time,
+   * or it would be too many requests at once. */
+  async function refreshInvitations(again = true) {
     try {
-      const { invitations: found, unreadable } = await readInbox(session);
+      const { invitations: found, unreadable, full } = await readInbox(session);
       // Blocking is enforced here, on the device: the server can't filter
       // without learning who contacts whom.
       const blocked = found.filter(
@@ -64,9 +67,10 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
       // Delete what will never be shown. Hidden messages still count toward
       // the server's inbox cap, so leaving them would let a blocked sender
       // (or garbage) push real invitations out of view.
-      await Promise.allSettled(
-        [...unreadable, ...blocked.map((i) => i.messageId)].map((id) => dismissInvitation(session, id))
-      );
+      if (!again) return;
+      const gone = [...unreadable, ...blocked.map((i) => i.messageId)];
+      const results = await Promise.allSettled(gone.map((id) => dismissInvitation(session, id)));
+      if (full && results.some((r) => r.status === "fulfilled")) await refreshInvitations(false);
     } catch {
       // Inbox unavailable (offline, most likely) -- not worth an alarm.
     }

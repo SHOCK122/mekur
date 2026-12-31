@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createDecipheriv, createECDH, hkdfSync, randomBytes, type ECDH } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -155,7 +156,10 @@ describe("push notifications", () => {
     // The server cannot read the envelope, so the payload cannot describe
     // what was shared even in principle.
     const payload = decryptPush(request.body!, keys, ecdh);
-    expect(payload).toEqual({ title: "New invitation", body: "Someone shared an event with you." });
+    expect(payload).toEqual({ title: "mekur", body: "You have something new in mekur." });
+    // What the app shows for a push it can't read.
+    const worker = readFileSync(new URL("../../web/sw.ts", import.meta.url), "utf8");
+    expect(worker).toContain(`{ title: "mekur", body: "You have something new in mekur." }`);
   }, 20_000);
 
   it("prunes a subscription the push service reports as gone (410), without failing delivery", async () => {

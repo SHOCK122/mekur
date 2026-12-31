@@ -169,6 +169,11 @@ recipient static). Since the server records no sender, recipients had no
 way to know whose public key to use, and only self-addressed invites ever
 opened.
 
+**Messages that an app doesn't know** are for a newer version, so it keeps
+them and shows nothing: the newest 50, for 30 days. It deletes the rest, and
+what it can't open. The server returns the newest 200 messages, so what stays
+can't push invitations out of view.
+
 **Connections and blocks** live on the recipient's device, keyed by the
 sender's verified public key. The display name in an invite is
 self-described; a saved connection's name takes precedence. The server
@@ -204,8 +209,9 @@ problem.
   take a Postgres advisory lock (`apps/api/src/db/migrate.ts`).
 - **No background queue.** Everything happens inline except push delivery:
   requests don't wait for it, each attempt has a 5-second limit, and one
-  that fails, or is cut off by a restart, isn't retried. The invitation
-  itself is already in the inbox.
+  that fails, or is cut off by a restart, isn't retried. The message
+  itself is already in the inbox. Every push has the same text: the server
+  can't tell what a message is, and other people may see the screen.
 - **Push sending is limited** (`services/notificationService.ts`). Each user
   is notified one round at a time, and deliveries during a round share one
   round after it, so several invitations within moments show as one or two
