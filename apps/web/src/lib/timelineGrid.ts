@@ -68,14 +68,14 @@ export function lineLook(px: number): { width: number; shade: number } {
   };
 }
 
-function startOfUnit(date: Temporal.PlainDate, unit: CalendarUnit): Temporal.PlainDate {
+export function startOfUnit(date: Temporal.PlainDate, unit: CalendarUnit): Temporal.PlainDate {
   if (unit === "day") return date;
   if (unit === "month") return date.with({ day: 1 });
   const year = unit === "year" ? date.year : Math.floor(date.year / 10) * 10;
   return date.with({ year, month: 1, day: 1 });
 }
 
-const NEXT: Record<CalendarUnit, Temporal.DurationLike> = {
+export const NEXT: Record<CalendarUnit, Temporal.DurationLike> = {
   day: { days: 1 },
   month: { months: 1 },
   year: { years: 1 },

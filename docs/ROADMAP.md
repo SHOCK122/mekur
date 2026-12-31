@@ -925,6 +925,22 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       (`lib/timelineLayout.ts`), also after signing out, and never sent. On
       a phone, swiping the timeline moves through time, and swiping the
       times beside it scrolls the page.
+- [x] **Time columns** (#124) for the time, day, month and year open from
+      the right edge of vertical layouts (`lib/timeColumns.ts`,
+      `TimeColumns.tsx`). Moving the timeline with them, fades and
+      horizontal layouts are #125 to #127.
+      - Closed, there is a small triangle. A mouse within 44px of the edge
+        turns it into a handle, and a click there opens them. A finger or
+        the keyboard uses the triangle itself, a button of 24 by 48px.
+      - The times line up with the gridlines and take the place of their
+        labels. The other columns show what is in the middle of the view,
+        between two lines and in bold, with two before and after it.
+      - Which there are depends on how long a day is on screen: the time from
+        144px, the day from 4px, the month from 0.8px, and below that only
+        the year. The month in the middle says its year.
+      - Events and names keep at least 128px. When that leaves too little
+        room, as at 200% text on a phone, the day says its month instead.
+      - Whether they are open isn't remembered.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to
