@@ -149,6 +149,17 @@ describe("mergeChanges", () => {
     }
   });
 
+  it("refuses a deadline changed on both devices, and one next to a repeat", () => {
+    const paper = { ...dentist, deadline: "2026-08-07" };
+    for (const base of [paper, { title: "Paper", deadline: "2026-08-07" }]) {
+      expect(() => both(base, { deadline: "2026-08-08" }, { deadline: undefined })).toThrow("the deadline of this event");
+      expect(both(base, { title: "Essay" }, { deadline: "2026-08-08" })).toEqual({ ...base, title: "Essay", deadline: "2026-08-08" });
+    }
+    const { recurrence } = standup;
+    expect(() => both(dentist, { recurrence }, { deadline: "2026-08-08" })).toThrow(ChangedElsewhereError);
+    expect(() => both(dentist, { deadline: "2026-08-08" }, { recurrence })).toThrow(ChangedElsewhereError);
+  });
+
   it("refuses what no longer makes sense", () => {
     // The end set here is before the start set there.
     expect(() => both(dentist, { startTime: "2026-08-01T09:50:00.000Z" }, { endTime: "2026-08-01T09:30:00.000Z" })).toThrow(ChangedElsewhereError);

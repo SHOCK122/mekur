@@ -192,7 +192,7 @@ describe("in the schedule", () => {
 
   it("an event that loses its start goes to the goals, and back", async () => {
     await open({ title: "Spanish", startTime: new Date().toISOString() });
-    fireEvent.click(within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /Spanish/ }));
+    fireEvent.click(within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /, .*Spanish/ }));
     fireEvent.click(noTimeInPanel());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await form().findByText("Now one of your goals")).toBeInTheDocument();

@@ -1,0 +1,199 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Schedule } from "../src/components/Schedule.js";
+import { useEvents } from "../src/hooks/useEvents.js";
+import { createEvent } from "../src/lib/events.js";
+import { changeNesting, clearKeyringCache } from "../src/lib/keyring.js";
+import { saveSession, type Session } from "../src/lib/session.js";
+import { keyringServer } from "./keyringServer.js";
+import { testSession } from "./testSession.js";
+
+let session: Session;
+let ids: Record<string, string>;
+let server: ReturnType<typeof keyringServer>;
+const Harness = () => <Schedule session={session} data={useEvents(session)} />;
+async function show() {
+  const view = render(<Harness />);
+  await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
+  return view;
+}
+const put = (item: string, parent: string) => changeNesting(session, { kind: "under", id: ids[item]!, parent: ids[parent]! });
+
+beforeEach(async () => {
+  clearKeyringCache();
+  session = testSession();
+  saveSession(session);
+  server = keyringServer(session);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => server.fetch(url, init));
+  ids = {};
+  for (const title of ["Wake", "Teeth", "Eat"]) ids[title] = (await createEvent(session, { title })).id;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const goals = () => within(screen.getByRole("list", { name: "Goals" }));
+const under = (title: string) => {
+  const list = screen.queryByRole("list", { name: `Under ${title}` });
+  return list ? within(list).getAllByRole("listitem").map((item) => item.querySelector(".task-list-title")!.textContent) : null;
+};
+const arrange = (title: string) => {
+  fireEvent.click(goals().getByRole("button", { name: `Arrange ${title}` }));
+  return within(screen.getByRole("dialog", { name: `Arrange ${title}` }));
+};
+
+describe("nesting", () => {
+  it("puts an item under another from the list, moves it there and takes it out", async () => {
+    await show();
+    let dialog = arrange("Teeth");
+    fireEvent.click(dialog.getByRole("button", { name: "Put under" }));
+    expect(dialog.getByRole("status")).toHaveTextContent("Choose an item first.");
+    fireEvent.change(dialog.getByLabelText("Put under"), { target: { value: ids.Wake } });
+    fireEvent.click(dialog.getByRole("button", { name: "Put under" }));
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("Now under Wake."));
+    fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(under("Wake")).toEqual(["Teeth"]);
+    const row = goals().getByRole("button", { name: /^Teeth ?, level 2, ?under Wake$/ });
+    expect(row).toHaveFocus();
+
+    await put("Eat", "Wake");
+    dialog = arrange("Teeth");
+    fireEvent.click(dialog.getByRole("button", { name: "Take out" }));
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("Now on its own."));
+    expect(under("Wake")).toEqual(["Eat"]);
+  });
+
+  it("checks off one occurrence under another, and undoing it unfolds the way to its row", async () => {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    noon.setDate(noon.getDate() - 3);
+    const daily = { startTime: noon.toISOString(), recurrence: { freq: "DAILY" as const, interval: 1 } };
+    for (const title of ["Morning", "Stretch", "Shower"]) ids[title] = (await createEvent(session, { title, ...daily })).id;
+    await put("Stretch", "Morning");
+    await put("Shower", "Morning");
+    await show();
+    expect(under("Morning")).toEqual(["Stretch", "Shower"]);
+    const list = within(screen.getByRole("region", { name: /^Today/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: "Done: Stretch" }));
+    expect(under("Morning")).toEqual(["Shower"]);
+    fireEvent.click(list.getByRole("button", { name: "1 under Morning" }));
+    expect(under("Morning")).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "Undo: Stretch" }));
+    expect(under("Morning")).toEqual(["Stretch", "Shower"]);
+    expect(document.activeElement).toHaveTextContent(/Stretch.*under Morning/);
+  });
+
+  it("makes new goals under an item, one after another, with their place in one save", async () => {
+    await put("Teeth", "Wake");
+    await show();
+    const dialog = arrange("Wake");
+    const field = dialog.getByLabelText("New goal under this");
+    fireEvent.click(dialog.getByRole("button", { name: "Add under this" }));
+    expect(dialog.getByRole("status")).toHaveTextContent("Type a title first.");
+    const saves = () => server.requests.filter((r) => r.url === "/api/keyring" && r.method === "PUT").length;
+    const before = saves();
+    fireEvent.change(field, { target: { value: " Stretch " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("“Stretch” added."));
+    expect(saves()).toBe(before + 1);
+    expect(field).toHaveValue("");
+    fireEvent.change(field, { target: { value: "Shower" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Add under this" }));
+    await waitFor(() => expect(under("Wake")).toEqual(["Teeth", "Stretch", "Shower"]));
+  });
+
+  it("keeps a new goal when the item it was for goes at that moment", async () => {
+    await show();
+    const dialog = arrange("Wake");
+    server.beforeWrite = () => {
+      server.beforeWrite = () => {};
+      server.elsewhere((c) => ({ ...c, entries: c.entries.filter((e: { eventId: string }) => e.eventId !== ids.Wake) }));
+    };
+    fireEvent.change(dialog.getByLabelText("New goal under this"), { target: { value: "Stretch" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Add under this" }));
+    expect(await goals().findByRole("button", { name: "Stretch" })).toBeInTheDocument();
+    expect(goals().queryByRole("button", { name: "Wake" })).toBeNull();
+  });
+
+  it("offers no new goal under one at the last level", async () => {
+    for (const title of ["Four", "Five"]) ids[title] = (await createEvent(session, { title })).id;
+    const chain = ["Wake", "Teeth", "Eat", "Four", "Five"];
+    for (let i = 1; i < chain.length; i++) await put(chain[i]!, chain[i - 1]!);
+    await show();
+    const dialog = arrange("Five");
+    expect(dialog.queryByLabelText("New goal under this")).toBeNull();
+    expect(dialog.getByText(/at most 5 levels deep/)).toBeInTheDocument();
+  });
+
+  it("moves an item among those under the same one", async () => {
+    await put("Teeth", "Wake");
+    await put("Eat", "Wake");
+    await show();
+    expect(under("Wake")).toEqual(["Teeth", "Eat"]);
+    const dialog = arrange("Eat");
+    expect(dialog.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Teeth", "Eat"]);
+    fireEvent.click(dialog.getByRole("button", { name: "Move up" }));
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("Now 1 of 2."));
+    expect(under("Wake")).toEqual(["Eat", "Teeth"]);
+    fireEvent.click(dialog.getByRole("button", { name: "Move up" }));
+    expect(dialog.getByRole("status")).toHaveTextContent("Already the first.");
+  });
+
+  it("folds, remembers that here, and unfolds to put something in", async () => {
+    await put("Teeth", "Wake");
+    const view = await show();
+    const toggle = () => goals().getByRole("button", { name: "1 under Wake" });
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle());
+    expect(under("Wake")).toBeNull();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(toggle()).toHaveFocus();
+    view.unmount();
+    await show();
+    expect(under("Wake")).toBeNull();
+    const dialog = arrange("Eat");
+    fireEvent.change(dialog.getByLabelText("Put under"), { target: { value: ids.Wake } });
+    fireEvent.click(dialog.getByRole("button", { name: "Put under" }));
+    await waitFor(() => expect(under("Wake")).toEqual(["Teeth", "Eat"]));
+  });
+
+  it("the arrow keys go through what is inside, in the order of the page", async () => {
+    await put("Eat", "Wake");
+    await show();
+    const seen = [];
+    fireEvent.focus(goals().getByRole("button", { name: "Wake" }));
+    goals().getByRole("button", { name: "Wake" }).focus();
+    for (let i = 0; i < 3; i++) {
+      seen.push(document.activeElement!.querySelector(".task-list-title")!.textContent);
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    }
+    expect(seen).toEqual(["Wake", "Eat", "Teeth"]);
+  });
+
+  it("is in the details too, and doesn't offer what can't be", async () => {
+    await put("Teeth", "Wake");
+    await show();
+    fireEvent.click(goals().getByRole("button", { name: "Wake" }));
+    let panel = within(screen.getByRole("dialog", { name: "Edit Wake" }));
+    fireEvent.click(panel.getByRole("button", { name: /^Put under another item/ }));
+    const options = within(panel.getByLabelText("Put under")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Choose an item", "Eat"]);
+    fireEvent.click(panel.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(goals().getByRole("button", { name: /^Teeth/ }));
+    panel = within(screen.getByRole("dialog", { name: "Edit Teeth" }));
+    expect(panel.getByRole("button", { name: /^Under: Wake/ })).toBeInTheDocument();
+  });
+
+  it("deleting the one above keeps the items, and says so", async () => {
+    await put("Teeth", "Wake");
+    await put("Eat", "Wake");
+    await show();
+    fireEvent.click(goals().getByRole("button", { name: "Wake" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("“Wake” was removed. The 2 items under it are now on their own.")).toHaveAttribute("role", "status");
+    expect(goals().getAllByRole("listitem")).toHaveLength(2);
+    expect(under("Wake")).toBeNull();
+  });
+});

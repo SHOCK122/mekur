@@ -3,7 +3,7 @@ import { z } from "zod";
 import { SealedEnvelopeSchema } from "@schedule-app/shared";
 import type { InboxRepository } from "../repositories/inboxRepository.js";
 import type { UserRepository } from "../repositories/userRepository.js";
-import type { NotificationService } from "../services/notificationService.js";
+import { NEUTRAL_NOTIFICATION, type NotificationService } from "../services/notificationService.js";
 import { isValidUuid } from "../lib/params.js";
 
 const DeliverSchema = z.object({
@@ -40,14 +40,11 @@ export function registerInboxRoutes(
       // Delivery is the only point where the server legitimately knows a
       // specific recipient, so it is the only place a push can originate.
       // The payload stays generic -- the server cannot read the envelope
-      // and so cannot say what the invitation is for even if it wanted to.
+      // and so cannot say what the message is even if it wanted to.
       // Sent in the background: the message is already stored, so the
       // sender needn't wait for push services or hear about their errors.
       notifications
-        .notifyUser(parsed.data.recipientId, {
-          title: "New invitation",
-          body: "Someone shared an event with you.",
-        })
+        .notifyUser(parsed.data.recipientId, NEUTRAL_NOTIFICATION)
         .catch(() => {});
       return reply.code(204).send();
     });

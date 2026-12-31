@@ -60,7 +60,7 @@ const viewOnly = () =>
 
 const list = () => within(screen.getByRole("region", { name: /^Today/ }));
 const box = (title: string) => list().getByRole("checkbox", { name: `Done: ${title}` });
-const row = (title: string) => list().getByRole("button", { name: new RegExp(`${title}$`) });
+const row = (title: string) => list().getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}$`) });
 const note = () => list().getByRole("status");
 const doneToggle = () => list().queryByRole("button", { name: /Done \(/ });
 const doneList = () => within(list().getByRole("list", { name: "Done" }));
@@ -428,7 +428,7 @@ describe("what wasn't done on earlier days", () => {
     since(1);
     await open(task("Dentist", 14), { title: "Post", startTime: at(9, 8) }, { title: "Breakfast", startTime: at(8, 8), recurrence: daily });
     expect(await waitFor(() => row("Post"))).toHaveAccessibleName(/(Mar 8|8 Mar) ?, Post$/);
-    const breakfast = list().getByRole("button", { name: /Breakfast/ });
+    const breakfast = list().getByRole("button", { name: /^(?!Arrange ).*Breakfast/ });
     expect(breakfast).toHaveAccessibleName(/Breakfast\s*, 3 not done$/);
     expect(breakfast).toHaveTextContent("Breakfast ×3");
     expect(titles()).toEqual(["Post", "Breakfast", "Dentist"]);

@@ -25,7 +25,7 @@ async function add(page: Page, title: string, start: string, end?: string) {
 }
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
-const row = (page: Page, title: string) => list(page).getByRole("button", { name: title });
+const row = (page: Page, title: string) => list(page).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
 const titles = (page: Page) => list(page).locator(".task-list-title").allTextContents();
 
 test("today's list: order, keyboard, details, deleting and midnight", async ({ page }) => {
@@ -44,12 +44,15 @@ test("today's list: order, keyboard, details, deleting and midnight", async ({ p
   expect(await titles(page)).toEqual(["Pills", "Dentist", "Swimming"]);
   await expectAccessible(page, "the list");
 
-  // Tab: the list is one stop, just before the timeline.
+  // Tab: only one row can be reached, just before the timeline.
   await row(page, "Pills").focus();
   await page.keyboard.press("ArrowDown");
   await expect(row(page, "Dentist")).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(list(page).getByRole("button", { name: "Arrange Dentist" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Zoom out" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(row(page, "Dentist")).toBeFocused();
 

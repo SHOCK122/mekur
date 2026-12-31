@@ -141,7 +141,9 @@ export function expandOccurrences(
   let inside: Date[] = [];
   let until = rangeEnd;
   for (const one of series) {
-    const found = collectBounded(one, rangeStart, until, lookbackMs, isSkipped, isMoved);
+    const found = lookingBack(one, lookbackMs, (back) =>
+      collectBounded(one, rangeStart, until, lookbackMs, back, isSkipped, isMoved)
+    );
     inProgress.latest = later(inProgress.latest, found.inProgress.latest);
     inProgress.latestSkipped = later(inProgress.latestSkipped, found.inProgress.latestSkipped);
     inside = inside.length === 0 ? found.inside : inOrder([...inside, ...found.inside]).slice(0, MAX_OCCURRENCES_PER_EVENT);
@@ -1057,8 +1059,7 @@ export function withoutSkippedOccurrence(
 }
 
 /** Milliseconds in one repetition, for frequencies of fixed length.
- * Months and years vary, so they are excluded and handled by walking --
- * they are infrequent enough that walking is cheap. */
+ * Months and years vary (see advancedMonths). */
 const FIXED_PERIOD_MS: Partial<Record<RecurrenceRule["freq"], number>> = {
   MINUTELY: 60_000,
   HOURLY: 3_600_000,
@@ -1085,7 +1086,7 @@ function fixedPeriodMs(recurrence: RecurrenceRule): number | undefined {
  * BYDAY keeps its weekday pattern for the same reason.
  *
  * Months and years vary in length, so they are counted on the calendar (see
- * advancedMonths). With a `count` they are walked from the start.
+ * advancedMonths).
  *
  * A `count` limits the series as a whole, so then the start moves by whole
  * cycles (see Cycle) and the count drops by what they contained.
@@ -1099,8 +1100,8 @@ function advancedStart(
   const { count } = recurrence;
   const unchanged = { dtstart, count };
   const periodMs = fixedPeriodMs(recurrence);
-  if (periodMs === undefined && count === undefined) return advancedMonths(series, rangeStart.getTime() - lookbackMs);
-  if (periodMs === undefined || !cycle) return unchanged;
+  if (periodMs === undefined) return advancedMonths(series, rangeStart.getTime(), lookbackMs);
+  if (!cycle) return unchanged;
 
   const from = rangeStart.getTime() - Math.min(lookbackMs, IN_PROGRESS_LOOKBACK_PERIODS * periodMs);
   const behindBy = from - dtstart.getTime();
@@ -1121,14 +1122,15 @@ function advancedStart(
 }
 
 /** advancedStart for months and years: the rule from the first day of a
- * later month or year that the series falls in, before `from`. The date that
+ * later month or year that the series falls in, before the window. The date that
  * a plain rule takes from its start is then given in words, as rrule itself
  * fills it in. */
-function advancedMonths(
-  { dtstart, recurrence, ruleOptions }: SeriesRule,
-  from: number
-): Partial<ConstructorParameters<typeof RRule>[0]> {
-  const until = new Date(from);
+function advancedMonths(series: SeriesRule, rangeStart: number, lookbackMs: number): Partial<ConstructorParameters<typeof RRule>[0]> {
+  const { dtstart, recurrence, ruleOptions } = series;
+  const end = recurrence.count === undefined ? (ruleOptions?.until ?? undefined) : lastCounted(series);
+  // The last one of a series that has ended can go on for long after.
+  const latest = end && lookbackMs > 0 ? Math.min(rangeStart, end.getTime()) : rangeStart;
+  const until = new Date(latest - lookbackMs);
   const step = Math.max(1, recurrence.interval) * (recurrence.freq === "YEARLY" ? 12 : 1);
   const month = dtstart.getUTCMonth();
   const passed = (until.getUTCFullYear() - dtstart.getUTCFullYear()) * 12 + until.getUTCMonth() - month;
@@ -1137,9 +1139,10 @@ function advancedMonths(
   if (!(steps > 0)) return { dtstart };
   const start = new Date(startOfMonth(dtstart, recurrence.freq === "YEARLY" ? -month : 0));
   start.setUTCMonth(start.getUTCMonth() + steps * step);
-  if (ruleOptions?.bymonthday || ruleOptions?.byweekday) return { dtstart: start };
+  const advanced = { dtstart: start, ...(recurrence.count !== undefined && { count: undefined, until: end }) };
+  if (ruleOptions?.bymonthday || ruleOptions?.byweekday) return advanced;
   return {
-    dtstart: start,
+    ...advanced,
     bymonthday: dtstart.getUTCDate(),
     ...(recurrence.freq === "YEARLY" && !ruleOptions?.bymonth ? { bymonth: month + 1 } : {}),
   };
@@ -1152,6 +1155,39 @@ function startOfMonth(date: Date, months: number): number {
   first.setUTCDate(1);
   first.setUTCMonth(first.getUTCMonth() + months);
   return first.getTime();
+}
+
+/** The last day of each count, in ms, or null without one. */
+const lastCountedDays = new Map<string, number | null>();
+const LAST_COUNTED_LIMIT = 500;
+/** Something this rare is still being counted after the year 3000. */
+const LAST_COUNTED_TIME = Date.UTC(3000, 0);
+
+/** Where a monthly or yearly series ends that has a `count`, on the rule's
+ * clock: with that as its end, it can start anywhere. Counting takes a walk
+ * from its start, so the day is remembered. It is the same whatever the time
+ * of day. A count above MAX_CALENDAR_WALK, which the app never writes, is
+ * read as no limit, and so is one that ends after the year 3000. */
+function lastCounted({ ruleOptions, dtstart, recurrence }: SeriesRule): Date | undefined {
+  const { until, ...options } = ruleOptions ?? {};
+  const end = until ?? undefined;
+  if (recurrence.count! > MAX_CALENDAR_WALK) return end;
+  const startDay = Math.floor(dtstart.getTime() / DAY_MS) * DAY_MS;
+  const key = JSON.stringify([options, startDay]);
+  let day = lastCountedDays.get(key);
+  if (day === undefined) {
+    let last = Infinity;
+    new RRule({ ...options, dtstart: new Date(startDay) }).all((date) => {
+      last = date.getTime();
+      return last < LAST_COUNTED_TIME;
+    });
+    day = last < LAST_COUNTED_TIME ? last : null;
+    if (lastCountedDays.size >= LAST_COUNTED_LIMIT) lastCountedDays.clear();
+    lastCountedDays.set(key, day);
+  }
+  if (day === null) return end;
+  const last = new Date(day + dtstart.getTime() - startDay);
+  return end && end < last ? end : last;
 }
 
 /**
@@ -1201,6 +1237,31 @@ interface InProgress {
   latestSkipped: Date | null;
 }
 
+/** How far before the window a monthly or yearly occurrence that is still in
+ * progress is looked for at first, besides the period before that. */
+const FIRST_LOOKBACK_MS = 366 * DAY_MS;
+
+/**
+ * Runs `collect` for each look-back it takes to find what is in progress at
+ * the window's start, and returns its last answer. Only the latest is shown,
+ * so a long item doesn't need all that began within its length. Months and
+ * years can have wide gaps ("every 5 months, only in July") or a run of
+ * skipped ones, so when there is nothing yet, it looks further. That stays
+ * quick: a pattern with wide gaps has few dates. The rest is limited in
+ * advancedStart.
+ */
+function lookingBack<T extends { inProgress: { latest: Date | null } }>(
+  { cycle }: SeriesRule,
+  durationMs: number,
+  collect: (lookbackMs: number) => T
+): T {
+  if (cycle) return collect(durationMs);
+  for (let back = FIRST_LOOKBACK_MS; ; back *= 8) {
+    const found = collect(Math.min(back, durationMs));
+    if (found.inProgress.latest || back >= durationMs) return found;
+  }
+}
+
 /** Iterates the rule in chronological order and stops as soon as either the
  * window is exhausted or MAX_OCCURRENCES_PER_EVENT matches are found --
  * unlike RRule.between(), which always fully enumerates before returning,
@@ -1217,6 +1278,8 @@ function collectBounded(
   rangeStart: Date,
   rangeEnd: Date,
   durationMs: number,
+  /** How far before the window to start the rule (see lookingBack). */
+  lookbackMs: number,
   isSkipped: (date: Date) => boolean,
   /** Moved occurrences are left out entirely: they are shown where they
    * were moved to, so they neither appear here nor count as in progress. */
@@ -1229,7 +1292,7 @@ function collectBounded(
     // beginning. Without this, viewing an hour of a minutely series that
     // began years ago walks every intervening occurrence -- measured at
     // over two minutes for a single expansion.
-    ...advancedStart(series, toRule(rangeStart), durationMs),
+    ...advancedStart(series, toRule(rangeStart), lookbackMs),
   });
   const inside: Date[] = [];
   const inProgress: InProgress = { latest: null, latestSkipped: null };

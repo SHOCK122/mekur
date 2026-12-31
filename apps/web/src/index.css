@@ -205,6 +205,20 @@ button[aria-disabled="true"]:not(.header-link) {
   width: fit-content;
 }
 
+.folded-part {
+  min-width: 0;
+}
+
+.folded-part .repeat-toggle {
+  max-width: 100%;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.folded-part-summary {
+  color: var(--text);
+}
+
 .repeat-toggle:hover {
   background: none;
   color: var(--text);
@@ -233,6 +247,24 @@ button[aria-disabled="true"]:not(.header-link) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.6rem;
+}
+
+.deadline-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.6rem;
+}
+
+.deadline-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.deadline-fields p {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 /* Pattern names ("On the first Wednesday of February") are longer than a
@@ -491,6 +523,51 @@ button[aria-disabled="true"]:not(.header-link) {
   flex-basis: min(9rem, 100%);
 }
 
+.share-under,
+.share-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.share-under {
+  flex-basis: 100%;
+}
+
+.share-tags {
+  margin-bottom: 0.75rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border);
+}
+
+.share-under :is(p, ul),
+.share-tags :is(h4, p) {
+  margin: 0;
+}
+
+.share-under ul {
+  padding-inline-start: 1.75rem;
+}
+
+.share-under label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.share-under input {
+  flex: none;
+  width: auto;
+}
+
 .share-code-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;
@@ -608,18 +685,111 @@ button[aria-disabled="true"]:not(.header-link) {
   border-top: 1px solid var(--border);
 }
 
-.task-list li {
+.task-list-row {
   /* Rows out of sight cost nothing to draw. */
   content-visibility: auto;
   contain-intrinsic-height: auto 2.5rem;
 }
 
-.task-list li + li {
+.task-list li + li,
+.task-list li > ul {
   border-top: 1px solid var(--border);
 }
 
-.task-list li {
+.task-list-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Beside the checkbox. The buttons after it go on a line of their own when
+   the name would have less room than this. */
+.task-list .task-list-row > button:not(.task-list-side) {
+  flex: 1 1 min(8rem, 100% - max(2.25rem, 24px));
+}
+
+/* Each level a little further in, and no more on a phone with large text:
+   the names need the room. */
+.task-list li > ul {
+  margin-inline-start: min(1rem, 16px);
+  border-inline-start: 2px solid var(--border);
+}
+
+.task-list .task-list-row .task-list-side {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: max(2rem, 24px);
+  min-height: max(2rem, 24px);
+  padding: 0 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.task-list-dots {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+
+.freed-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.freed-note:not(:empty) {
+  margin-top: 0.5rem;
+}
+
+.arrange-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.nesting-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.nesting-fields p {
+  margin: 0;
+}
+
+.nesting-fields ol {
+  max-height: 10rem;
+  margin: 0;
+  padding-inline-start: 1.75rem;
+  overflow-y: auto;
+}
+
+.nesting-actions,
+.nesting-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1rem;
+}
+
+.nesting-actions [aria-disabled="true"] {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.nesting-choice label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.nesting-choice :is(select, input) {
+  width: 100%;
+  min-width: 0;
 }
 
 /* All of it can be clicked. As wide without a checkbox, so that names line
@@ -701,6 +871,362 @@ button[aria-disabled="true"]:not(.header-link) {
   flex: 0 1 10.5rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.task-list-due {
+  /* On a line of its own, under the title. */
+  flex: 1 0 100%;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.task-list-tags {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+}
+
+.tag {
+  max-width: 100%;
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.tag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tag-filter {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.tag-filter fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.1rem;
+  min-width: 0;
+  max-height: 9.5rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+}
+
+.tag-filter legend {
+  float: left;
+  padding: 0;
+  line-height: max(24px, 1.7rem);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.tag-filter-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.tag-filter-choice label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.tag-filter-choice label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-filter-choice input {
+  flex: none;
+}
+
+.tag-filter-choice .header-link {
+  flex: none;
+  min-width: 24px;
+}
+
+.tag-filter-none {
+  font-style: italic;
+}
+
+.tag-filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.tag-filter-note p {
+  margin: 0;
+}
+
+.tag-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tag-picker legend {
+  margin-bottom: 0.3rem;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.tag-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  max-height: 10rem;
+  margin-bottom: 0.5rem;
+  overflow-y: auto;
+}
+
+.tag-choices label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.tag-choices span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-choices input {
+  flex: none;
+}
+
+.tag-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tag-new input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+/* Less than the button that saves. */
+.tag-new button {
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid currentColor;
+}
+
+.tag-new button:hover {
+  background: var(--bg);
+}
+
+.tag-manager h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.tag-manager > p {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.tag-manager ul {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-manager li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tag-manager-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-manager li form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.tag-manager li input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.lists {
+  margin-block: 1.25rem;
+}
+
+.lists > h2,
+.list-panel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.lists > ul,
+.list-panel ul {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.lists > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lists > ul > li {
+  max-width: 100%;
+}
+
+.lists > ul button {
+  max-width: 100%;
+  padding: 0.45rem 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--text-muted);
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.lists-count {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.list-new,
+.list-actions,
+.list-said,
+.list-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.list-new {
+  max-width: 28rem;
+}
+
+.lists > .list-problem {
+  margin-block-end: 0.75rem;
+}
+
+.list-problem p,
+.list-problem ul {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-new input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.list-panel :is(h2, ul, p) {
+  margin: 0;
+}
+
+.list-panel li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.list-panel li > form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.list-panel li > label {
+  display: flex;
+  flex: 1 1 9rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.list-panel .header-link {
+  min-width: 2.5rem;
+}
+
+.list-panel li input[type="checkbox"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+
+.list-entry-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.is-ticked .list-entry-text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.list-actions [aria-disabled="true"].header-link {
+  color: var(--text-muted);
+  text-decoration: none;
 }
 
 .task-list-title {
@@ -1152,6 +1678,14 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-inline-end: 0.2rem;
 }
 
+.due-mark {
+  width: 0.8em;
+  height: 0.96em;
+  margin-inline-end: 0.25rem;
+  vertical-align: -0.1em;
+  fill: currentColor;
+}
+
 /* An em-square hit target for events with no readable label. */
 .event-modal-square {
   display: inline-block;
@@ -1350,10 +1884,18 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 /* The name anchors to the START edge, which flips with the layout. */
-.timeline-horizontal.direction-reverse .event-modal-label {
+.timeline-horizontal.direction-reverse .event-modal-label,
+.timeline-horizontal .event-modal-due .event-modal-label {
   left: auto;
   right: 0;
   text-align: right;
+}
+
+/* The name of a deadline is before it in time. */
+.timeline-horizontal.direction-reverse .event-modal-due .event-modal-label {
+  left: 0;
+  right: auto;
+  text-align: left;
 }
 
 /* ---- Names beside a vertical timeline ---- */

@@ -1,6 +1,7 @@
 import type { DecryptedEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { occurrenceKey } from "./occurrenceKeys.js";
+import type { List } from "./lists.js";
 import { archivesFor, stateIn, type Archive, type StateFile } from "./stateFile.js";
 
 /**
@@ -73,4 +74,10 @@ export function doneLookup(checkoffs: Checkoffs, need: (archives: Archive[]) => 
     }
     return done;
   };
+}
+
+/** The ids of the entries of a list that this person has ticked. */
+export function tickedIn({ file, older }: Checkoffs, list: List): Set<string> {
+  const isTicked = ({ id }: { id: string }) => stateIn(file, itemKey(list.id), id, undefined, older) === "done";
+  return new Set(list.entries.filter(isTicked).map(({ id }) => id));
 }

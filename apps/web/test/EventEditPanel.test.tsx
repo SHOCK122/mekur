@@ -27,6 +27,9 @@ function handlers() {
   };
 }
 
+/** What a date field holds for an instant, whatever the time zone here. */
+const local = (iso: string) => toLocalInput(new Date(iso));
+
 describe("EventEditPanel", () => {
   it("opens as a labelled dialog with the event's current values", async () => {
     render(
@@ -101,7 +104,7 @@ describe("EventEditPanel", () => {
       render(
         <EventEditPanel {...handlers()} event={makeEvent({ endTime: undefined, continuous: true })} onSave={onSave} />
       );
-      fireEvent.change(screen.getByLabelText(/ends/i), { target: { value: "2026-08-01T10:00" } });
+      fireEvent.change(screen.getByLabelText(/ends/i), { target: { value: local("2026-08-01T10:00:00.000Z") } });
       await user.click(screen.getByRole("button", { name: /^save$/i }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
       const changes = onSave.mock.calls[0]![0];
@@ -134,7 +137,7 @@ describe("EventEditPanel", () => {
 
     // In one go: focus moves to the title just after opening, which can cut
     // typing short.
-    fireEvent.change(screen.getByLabelText(/ends/i), { target: { value: "2026-08-01T08:00" } });
+    fireEvent.change(screen.getByLabelText(/ends/i), { target: { value: local("2026-08-01T08:00:00.000Z") } });
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/must be after/i);
@@ -252,7 +255,7 @@ describe("EventEditPanel", () => {
   });
 
   it.each([
-    ["an earlier end of the repeat", /repeat until/i, "2026-07-31"],
+    ["an earlier end of the repeat", /repeat until/i, local("2026-07-31T09:00:00.000Z").slice(0, 10)],
     ["a start after the end of the repeat", /starts/i, "2026-08-20T09:00"],
   ])("refuses %s", async (_name, field, value) => {
     const onSave = vi.fn();
@@ -267,7 +270,12 @@ describe("EventEditPanel", () => {
   it("keeps weekdays it doesn't expose when the interval changes", async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const user = userEvent.setup();
-    const event = makeEvent({ recurrence: { freq: "WEEKLY", interval: 1, byDay: ["MO", "WE"] } });
+    // At an hour that is on the same day here and in UTC: only then does the
+    // rule get this device's time zone, as its days stay the same.
+    const early = new Date(2026, 7, 1).getTimezoneOffset() <= 0;
+    const startTime = new Date(2026, 7, 1, early ? 15 : 5).toISOString();
+    const recurrence = { freq: "WEEKLY" as const, interval: 1, byDay: ["MO" as const, "WE" as const] };
+    const event = makeEvent({ startTime, endTime: undefined, recurrence });
     render(<EventEditPanel {...handlers()} event={event} onSave={onSave} />);
     await user.clear(screen.getByLabelText(/repeat interval/i));
     await user.type(screen.getByLabelText(/repeat interval/i), "3");
@@ -301,7 +309,9 @@ describe("EventEditPanel", () => {
     const recurrence = { freq: "DAILY" as const, interval: 1, until: "2026-08-02T23:00:00.000Z" };
     const event = makeEvent({ recurrence, skippedOccurrences: ["2026-08-01T09:00:00.000Z"] });
     render(<EventEditPanel {...handlers()} event={event} onSave={onSave} />);
-    fireEvent.change(screen.getByLabelText(/repeat until/i), { target: { value: "2026-08-01" } });
+    fireEvent.change(screen.getByLabelText(/repeat until/i), {
+      target: { value: local("2026-08-01T09:00:00.000Z").slice(0, 10) },
+    });
     await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/every occurrence is skipped/i);
     expect(onSave).not.toHaveBeenCalled();
@@ -368,10 +378,10 @@ describe("EventEditPanel", () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const user = userEvent.setup();
     render(<EventEditPanel {...handlers()} event={makeEvent({ startTime: "2026-08-01T09:00:42.000Z" })} onSave={onSave} />);
-    fireEvent.change(screen.getByLabelText(/starts/i), { target: { value: "2026-08-01T08:15" } });
+    fireEvent.change(screen.getByLabelText(/starts/i), { target: { value: local("2026-08-01T08:15:00.000Z") } });
     await user.click(screen.getByRole("button", { name: /^save$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(onSave.mock.calls[0]![0].startTime).toBe(new Date("2026-08-01T08:15").toISOString());
+    expect(onSave.mock.calls[0]![0].startTime).toBe("2026-08-01T08:15:00.000Z");
   });
 
   describe("monthly and yearly patterns", () => {
@@ -492,8 +502,6 @@ describe("EventEditPanel", () => {
   describe("changing only one occurrence", () => {
     const series = makeEvent({ recurrence: { freq: "DAILY", interval: 1 } });
     const wednesday = new Date("2026-08-05T09:00:00.000Z");
-    const local = (iso: string) => toLocalInput(new Date(iso));
-
     it("is offered only for an occurrence of a series this account can edit", () => {
       const { unmount } = render(<EventEditPanel {...handlers()} event={makeEvent()} occurrence={wednesday} />);
       expect(screen.queryByRole("radio", { name: /only this one/i })).not.toBeInTheDocument();

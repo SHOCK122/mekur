@@ -159,6 +159,27 @@ Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
 
 Releases and deploys stay with the owner.
 
+**The "Reviewed" check** compares a PR's labels with the rules above and
+says which label is missing (`.github/workflows/review-gate.yml`):
+
+- **Builder and Dependabot PRs** pass with `guardian-ok` and `security-ok`,
+  plus `ready-for-owner` if they are labelled `needs-human`.
+- **All other PRs** pass with `outside-review-ok`. The reviewer adds it
+  along with their review comment. Whoever opened the PR never adds it.
+- `changes-requested` fails any PR.
+- A new commit, or reopening the PR, removes `outside-review-ok`, so the
+  PR needs another review. The builder still clears the other review labels
+  itself.
+
+The check fails until the PR is reviewed, so it isn't part of "CI is
+green": don't wait for it before reviewing.
+
+It catches mistakes, not a deliberate bypass: everyone shares one GitHub
+account, so it can't tell who added a label. *Planned: it doesn't block
+merging until the owner makes "Reviewed" a required status check on
+`main`. Before that, the coordinator's instructions need to mention
+`outside-review-ok`, and open PRs need the right labels.*
+
 **After the MVP (planned):** PRs go into a branch for each major upgrade,
 and the whole branch is merged into `main` at once. See the issue "Switch
 to upgrade branches after the MVP".
@@ -285,6 +306,7 @@ When an agent turns exported user feedback into an issue or a comment:
 | `ready-for-owner` | On a PR: review is done, no blocking findings or open owner decisions, CI green. Ready to merge; see "Who merges". |
 | `guardian-ok` | On a PR: the guardian reviewer approved it. |
 | `security-ok` | On a PR: the security reviewer approved it. |
+| `outside-review-ok` | On a PR not from the builder or Dependabot: independently reviewed at the latest commit. Never added by whoever opened the PR. A new commit removes it. |
 | `changes-requested` | On a PR: a reviewer asked for changes. The builder fixes them and clears the review labels. |
 
 To get something built: open an issue with the "Task for the builder" or

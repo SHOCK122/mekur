@@ -35,6 +35,9 @@ const FIELD_NAMES: Partial<Record<keyof EventContent, string>> = {
   location: "location",
   startTime: "start",
   endTime: "end",
+  deadline: "deadline",
+  tags: "shared tags",
+  entries: "entries",
   recurrence: "repeat",
   important: "importance",
   continuous: "“Continuous” setting",
@@ -159,6 +162,11 @@ function timesChangedApart(base: Scheduled, changes: Partial<EventContent>, late
   return !same(times(base), times(mine)) || !same(times(base), times(latest));
 }
 
+/** One device gave it a repeat and the other a deadline. */
+function checkDeadline(result: EventContent) {
+  if (result.deadline && result.recurrence) throw new ChangedElsewhereError();
+}
+
 /**
  * mergeChanges for when the item has no start on one of the two devices, or
  * loses it. Nothing can follow a start then, so a field changed on both is
@@ -180,6 +188,7 @@ function mergeWithoutStart(
     if (!equal(field, base[field], latest[field]) && !equal(field, merged[field], latest[field])) throw bothChanged(field);
   }
   const result = { ...latest, ...merged };
+  checkDeadline(result);
   if (!hasStart(result)) {
     if (START_FIELDS.some((field) => result[field])) throw new ChangedElsewhereError();
   } else if (
@@ -310,6 +319,7 @@ export function mergeChanges(
     if ("endTime" in changes || !sameTime(endTime, latest.endTime)) merged.endTime = endTime;
   }
   let result = { ...latest, ...merged, startTime: merged.startTime ?? latest.startTime };
+  checkDeadline(result);
   if ("startTime" in changes || "endTime" in changes) {
     if (validateTimes(result.startTime, result.endTime)) throw new ChangedElsewhereError();
   }

@@ -18,18 +18,27 @@ export function localDay(now: Date): Day {
   return { start: midnight(0), end: midnight(1) };
 }
 
-/** One row of the list. Later issues add kinds: groups, children. */
+/** One row of the list. */
 export type ListRow = TaskRow | GoalRow | DoneRow;
 
 interface RowBase {
   key: string;
   eventId: string;
   title: string;
+  deadline?: string;
   /** Whether this person can check it off. */
   mayCheck: boolean;
+  /** The item it is under (nesting.ts). `direct` if its row is inside that
+   * one's. */
+  under?: { title: string; direct: boolean };
+  /** The rows of what is under it. */
+  children?: ListRow[];
 }
 
-/** Something with no time. Its key is the same as for a task that doesn't
+/** The rows with what is under them, in the order of the page. */
+export const rowsIn = (rows: ListRow[]): ListRow[] => rows.flatMap((row) => [row, ...rowsIn(row.children ?? [])]);
+
+/** Something with no start; it may have a deadline. Its key is the same as for a task that doesn't
  * repeat, so that an item which gets a start, or loses it, is still the same
  * row. */
 export interface GoalRow extends RowBase {
@@ -76,6 +85,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
         eventId: event.id,
         recurrenceId,
         title: event.title,
+        deadline: event.deadline,
         mayCheck: event.canEdit,
         start,
         end,
@@ -212,7 +222,7 @@ export function countText(count: number): { short: string; words: string } {
   return { short: `×${most ? `${MAX_MISSED}+` : count}`, words: `${most ? `more than ${MAX_MISSED}` : count} not done` };
 }
 
-/** What has no time, in the order it was added. */
+/** What has no start, in the order it was added. */
 export function goalRows(events: DecryptedEvent[]): GoalRow[] {
   return events
     .filter((event) => !hasStart(event))
@@ -250,6 +260,7 @@ export function doneRows(events: DecryptedEvent[], occurrences: TaskRow[] = []):
 const rowBase = (event: DecryptedEvent) => ({
   eventId: event.id,
   title: event.title,
+  deadline: event.deadline,
   mayCheck: event.canEdit,
 });
 

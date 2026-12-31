@@ -61,11 +61,12 @@ import {
   type TimelineChange,
 } from "../lib/timelineInteraction.js";
 import type { EventContent } from "@schedule-app/shared";
-import type { ScheduledEvent } from "../lib/events.js";
+import { changesToSave, dueDaysLater, nearestDueDay, type TimelineItem } from "../lib/deadline.js";
 
 /** The smallest lane size. Lanes grow past it when the text is larger
  * (see `laneSizeFor`). */
 const MIN_LANE_SIZE = 28;
+const DAY_MS = 86_400_000;
 /** Space kept between the end of one label and the next label in the
  * same lane, so two names never run together even when they'd only
  * touch. */
@@ -111,8 +112,7 @@ export interface TimelineHandle {
 
 interface TimelineProps {
   ref?: Ref<TimelineHandle>;
-  /** Only what has a start. */
-  events: ScheduledEvent[];
+  events: TimelineItem[];
   /** What is done stays where it is, and looks it. */
   isDone?: DoneLookup;
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
@@ -146,7 +146,7 @@ interface DragState {
    * which is the one that stays under the pointer. Null when the drag
    * changes one occurrence, and for a series with several times of day,
    * whose changes say so themselves (TimelineChange.grabbed). */
-  picked: { series: ScheduledEvent; occurrence: Date } | null;
+  picked: { series: TimelineItem; occurrence: Date } | null;
   /** Preview of the change, applied visually before it is saved so the
    * drag feels immediate rather than waiting on a round trip. */
   preview: TimelineChange | null;
@@ -230,21 +230,21 @@ function editsText(target: EventTarget): boolean {
 }
 
 /** An event including any change still being saved. */
-function withInFlight<T extends ScheduledEvent>(event: T, saving: ReadonlyMap<string, Saving>): T {
+function withInFlight<T extends TimelineItem>(event: T, saving: ReadonlyMap<string, Saving>): T {
   const inFlight = saving.get(event.id)?.fields;
   return inFlight ? { ...event, ...inFlight } : event;
 }
 
 /** What a change applies to, in words, for labels and announcements:
  * the event, or one moved occurrence of it. */
-function targetName(event: ScheduledEvent, occurrence: Date | null): string {
+function targetName(event: TimelineItem, occurrence: Date | null): string {
   const title = event.title?.trim() || "untitled event";
   return occurrence ? `this occurrence of ${title}` : title;
 }
 
 /** What a drag or nudge of `grabbed` starts from in a series with several
  * times of day: that occurrence's own times. */
-function grabbing(series: ScheduledEvent, grabbed: Date): TimelineChange {
+function grabbing(series: TimelineItem, grabbed: Date): TimelineChange {
   return { ...occurrenceTimes({ ...series, occurrenceOverrides: undefined }, grabbed), grabbed: grabbed.toISOString() };
 }
 
@@ -257,8 +257,8 @@ function capitalise(text: string): string {
  * rather than by event. */
 const NOTHING_DONE: DoneLookup = () => false;
 
-function labelKey(event: { title?: string; important?: boolean }, done: boolean): string {
-  return `${done ? "+" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
+function labelKey(event: { title?: string; important?: boolean; due?: string }, done: boolean): string {
+  return `${done ? "+" : ""}${event.due ? "@" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
 }
 
 /** The room for a check mark on an occurrence without a name. */
@@ -338,6 +338,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
   const movedKeysHelpId = useId();
   const momentHelpId = useId();
   const continuousHelpId = useId();
+  const dueKeysHelpId = useId();
   /** Labels' measured sizes, by `labelKey`. Labels not measured yet (not
    * rendered yet, or no layout, as in jsdom) use an estimate. */
   const [measuredLabels, setMeasuredLabels] = useState<ReadonlyMap<string, LabelSize>>(new Map());
@@ -403,9 +404,9 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     Math.max(1, timeAxisSize(orientation, { ...viewportSize, laneSize: MIN_LANE_SIZE }));
   const vertical = orientation.axis === "vertical";
   const labelGapMs = (vertical ? TARGET_GAP_PX : LABEL_GAP_PX) * msPerPx;
-  const labelSize = (event: ScheduledEvent, done: boolean): LabelSize =>
+  const labelSize = (event: TimelineItem, done: boolean): LabelSize =>
     measuredLabels.get(labelKey(event, done)) ??
-    estimateLabelSize(event.title, Boolean(event.important), fontPx, done);
+    estimateLabelSize(event.title, Boolean(event.important), fontPx, done, Boolean(event.due));
 
   const placements = useMemo(() => {
     const withPreview = events.map((saved) => {
@@ -445,12 +446,16 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         // edge of the view.
         const endMs = seriesEndMs(occurrences, event.continuous);
 
-        // The name sits on the first visible occurrence, at `startMs`. In
+        // The name sits on the first visible occurrence, from `startMs`. In
         // a vertical layout it is beside the timeline, and only the event
         // itself needs room.
         const label = vertical ? { along: MIN_TARGET_PX, across: MIN_TARGET_PX } : labelSize(event, isDone(event, occurrences[0]!.recurrenceId));
         const labelMs = label.along * msPerPx;
-        return { id: event.id, event, occurrences, startMs, endMs, rank: rank!, labelMs, label };
+        // The name of a deadline is before it, so that at the end of a day it
+        // is in that day. With no room there it begins where the view does.
+        const from = event.due && !vertical ? Math.max(viewStart.getTime(), startMs - labelMs) : startMs;
+        const labelShift = event.due && !vertical ? (from + labelMs - startMs) / msPerPx : 0;
+        return { id: event.id, event, occurrences, startMs: from, endMs, rank: rank!, labelMs, label, labelShift };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
@@ -719,7 +724,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
 
   function beginDrag(
     e: React.PointerEvent,
-    event: ScheduledEvent,
+    event: TimelineItem,
     mode: DragMode,
     { recurrenceId, moved }: Occurrence
   ) {
@@ -839,7 +844,10 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
       return;
     }
 
-    const moved = underPointer(moveEvent(drag.original, deltaMs));
+    const asked = moveEvent(drag.original, deltaMs);
+    const moved = underPointer(
+      picked?.series.due === "day" ? { ...asked, startTime: nearestDueDay(asked.startTime) } : asked
+    );
     // Moving also re-ranks if the pointer crossed into another lane:
     // dragging away from the base means higher priority.
     // Measured against the canvas, not the viewport: when the stack is
@@ -908,7 +916,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
   /** The times a drag or nudge starts from: the series', or one
    * occurrence's, including any change still being saved. */
   function latestTimes(
-    event: ScheduledEvent,
+    event: TimelineItem,
     occurrence: Date | null
   ): { startTime: string; endTime?: string } {
     const latest = withInFlight(event, savingRef.current);
@@ -985,6 +993,9 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
   ): Promise<unknown> {
     const inFlight = savingRef.current.get(eventId)?.fields;
     const changes: Partial<EventContent> = { ...inFlight, ...fields };
+    // Settled now: another device may give it a start before this is sent.
+    const item = events.find((e) => e.id === eventId);
+    const toSave = item ? changesToSave(item, changes) : changes;
     const token = {};
     updateSaving(new Map(savingRef.current).set(eventId, { fields: changes, token }));
     const fail = () => {
@@ -992,7 +1003,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
       onFailure?.();
     };
     const done = saveChain.current
-      .then(() => onChangeRef.current?.(eventId, changes))
+      .then(() => onChangeRef.current?.(eventId, toSave))
       .then((result) => {
         if (result === false) fail();
         else onSuccess?.();
@@ -1082,7 +1093,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
 
   /** Opens an event, first waiting for any of its changes still being
    * saved so the editor doesn't start from (and save back) stale times. */
-  async function openEvent(event: ScheduledEvent, origin: DOMRect, occurrenceStart: Date) {
+  async function openEvent(event: TimelineItem, origin: DOMRect, occurrenceStart: Date) {
     commitNudge();
     if (savingRef.current.has(event.id)) await saveChain.current;
     onEditEvent(event.id, origin, occurrenceStart);
@@ -1095,7 +1106,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
    * are announced, and are saved together once the keys go quiet.
    */
   /** A click on an event, on its name or on the event itself. */
-  function handleEventClick(e: React.MouseEvent<HTMLElement>, event: ScheduledEvent, occurrence: Occurrence) {
+  function handleEventClick(e: React.MouseEvent<HTMLElement>, event: TimelineItem, occurrence: Occurrence) {
     // `detail` is 0 for a click made with the keyboard.
     if (e.detail > 0 && draggedRef.current) return;
     // Starting a drag cancels the press's default action, which includes
@@ -1110,7 +1121,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     void openEvent(event, e.currentTarget.getBoundingClientRect(), occurrence.recurrenceId);
   }
 
-  function handleEventKeyDown(e: React.KeyboardEvent, event: ScheduledEvent, labelled: Occurrence) {
+  function handleEventKeyDown(e: React.KeyboardEvent, event: TimelineItem, labelled: Occurrence) {
     if (!event.canEdit || !onChangeEvent) return;
     const adjustment = keyboardAdjustment(e.key, e, orientation);
     if (!adjustment) return;
@@ -1240,7 +1251,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
    * series. Null when there was nothing to do. */
   function applyAdjustment(
     adjustment: KeyboardAdjustment,
-    event: ScheduledEvent,
+    event: TimelineItem,
     name: string,
     seriesName: string,
     current: TimelineChange,
@@ -1248,15 +1259,14 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     daysAfter: (change: TimelineChange) => string
   ): { asked: TimelineChange; change: TimelineChange } | null {
     const stepMs = keyboardStepMs(spanSeconds * 1000);
+    const day = event.due === "day";
     const format = (iso: string) =>
       new Date(iso).toLocaleString(undefined, {
         // The date matters too: at week or month zoom a press moves days.
         weekday: "short",
         month: "short",
         day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        ...(stepMs < 60_000 ? { second: "2-digit" } : {}),
+        ...(day ? {} : { hour: "numeric", minute: "2-digit", ...(stepMs < 60_000 ? { second: "2-digit" } : {}) }),
       });
 
     if (adjustment.kind === "rank") {
@@ -1282,6 +1292,18 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     }
 
     const delta = adjustment.direction * stepMs;
+    if (event.due) {
+      if (adjustment.kind === "resize") {
+        setAnnouncement(`${capitalise(name)} is a deadline and has no start or end.`);
+        return null;
+      }
+      const startTime = day
+        ? dueDaysLater(current.startTime, Math.trunc(delta / DAY_MS) || adjustment.direction)
+        : moveEvent(current, delta).startTime;
+      setAnnouncement(`${capitalise(name)} is now due ${format(startTime)}.`);
+      const change = { ...current, startTime };
+      return { asked: change, change };
+    }
     if (adjustment.kind === "move") {
       const stepped = moveEvent(current, delta);
       const asked = { ...current, startTime: stepped.startTime, endTime: stepped.endTime ?? undefined };
@@ -1324,6 +1346,9 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     `This occurrence was moved. Arrow keys: ${laterKey} or ${earlierKey} moves only this ` +
     `occurrence later or earlier; with Shift, changes its end; with Alt and Shift, its start. ` +
     `${awayKey} or ${towardKey} raises or lowers the whole series' priority.`;
+  const dueKeysHelp =
+    `Arrow keys: ${laterKey} or ${earlierKey} moves the deadline later or earlier. ` +
+    `${awayKey} or ${towardKey} raises or lowers its priority.`;
 
   /**
    * Continuous zoom on the wheel: scrolling up zooms in, down zooms out.
@@ -1353,7 +1378,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
 
   /** An event's name, on its first occurrence in view: what is clicked,
    * focused and read out for the whole series. */
-  function renderName(event: ScheduledEvent, occurrence: Occurrence) {
+  function renderName(event: TimelineItem, occurrence: Occurrence, shift = 0) {
     const shape = occurrenceShape(occurrence.end, event.continuous);
     const done = isDone(event, occurrence.recurrenceId);
     // The key help describes what the arrow keys will change, which is kept
@@ -1366,13 +1391,16 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         className={`event-modal-label${done ? " event-label-done" : ""}`}
         data-label-key={labelKey(event, done)}
         data-event-id={event.id}
+        style={shift > 0 ? { [orientation.direction === "forward" ? "right" : "left"]: -shift } : undefined}
         aria-describedby={
           [
-            shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,
+            event.due ? null : shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,
             event.canEdit && onChangeEvent
               ? keysMoveOccurrence
                 ? movedKeysHelpId
-                : keysHelpId
+                : event.due
+                  ? dueKeysHelpId
+                  : keysHelpId
               : null,
           ]
             .filter(Boolean)
@@ -1400,6 +1428,15 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
             <span aria-hidden="true" className="done-mark">
               &#10003;
             </span>
+          </>
+        )}
+        {event.due && (
+          <>
+            <span className="visually-hidden">Due: </span>
+            {/* An hourglass. Drawn, as not every font has one. */}
+            <svg className="due-mark" viewBox="0 0 10 12" aria-hidden="true">
+              <path d="M0 0H10V1.6H9.2C9.2 4 7.3 5.2 6.2 6C7.3 6.8 9.2 8 9.2 10.4H10V12H0V10.4H.8C.8 8 2.7 6.8 3.8 6C2.7 5.2.8 4 .8 1.6H0Z" />
+            </svg>
           </>
         )}
         {event.important && (
@@ -1485,6 +1522,9 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
       </p>
       <p id={movedKeysHelpId} className="visually-hidden">
         {movedKeysHelp}
+      </p>
+      <p id={dueKeysHelpId} className="visually-hidden">
+        {dueKeysHelp}
       </p>
       {/* Read with an item's name: a moment is drawn as a line and a
           continuous item as a bar fading out, and these say the same in
@@ -1756,7 +1796,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                         key={`${event.id}-${index}`}
                         className={`event-modal${openEnded ? " event-modal-open-ended" : ""}${
                           shape === "moment" ? " event-modal-moment" : ""
-                        }${
+                        }${event.due ? " event-modal-due" : ""}${
                           event.important ? " event-modal-important" : ""
                         }${done ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
                         style={{
@@ -1824,7 +1864,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                             &#10003;
                           </span>
                         )}
-                        {isFirst && !vertical && renderName(event, occurrence)}
+                        {isFirst && !vertical && renderName(event, occurrence, item.labelShift)}
                       </div>
                     );
                   })}
