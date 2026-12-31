@@ -163,19 +163,29 @@ export interface EntryChecks {
  * Adds an event. For one already held, what works is never replaced: the
  * new values fill in what is missing, and replace only what `checks` says
  * no longer works. Without `checks`, everything held is taken to work.
- * `tags` are for one that is new here, saved in the same write.
+ * `tags` and `parent`, the item to put it under, are for one that is new
+ * here, saved in the same write.
  */
 export async function addKeyringEntry(
   session: Session,
   entry: Omit<KeyringEntry, "addedAt">,
   checks?: EntryChecks,
-  tags?: TagChange
+  tags?: TagChange,
+  parent?: string
 ): Promise<void> {
   await mutateKeyring(session, async (entries) => {
     const existing = entries.find((e) => isEntryFor(e, entry.eventId));
     if (!existing) {
       const added = [...entries, { ...entry, addedAt: new Date().toISOString() }];
-      return tags ? withItemTags(added, entry.eventId, tags) : added;
+      const tagged = tags ? withItemTags(added, entry.eventId, tags) : added;
+      if (parent === undefined) return tagged;
+      try {
+        return withNesting(tagged, { kind: "under", id: entry.eventId, parent });
+      } catch {
+        // Another device removed or moved that one. Without its entry, the
+        // new item would be lost, so it is on its own then.
+        return tagged;
+      }
     }
 
     const merged = { ...existing };

@@ -1,4 +1,4 @@
-import { MAX_SHARED_TAGS, START_FIELDS, type EventContent, type OccurrenceOverride } from "@schedule-app/shared";
+import { MAX_SHARED_TAGS, START_FIELDS, type EventContent, type ListEntry, type OccurrenceOverride } from "@schedule-app/shared";
 import { isDeadline } from "./deadline.js";
 import { readableRule } from "./recurrence.js";
 import { isTagName } from "./tags.js";
@@ -56,7 +56,19 @@ function isOverride(value: unknown): value is OccurrenceOverride {
 /** The items of a list that can be used. The same list when all can. */
 function usable<T>(value: unknown, check: (item: unknown) => item is T): T[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  return value.every(check) ? value : value.filter(check);
+  const items = value.filter(check);
+  return items.length === value.length ? value : items;
+}
+
+/** The entries of a list that can be used. Of two with one id, the first. */
+function usableEntries(value: unknown): ListEntry[] | undefined {
+  const ids = new Set<string>();
+  return usable(value, (entry): entry is ListEntry => {
+    if (!isObject(entry) || !isString(entry.id) || !/^.{1,64}$/s.test(entry.id) || !isString(entry.text)) return false;
+    if (ids.has(entry.id)) return false;
+    ids.add(entry.id);
+    return true;
+  });
 }
 
 /** Shared tags that can be used. */
@@ -98,6 +110,7 @@ export function readEventContent(raw: unknown): EventContent | null {
     // Something that repeats has none in this version.
     deadline: recurrence ? undefined : optional(raw.deadline, isDeadline),
     tags: usableTags(raw.tags),
+    entries: usableEntries(raw.entries),
     recurrence,
     skippedOccurrences: start ? usable(raw.skippedOccurrences, isTime) : undefined,
     occurrenceOverrides: start ? usable(raw.occurrenceOverrides, isOverride) : undefined,

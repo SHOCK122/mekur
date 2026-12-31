@@ -67,6 +67,9 @@ export function allUnder(tree: Tree, id: string): string[] {
   return (tree.children.get(id) ?? []).flatMap((child) => [child, ...allUnder(tree, child)]);
 }
 
+/** Whether there is a level left under an item. */
+export const hasRoomUnder = (tree: Tree, id: string): boolean => levelOf(tree, id) < MAX_LEVELS;
+
 /** Why an item can't be put under another, or null. */
 export function nestingProblem(tree: Tree, id: string, parent: string): string | null {
   if (id === parent || allUnder(tree, id).includes(parent)) return "An item can’t be under itself.";

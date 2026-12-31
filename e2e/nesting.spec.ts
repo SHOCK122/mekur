@@ -50,6 +50,19 @@ test("items under others: put, order, fold and delete, by keyboard", async ({ pa
   await expect(under(other, "Wake up")).toHaveText(["Breakfast", "Brush teeth"]);
   await other.context().close();
 
+  // A new one right under another, from where that is arranged.
+  await list(page).getByRole("button", { name: "Arrange Brush teeth" }).press("Enter");
+  const place = page.getByRole("dialog", { name: "Arrange Brush teeth" });
+  await place.getByLabel("New goal under this").fill("Floss");
+  await page.keyboard.press("Enter");
+  await expect(place.getByRole("status")).toHaveText("“Floss” added.");
+  await expect(place.getByLabel("New goal under this")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(under(page, "Brush teeth")).toHaveText(["Floss"]);
+  await list(page).getByRole("button", { name: /^Floss/ }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(under(page, "Brush teeth")).toHaveCount(0);
+
   await list(page).getByRole("button", { name: "3 under Wake up" }).press("Enter");
   await expect(list(page).getByRole("listitem")).toHaveCount(1);
   await page.reload();
@@ -102,7 +115,7 @@ test("five levels fit a phone, large text and forced colours", async ({ page }) 
     await list(page).getByRole("button", { name: /^Morning/ }).scrollIntoViewIfNeeded();
     await check("list", ".task-list-rows, .task-list-row, .task-list-row button", ".task-list-row button, .task-list-check");
     await list(page).getByRole("button", { name: "Arrange Wake up" }).click();
-    await check("dialog", ".modal-dialog, .nesting-fields", ".nesting-fields button, .nesting-fields select");
+    await check("dialog", ".modal-dialog, .nesting-fields", ".nesting-fields button, .nesting-fields select, .nesting-fields input");
     await page.keyboard.press("Escape");
   }
 });

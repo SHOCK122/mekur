@@ -33,8 +33,12 @@ export interface EventsState {
   error: string | null;
   clearError: () => void;
   refresh: () => Promise<void>;
-  /** Resolves to the new event, or null (with `error` set). */
-  create: (content: EventContent, tags?: TagChange) => Promise<DecryptedEvent | null>;
+  /** Shows what was just saved. Reading it back can fail, and must not make
+   * it look lost. */
+  showSaved: (eventId: string, changes: Partial<EventContent>) => void;
+  /** Resolves to the new event, or null (with `error` set). `parent` is the
+   * id of the item to put it under. */
+  create: (content: EventContent, tags?: TagChange, parent?: string) => Promise<DecryptedEvent | null>;
   /** Applies changes to an event and saves it. Pass only the fields that
    * were changed: the others keep what is stored, which another device may
    * have changed. Resolves false (with `error` set) rather than throwing,
@@ -128,6 +132,17 @@ export function useEvents(session: Session): EventsState {
     }
   }, [session]);
 
+  const showSaved = useCallback(
+    (eventId: string, changes: Partial<EventContent>) => {
+      const changed = (list: DecryptedEvent[]) => list.map((e) => (e.id === eventId ? { ...e, ...changes } : e));
+      setEvents(changed);
+      // What is shown when reading fails.
+      const cached = loadEventCache(session.userId);
+      if (cached) saveEventCache(session.userId, changed(cached), loadTagCache(session.userId));
+    },
+    [session]
+  );
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -160,10 +175,11 @@ export function useEvents(session: Session): EventsState {
     error,
     clearError: () => setError(null),
     refresh,
-    create: async (content, itemTags) => {
+    showSaved,
+    create: async (content, itemTags, parent) => {
       let created: DecryptedEvent | null = null;
       await run(async () => {
-        created = await createEvent(session, content, itemTags);
+        created = await createEvent(session, content, itemTags, parent);
       }, "Could not create the event");
       return created;
     },

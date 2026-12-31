@@ -10,6 +10,7 @@ import { testSession } from "./testSession.js";
 
 let session: Session;
 let ids: Record<string, string>;
+let server: ReturnType<typeof keyringServer>;
 const Harness = () => <Schedule session={session} data={useEvents(session)} />;
 async function show() {
   const view = render(<Harness />);
@@ -22,7 +23,7 @@ beforeEach(async () => {
   clearKeyringCache();
   session = testSession();
   saveSession(session);
-  const server = keyringServer(session);
+  server = keyringServer(session);
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => server.fetch(url, init));
   ids = {};
   for (const title of ["Wake", "Teeth", "Eat"]) ids[title] = (await createEvent(session, { title })).id;
@@ -61,6 +62,48 @@ describe("nesting", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Take out" }));
     await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("Now on its own."));
     expect(under("Wake")).toEqual(["Eat"]);
+  });
+
+  it("makes new goals under an item, one after another, with their place in one save", async () => {
+    await put("Teeth", "Wake");
+    await show();
+    const dialog = arrange("Wake");
+    const field = dialog.getByLabelText("New goal under this");
+    fireEvent.click(dialog.getByRole("button", { name: "Add under this" }));
+    expect(dialog.getByRole("status")).toHaveTextContent("Type a title first.");
+    const saves = () => server.requests.filter((r) => r.url === "/api/keyring" && r.method === "PUT").length;
+    const before = saves();
+    fireEvent.change(field, { target: { value: " Stretch " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("“Stretch” added."));
+    expect(saves()).toBe(before + 1);
+    expect(field).toHaveValue("");
+    fireEvent.change(field, { target: { value: "Shower" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Add under this" }));
+    await waitFor(() => expect(under("Wake")).toEqual(["Teeth", "Stretch", "Shower"]));
+  });
+
+  it("keeps a new goal when the item it was for goes at that moment", async () => {
+    await show();
+    const dialog = arrange("Wake");
+    server.beforeWrite = () => {
+      server.beforeWrite = () => {};
+      server.elsewhere((c) => ({ ...c, entries: c.entries.filter((e: { eventId: string }) => e.eventId !== ids.Wake) }));
+    };
+    fireEvent.change(dialog.getByLabelText("New goal under this"), { target: { value: "Stretch" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Add under this" }));
+    expect(await goals().findByRole("button", { name: "Stretch" })).toBeInTheDocument();
+    expect(goals().queryByRole("button", { name: "Wake" })).toBeNull();
+  });
+
+  it("offers no new goal under one at the last level", async () => {
+    for (const title of ["Four", "Five"]) ids[title] = (await createEvent(session, { title })).id;
+    const chain = ["Wake", "Teeth", "Eat", "Four", "Five"];
+    for (let i = 1; i < chain.length; i++) await put(chain[i]!, chain[i - 1]!);
+    await show();
+    const dialog = arrange("Five");
+    expect(dialog.queryByLabelText("New goal under this")).toBeNull();
+    expect(dialog.getByText(/at most 5 levels deep/)).toBeInTheDocument();
   });
 
   it("moves an item among those under the same one", async () => {

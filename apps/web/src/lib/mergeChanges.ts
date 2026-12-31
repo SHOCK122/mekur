@@ -36,6 +36,7 @@ const FIELD_NAMES: Partial<Record<keyof EventContent, string>> = {
   endTime: "end",
   deadline: "deadline",
   tags: "shared tags",
+  entries: "entries",
   recurrence: "repeat",
   important: "importance",
   continuous: "“Continuous” setting",

@@ -84,6 +84,10 @@ only the entries, so **new things belong in an entry, never beside them**:
 one device that hasn't updated would erase them. Details make the blob
 bigger, so its size also hints at how much someone organises.
 
+A list is an ordinary item to the server too. All its entries are in its
+encrypted content, so the server sees roughly how long it is, and when it is
+changed. What someone ticks is in their check-off file.
+
 The entry of the kind `checkoffs` says where the person's private check-off
 file is: an ordinary item to the server, with its key and tokens here
 (`docs/plans/checkoffs.md`).
