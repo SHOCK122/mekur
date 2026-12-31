@@ -62,6 +62,15 @@ describe("fixed results around clock changes", () => {
     expect(wallClockConverter(timeZone)(reading).toISOString()).toBe(instant);
   });
 
+  it("stays within what a Date can hold", () => {
+    for (const limit of [8.64e15, -8.64e15]) {
+      for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"]) {
+        const reading = wallClockAsUtc(new Date(limit), zone).getTime();
+        expect(Math.abs(reading - limit), zone).toBeLessThan(86_400_000);
+      }
+    }
+  });
+
   it("passes an invalid date through", () => {
     const invalid = new Date(NaN);
     expect(instantFromWallClock(invalid, "UTC").getTime()).toBeNaN();
