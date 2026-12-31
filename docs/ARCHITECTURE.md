@@ -121,7 +121,8 @@ pseudonymous voters and cannot link the same person across two events.
 cannot be retracted. Revoking a token stops *new* access; existing holders
 keep it until the event is re-keyed and redistributed to remaining
 participants. Join codes must therefore be treated as sensitive as
-passwords, and the UI should say so.
+passwords, and the UI says so. The server can revoke a token, but the app
+doesn't offer that yet, so it must not promise it.
 
 ### Unified event model
 Group and personal events collapse into one type. A personal event is one
