@@ -20,6 +20,8 @@ interface TaskListProps {
   goals: GoalRow[];
   /** The person's tags, in the order they are shown in. */
   tags?: TagDefinition[];
+  /** The ids of each item's tags. */
+  tagsOf?: ReadonlyMap<string, string[]>;
   /** What was checked off. Shown on request. */
   done?: DoneRow[];
   /** Whether something that was on in `day` is among those. */
@@ -78,6 +80,7 @@ export function TaskList({
   tasks,
   goals,
   tags = NONE,
+  tagsOf,
   done = [],
   doneToday = false,
   hiddenToday = false,
@@ -198,7 +201,7 @@ export function TaskList({
       time={row.kind === "task" ? timeOf(row) : row.kind === "done" && row.start ? dateOf(row.start) : null}
       // What is done is no longer due.
       due={row.deadline && row.kind !== "done" ? deadlineText(row.deadline) : null}
-      tags={tags.filter((tag) => row.tags?.includes(tag.id)).map((tag) => tag.name)}
+      tags={tags.filter((tag) => tagsOf?.get(row.eventId)?.includes(tag.id)).map((tag) => tag.name)}
       tabbable={index === stop}
       onFocus={setCurrent}
       viewOnlyId={viewOnlyId}

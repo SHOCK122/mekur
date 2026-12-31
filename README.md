@@ -36,10 +36,10 @@ planner in one, private without making a fuss about it. See
 - **Deadlines** — a day, or a day and a time. Something with only a
   deadline is on the timeline when it is due.
 - **Tags** — *work*, *life*, *birthdays* and your own, as many per item as
-  you like. Only you see them, also on items that are shared. Show or hide
-  each in one tap.
+  you like. Only you see them, unless you share an item's tags with everyone
+  who has it. Show or hide each in one tap.
 - **Items under other items** — "Brush teeth" under "Wake up", in your own
-  order, folded or not.
+  order, folded or not. An invitation can bring them along.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.

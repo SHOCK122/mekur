@@ -4,12 +4,13 @@ import {
   EventInviteSchema,
   MAX_PERSON_NAME_LENGTH,
   type EventInvite,
+  type NestedItem,
   type SealedEnvelope,
 } from "@schedule-app/shared";
 import { apiFetch } from "./http.js";
 import type { Session } from "./session.js";
 import { isForEvent } from "./itemKind.js";
-import { acceptSharedEvent } from "./events.js";
+import { acceptSharedEvents } from "./events.js";
 
 export interface FriendCode {
   code: string;
@@ -43,7 +44,7 @@ export async function resolveTag(session: Session, tag: string): Promise<Resolve
 /** What an invite carries, sealed to the recipient. The capability and the
  * event key travel together -- without both the recipient can't read
  * anything, and the server can read neither. */
-export type InvitePayload = EventInvite;
+export type InvitePayload = Omit<EventInvite, "nested"> & { nested?: NestedItem[] };
 
 /**
  * Shares an event by sealing a capability to someone's public key and
@@ -55,11 +56,15 @@ export type InvitePayload = EventInvite;
  * recipient can connect with or block a real identity. Invites to someone
  * reached by one-time code stay anonymous both ways: that is the code's
  * whole purpose.
+ *
+ * `nested` is what is under the event, if the sender chose to share that
+ * too. It is in the same envelope, so the server sees only a larger one.
  */
 export async function sendInvite(
   session: Session,
   target: ResolvedTarget,
-  capability: { eventId: string; viewToken: string; editToken?: string; eventKey: string }
+  capability: { eventId: string; viewToken: string; editToken?: string; eventKey: string },
+  nested: NestedItem[] = []
 ): Promise<void> {
   // Named one by one: a keyring entry also holds the sender's own details.
   const { eventId, viewToken, editToken, eventKey } = capability;
@@ -71,6 +76,16 @@ export async function sendInvite(
     eventKey,
     viaCode: target.viaCode,
     ...(target.viaCode ? {} : { fromDisplayName: session.username, fromUsername: session.username }),
+    ...(nested.length > 0
+      ? {
+          nested: nested.map((item) => ({
+            eventId: item.eventId,
+            viewToken: item.viewToken,
+            eventKey: item.eventKey,
+            parent: item.parent,
+          })),
+        }
+      : {}),
   };
   const sender = target.viaCode
     ? undefined
@@ -117,7 +132,7 @@ export async function readInbox(session: Session): Promise<Inbox> {
   for (const message of body.messages as { id: string; envelope: SealedEnvelope; createdAt: string }[]) {
     try {
       const opened = openSealed(message.envelope, session.identitySecretKey);
-      const payload = isNewerInvite(opened.payload) ? null : EventInviteSchema.parse(opened.payload);
+      const payload = isNewerInvite(opened.payload) ? null : readInvite(opened.payload);
       invitations.push({
         messageId: message.id,
         payload,
@@ -131,6 +146,15 @@ export async function readInbox(session: Session): Promise<Inbox> {
     }
   }
   return { invitations, unreadable };
+}
+
+function readInvite(raw: unknown): InvitePayload {
+  const { nested, ...invite } = EventInviteSchema.parse(raw);
+  const items = new Map<string, NestedItem>();
+  for (const item of nested ?? []) {
+    if (item && item.eventId !== invite.eventId && !items.has(item.eventId)) items.set(item.eventId, item);
+  }
+  return items.size > 0 ? { ...invite, nested: [...items.values()] } : invite;
 }
 
 /** An invitation to a kind of item this version doesn't know. */
@@ -152,8 +176,8 @@ function newerInviteSender(payload: Record<string, unknown>): InviteSender {
 
 export async function acceptInvitation(session: Session, invitation: Invitation): Promise<void> {
   if (!invitation.payload) throw new Error("Reload the page to update the app, then accept this invitation.");
-  const { eventId, viewToken, editToken, eventKey } = invitation.payload;
-  await acceptSharedEvent(session, { eventId, viewToken, editToken, eventKey });
+  const { eventId, viewToken, editToken, eventKey, nested = [] } = invitation.payload;
+  await acceptSharedEvents(session, { eventId, viewToken, editToken, eventKey }, nested);
   await dismissInvitation(session, invitation.messageId);
 }
 

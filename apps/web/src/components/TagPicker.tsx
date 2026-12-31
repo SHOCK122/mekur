@@ -1,17 +1,21 @@
 import { useId, useState } from "react";
 import { FoldedPart } from "./FoldedPart.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
-import { addTyped, draftNames, settled, type TagDraft } from "../lib/tags.js";
+import { addTyped, allNames, draftNames, settled, type TagDraft } from "../lib/tags.js";
 
 interface TagPickerProps {
   tags: TagDefinition[];
   value: TagDraft;
   onChange: (value: TagDraft) => void;
+  /** Names of tags on the item that everyone who has it sees. */
+  shared?: string[];
+  /** Whether this person can change those. */
+  canShare?: boolean;
 }
 
 /** Chooses the tags of one item, and makes new ones. Ordinary checkboxes:
  * all can be seen at once, and everyone knows how they work. */
-export function TagPicker({ tags, value: draft, onChange }: TagPickerProps) {
+export function TagPicker({ tags, value: draft, onChange, shared = [], canShare = false }: TagPickerProps) {
   const value = settled(draft, tags);
   const problemId = useId();
   const [problem, setProblem] = useState<string | null>(null);
@@ -25,9 +29,15 @@ export function TagPicker({ tags, value: draft, onChange }: TagPickerProps) {
   }
 
   return (
-    <FoldedPart label="Tags" summary={draftNames(value, tags).join(", ") || null}>
+    <FoldedPart label="Tags" summary={allNames(draftNames(value, tags), shared).join(", ") || null}>
       <fieldset className="tag-picker">
         <legend>Only you see your tags.</legend>
+        {shared.length > 0 && (
+          <p className="field-hint">
+            Everyone who has this item sees its shared tags: <strong>{shared.join(", ")}</strong>.
+            {canShare && " Change that with Share."}
+          </p>
+        )}
         {tags.length + value.created.length > 0 && (
           <div className="tag-choices">
             {tags.map(({ id, name }) => (
