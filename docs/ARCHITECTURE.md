@@ -65,7 +65,7 @@ learns only the approximate *size* of that blob, i.e. roughly how many
 events an account has. That is the one leak accepted by design.
 
 An event's entry can also hold `details`: how this person organises it (its
-tags and the item it is under). The names of the tags are in one entry of the
+tags, the item it is under, and its place there). The names of the tags are in one entry of the
 kind `tags`, which isn't there until someone changes their tags: until then
 they have the default ones. None of it is ever in an event, an invitation or a code
 (`lib/itemDetails.ts`). Fields that a version doesn't know are written back,

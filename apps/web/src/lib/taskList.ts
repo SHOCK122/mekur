@@ -16,7 +16,7 @@ export function localDay(now: Date): Day {
   return { start: midnight(0), end: midnight(1) };
 }
 
-/** One row of the list. Later issues add kinds: groups, children. */
+/** One row of the list. */
 export type ListRow = TaskRow | GoalRow | DoneRow;
 
 interface RowBase {
@@ -29,6 +29,11 @@ interface RowBase {
   /** Whether this person can check it off. Null when that can't be done to
    * the row as a whole. */
   mayCheck: boolean | null;
+  /** The item it is under (nesting.ts). `direct` if its row is inside that
+   * one's. */
+  under?: { title: string; direct: boolean };
+  /** The rows of what is under it. */
+  children?: ListRow[];
 }
 
 /** Something with no start; it may have a deadline. Its key is the same as for a task that doesn't

@@ -4,10 +4,12 @@ import { apiFetch, ApiError } from "./http.js";
 import {
   changedDetails,
   changedTags,
+  readDetails,
   readTags,
   type ItemDetails,
   type TagDefinition,
 } from "./itemDetails.js";
+import { nestingAfter, type NestingChange } from "./nesting.js";
 import { DEFAULT_TAGS, nameProblem, tidyName, withTagChange, withTags, type TagChange } from "./tags.js";
 import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
@@ -202,7 +204,37 @@ export function isPresentable(entry: KeyringEntry): boolean {
 }
 
 export async function removeKeyringEntry(session: Session, eventId: string): Promise<void> {
-  await mutateKeyring(session, (entries) => entries.filter((e) => !isEntryFor(e, eventId)));
+  await mutateKeyring(session, (entries) =>
+    withNesting(entries, { kind: "gone", id: eventId }).filter((e) => !isEntryFor(e, eventId))
+  );
+}
+
+/** Changes which item an event is under, and in what order. Worked out from
+ * what is stored now, also when another device saves at that moment: so two
+ * devices can't put items under each other. */
+export async function changeNesting(session: Session, change: NestingChange): Promise<void> {
+  await mutateKeyring(session, (entries) => {
+    if (!entries.some((e) => isEntryFor(e, change.id))) throw new Error("This event is no longer on your schedule.");
+    return withNesting(entries, change);
+  });
+}
+
+function withNesting(entries: KeyringEntry[], change: NestingChange): KeyringEntry[] {
+  // A damaged entry may have no id.
+  const idOf = (entry: KeyringEntry) =>
+    isForEvent(entry) && typeof entry.eventId === "string" ? entry.eventId.toLowerCase() : undefined;
+  const placed = entries.flatMap((entry) => {
+    const id = idOf(entry);
+    const details = id === undefined ? undefined : readDetails(entry.details);
+    return id === undefined ? [] : [{ id, parent: details?.parent, place: details?.place }];
+  });
+  const after = new Map(
+    nestingAfter(placed, { ...change, id: change.id.toLowerCase() }).map((item) => [item.id, item])
+  );
+  return entries.map((entry) => {
+    const item = after.get(idOf(entry) ?? "");
+    return item ? withChangedDetails(entry, (details) => ({ ...details, parent: item.parent, place: item.place })) : entry;
+  });
 }
 
 /**

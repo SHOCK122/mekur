@@ -209,7 +209,7 @@ describe("in the schedule", () => {
     await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
   }
   const onTimeline = () => within(screen.getByRole("region", { name: "Timeline" })).queryByRole("button", { name: /Card/ });
-  const goal = () => within(screen.getByRole("list", { name: "Goals" })).getByRole("button", { name: /Card/ });
+  const goal = () => within(screen.getByRole("list", { name: "Goals" })).getByRole("button", { name: /^Card/ });
   const form = () => within(screen.getByRole("form", { name: "New event" }));
   const today = () => {
     const d = new Date();
@@ -266,7 +266,7 @@ describe("in the schedule", () => {
 
   it("shows a deadline next to the time of what is on today", async () => {
     await open({ title: "Card", startTime: new Date().toISOString(), deadline: "2031-01-14" });
-    const row = within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /Card/ });
+    const row = within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /, Card/ });
     expect(row).toHaveAccessibleName(/, Card ?, by .*14.*2031$/);
     // At its start, not at its deadline.
     expect(onTimeline()).toHaveAccessibleName("Card");

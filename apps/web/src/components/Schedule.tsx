@@ -11,6 +11,8 @@ import { hiddenWithout, isHidden, NO_TAG, type TagChange } from "../lib/tags.js"
 import type { Session } from "../lib/session.js";
 import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
 import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
+import { useFolded } from "../hooks/useFolded.js";
+import { nestRows, placedOf, treeOf, type NestingChange } from "../lib/nesting.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
 import { useHiddenTags } from "../hooks/useHiddenTags.js";
 import { useToday } from "../hooks/useToday.js";
@@ -23,6 +25,7 @@ import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { HiddenEvents } from "./HiddenEvents.js";
+import { itemName, NestingFields } from "./NestingFields.js";
 import { TagFilter } from "./TagFilter.js";
 import { TagManager } from "./TagManager.js";
 import { UnreadableEvents } from "./UnreadableEvents.js";
@@ -158,6 +161,13 @@ export function Schedule({ session, data }: ScheduleProps) {
     return counts;
   }, [events]);
 
+  const { folded, fold } = useFolded(session.userId);
+  /** The item whose place among others is being changed, from the list. */
+  const [arrangingId, setArrangingId] = useState<string | null>(null);
+  const arranging = arrangingId ? events.find((e) => e.id === arrangingId) : undefined;
+  /** What became of the items under one that was removed. */
+  const [freed, setFreed] = useState<string | null>(null);
+
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
   const { shown, hiddenOnes } = useMemo(() => {
@@ -173,13 +183,47 @@ export function Schedule({ session, data }: ScheduleProps) {
     const finished = shown.filter((e) => ids.has(e.id));
     const open = shown.filter((e) => !ids.has(e.id));
     return {
-      tasks: taskRows(open, today),
-      goals: goalRows(open),
+      ...nestRows(taskRows(open, today), goalRows(open), events),
       done: doneRows(finished),
       doneIds: ids,
       doneToday: taskRows(finished, today).length > 0,
     };
   }, [events, shown, checkoffs, today]);
+
+  /** Over or done: nothing new is put under these. */
+  const over = useMemo(() => {
+    const isOver = (e: DecryptedEvent) =>
+      doneIds.has(e.id) ||
+      (hasStart(e) && !e.recurrence && !(e.continuous && !e.endTime) && new Date(e.endTime ?? e.startTime) < today.start);
+    return new Set(events.filter(isOver).map((e) => e.id));
+  }, [events, doneIds, today]);
+
+  async function changeNesting(change: NestingChange): Promise<boolean> {
+    const saved = await data.changeNesting(change);
+    if (saved && change.kind === "under") fold([change.parent], false);
+    return saved;
+  }
+
+  function parentName(event: DecryptedEvent): string | null {
+    const parent = treeOf(placedOf(events)).parents.get(event.id);
+    return parent ? itemName(events.find((e) => e.id === parent)) : null;
+  }
+
+  /** Deletes an item or takes it off this schedule, and says what became of
+   * those under it. */
+  async function removeItem(eventId: string, how: "remove" | "leave") {
+    setFreed(null);
+    const title = itemName(events.find((e) => e.id === eventId));
+    const count = events.filter((e) => e.privateDetails?.parent === eventId).length;
+    const parent = treeOf(placedOf(events)).parents.get(eventId);
+    if (!(await data[how](eventId)) || count === 0) return;
+    const where = parent ? `under ${itemName(events.find((e) => e.id === parent))}` : "on their own";
+    setFreed(
+      `“${title}” was removed. ${count === 1 ? "The item" : `The ${count} items`} under it ${count === 1 ? "is" : "are"} now ${
+        count === 1 && !parent ? "on its own" : where
+      }.`
+    );
+  }
 
   const [checked, setChecked] = useState<JustChecked | null>(null);
   const [notChecked, setNotChecked] = useState<string | null>(null);
@@ -256,7 +300,7 @@ export function Schedule({ session, data }: ScheduleProps) {
       setPendingDelete({ event, occurrenceStart });
     } else {
       openerIsGoing();
-      void data.remove(event.id);
+      void removeItem(event.id, "remove");
     }
   }
 
@@ -308,6 +352,14 @@ export function Schedule({ session, data }: ScheduleProps) {
               doneToday={doneToday}
               hiddenToday={hiddenToday}
               onCheck={check}
+              folded={folded}
+              onFold={fold}
+              onArrange={(row) => {
+                data.clearError();
+                openerRef.current = document.activeElement as HTMLElement | null;
+                openedFromListRef.current = true;
+                setArrangingId(row.eventId);
+              }}
               onOpen={(row, origin) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -342,6 +394,10 @@ export function Schedule({ session, data }: ScheduleProps) {
       {!loading && !data.sessionEnded && events.length === 0 && data.unreadable.length === 0 && (
         <p className="empty-state">No events yet. Add your first one below.</p>
       )}
+
+      <p role="status" className="freed-note">
+        {freed}
+      </p>
 
       <NewEventForm
         onCreate={create}
@@ -382,11 +438,11 @@ export function Schedule({ session, data }: ScheduleProps) {
 
       <UnreadableEvents
         events={data.unreadable}
-        onRemove={(eventId) => void data.leave(eventId)}
+        onRemove={(eventId) => void removeItem(eventId, "leave")}
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && !pickedStart && !managingTags && (
+      {error && !editingEvent && !pickedStart && !managingTags && !arranging && (
         <p className="auth-error" role="alert">
           {error}
         </p>
@@ -419,7 +475,7 @@ export function Schedule({ session, data }: ScheduleProps) {
                 type="button"
                 onClick={() => {
                   resolvePendingDelete();
-                  void data.remove(pendingDelete.event.id);
+                  void removeItem(pendingDelete.event.id, "remove");
                 }}
               >
                 Delete whole series
@@ -433,6 +489,37 @@ export function Schedule({ session, data }: ScheduleProps) {
                 Cancel
               </button>
             </div>
+          </div>
+        </ModalDialog>
+      )}
+
+      {arranging && (
+        <ModalDialog
+          label={`Arrange ${itemName(arranging)}`}
+          onClose={() => {
+            setArrangingId(null);
+            data.clearError();
+          }}
+          returnFocus={returnFocus}
+        >
+          <div className="arrange-dialog">
+            <h2>{itemName(arranging)}</h2>
+            <NestingFields event={arranging} events={events} over={over} onChange={changeNesting} />
+            {error && (
+              <p className="auth-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="button"
+              className="header-link"
+              onClick={() => {
+                setArrangingId(null);
+                data.clearError();
+              }}
+            >
+              Close
+            </button>
           </div>
         </ModalDialog>
       )}
@@ -494,12 +581,16 @@ export function Schedule({ session, data }: ScheduleProps) {
             }
             return saved;
           }}
+          under={{
+            name: parentName(editingEvent),
+            fields: <NestingFields event={editingEvent} events={events} over={over} onChange={changeNesting} />,
+          }}
           onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {
             openerIsGoing();
             setEditing(null);
-            void data.leave(editingEvent.id);
+            void removeItem(editingEvent.id, "leave");
           }}
           onShare={() => {
             setEditing(null);

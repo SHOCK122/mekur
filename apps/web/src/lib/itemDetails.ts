@@ -15,6 +15,8 @@ export interface ItemDetails {
   /** Id of the item this one is under. That may be gone too, and two devices
    * can together put items under each other. */
   parent?: string;
+  /** Where it is among the items there, lowest first. */
+  place?: number;
 }
 
 export interface TagDefinition {
@@ -36,6 +38,7 @@ export function readDetails(stored: unknown): ItemDetails | undefined {
   const tags = [...new Set(list(stored.tags).filter(isText))];
   if (tags.length > 0) details.tags = tags;
   if (EventIdSchema.safeParse(stored.parent).success) details.parent = (stored.parent as string).toLowerCase();
+  if (Number.isFinite(stored.place)) details.place = stored.place as number;
   return Object.keys(details).length > 0 ? details : undefined;
 }
 
@@ -51,9 +54,10 @@ export function changedDetails(stored: unknown, change: (details: ItemDetails) =
     next.tags = [...(after.tags ?? []), ...kept];
     if ((next.tags as unknown[]).length === 0) delete next.tags;
   }
-  if (before.parent !== after.parent) {
-    if (after.parent) next.parent = after.parent;
-    else delete next.parent;
+  for (const field of ["parent", "place"] as const) {
+    if (before[field] === after[field]) continue;
+    if (after[field] === undefined) delete next[field];
+    else next[field] = after[field];
   }
   return Object.keys(next).length > 0 ? next : undefined;
 }

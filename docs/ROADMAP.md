@@ -909,8 +909,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       kinds yet. It keeps such entries, and asks people to update for such
       invitations and codes. Needed before goals and the check-off file.
 - [x] **Private details in the keyring** (#137): each event can have tags and
-      a parent there, and there is a list of tags. Nothing shows the parent
-      yet.
+      a parent there, and there is a list of tags.
       They sync, are in the offline copy, and are never shared. The list is
       an entry of its own kind, because devices from before this version
       erase anything beside the entries.
@@ -919,6 +918,19 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
+      - [x] Putting items under others, ordering them and taking them out,
+        and showing and folding that in the list (#141). The rules are in
+        `lib/nesting.ts`. At most 5 levels.
+      - It is the person's own, in the keyring, so it also works on items
+        that can only be viewed. Each change is worked out from the keyring
+        as it is stored by then, so two devices can't make a circle. One that
+        is stored anyway is opened when it is read.
+      - Nesting doesn't take something with a time out of today's list: it
+        isn't put inside a goal. If what an item is under isn't on today, it
+        is one level up, or on its own, and says what it is under.
+      - When an item is deleted or left, those under it take its place.
+      - [ ] What checking off a parent does (#142), and sharing nesting
+        (#147).
 - [x] **The private check-off file** (#150, plan in
       `docs/plans/checkoffs.md`), in three parts.
       - [x] What is in it, which change wins, and how it stays small

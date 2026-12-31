@@ -1,3 +1,4 @@
+import { loadIds, saveIds } from "./deviceIds.js";
 import type { ItemDetails, TagDefinition } from "./itemDetails.js";
 
 /**
@@ -180,23 +181,7 @@ export function hiddenWithout(
   return [...hidden].filter((id) => !show.includes(id));
 }
 
-// On this device only, and just ids: they say nothing about the names.
+// On this device only.
 const hiddenKey = (userId: string) => `schedule-app:hidden-tags:${userId}`;
-
-export function loadHiddenTags(userId: string): string[] {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(hiddenKey(userId)) ?? "[]");
-    return Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveHiddenTags(userId: string, hidden: readonly string[]): void {
-  try {
-    if (hidden.length > 0) localStorage.setItem(hiddenKey(userId), JSON.stringify(hidden));
-    else localStorage.removeItem(hiddenKey(userId));
-  } catch {
-    // Without storage it lasts until the page is closed.
-  }
-}
+export const loadHiddenTags = (userId: string) => loadIds(hiddenKey(userId));
+export const saveHiddenTags = (userId: string, hidden: readonly string[]) => saveIds(hiddenKey(userId), hidden);
