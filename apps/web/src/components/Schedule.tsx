@@ -615,6 +615,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             void removeItem(editingEvent.id, "leave");
           }}
           onShare={() => {
+            data.clearError();
             setEditing(null);
             setSharingId(editingEvent.id);
           }}
