@@ -5,7 +5,6 @@ import { Schedule } from "./components/Schedule.js";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { SignOutDialog } from "./components/SignOutDialog.js";
 import { useEvents } from "./hooks/useEvents.js";
-import { useWaitingCheckoffs } from "./hooks/useWaitingCheckoffs.js";
 import { clearEventCaches } from "./lib/eventCache.js";
 import { clearKeyringCache } from "./lib/keyring.js";
 import { releaseSubscription } from "./lib/push.js";
@@ -20,7 +19,6 @@ interface SignedInProps {
 
 function SignedIn({ session, onLogout, onSignInAgain }: SignedInProps) {
   const data = useEvents(session);
-  useWaitingCheckoffs(session);
   return (
     <div className="app-authenticated">
       <ErrorBoundary what="The top of the page" onSignOut={onLogout}>

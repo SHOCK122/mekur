@@ -3,7 +3,7 @@ import { expectAccessible, expectSignedIn, register, timelineItem, username } fr
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const goals = (page: Page) => list(page).getByRole("list", { name: "Goals" });
-const goal = (page: Page, title: string) => goals(page).getByRole("button", { name: title });
+const goal = (page: Page, title: string) => goals(page).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
 const form = (page: Page) => page.getByRole("form", { name: "New event" });
 
 async function addGoal(page: Page, title: string) {
@@ -42,7 +42,7 @@ test("a goal: added, given a time, and made a goal again, by keyboard", async ({
   await expect(timelineItem(page, "Learn Spanish")).toBeVisible();
   await expect(goals(page)).toHaveCount(0);
 
-  await list(page).getByRole("button", { name: "Learn Spanish" }).press("Enter");
+  await list(page).getByRole("button", { name: /^(?!Arrange ).*Learn Spanish/ }).press("Enter");
   await noTime.press("Space");
   await expect(dialog.getByRole("status").first()).toHaveText("Saving removes its start.");
   await dialog.getByRole("button", { name: "Save" }).press("Enter");
@@ -57,7 +57,7 @@ test("goals fit a phone, large text and forced colours", async ({ page }) => {
   await expectSignedIn(page, user);
   await form(page).getByLabel("Event title").fill("Dentist");
   await form(page).getByRole("button", { name: "Add event" }).click();
-  await expect(list(page).getByRole("button", { name: "Dentist" })).toBeVisible();
+  await expect(list(page).getByRole("button", { name: /, Dentist/ })).toBeVisible();
   await addGoal(page, "Learn Spanish");
   await addGoal(page, "Read everything by the Donaudampfschifffahrtsgesellschaftskapitän");
 
@@ -89,4 +89,20 @@ test("goals fit a phone, large text and forced colours", async ({ page }) => {
     if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/goals-${width}-${text}-${colors}.png`, fullPage: true });
     await box.uncheck();
   }
+});
+
+test("making an event a goal on a phone leaves its row, which has the focus, in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const user = username("goalphone");
+  await register(page, user, "Phone");
+  await expectSignedIn(page, user);
+  await form(page).getByLabel("Event title").fill("Dentist");
+  await form(page).getByRole("button", { name: "Add event" }).click();
+  await list(page).getByRole("button", { name: /, Dentist/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Dentist" });
+  await dialog.getByRole("checkbox", { name: /^No time/ }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(form(page).getByText("Now one of your goals")).toBeAttached();
+  await expect(goal(page, "Dentist")).toBeFocused();
+  await expect(goal(page, "Dentist")).toBeInViewport({ ratio: 0.9 });
 });

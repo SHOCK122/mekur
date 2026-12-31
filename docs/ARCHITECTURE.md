@@ -65,9 +65,20 @@ learns only the approximate *size* of that blob, i.e. roughly how many
 events an account has. That is the one leak accepted by design.
 
 An event's entry can also hold `details`: how this person organises it (its
-tags and the item it is under). The names of the tags are in one entry of the
-kind `tags`. None of it is ever in an event, an invitation or a code
-(`lib/itemDetails.ts`). Fields that a version doesn't know are written back,
+tags, the item it is under, and its place there). The names of the tags are in one entry of the
+kind `tags`, which isn't there until someone changes their tags: until then
+they have the default ones. None of it goes into an event, an invitation or a
+code by itself (`lib/itemDetails.ts`). Someone can choose to copy two things
+out of it when they share an item (#147):
+
+- **The names of its tags** go into the item's encrypted content, so everyone
+  who has the item sees them, now and later. Only someone who can edit the
+  item can do that, and they can take them out again. That doesn't undo that
+  others have seen them. A shared tag with the name of one of the recipient's
+  own is that tag for them.
+- **The items under it** go into the invitation (below).
+
+Fields that a version doesn't know are written back,
 in the keyring and in each entry. But versions from before #137 write back
 only the entries, so **new things belong in an entry, never beside them**:
 one device that hasn't updated would erase them. Details make the blob
@@ -117,6 +128,10 @@ is just granting a capability. Candidate slots and voting will be optional
 additions to the same type (Phase 10), not a second type.
 
 ### What the server can still infer
+The private check-off file is one item that is saved whenever something is
+checked off. So until it is saved on a fixed schedule (#153, before the MVP),
+its modification times show when that happens, though not what it was.
+
 Honest accounting of the residual leak: row counts and timestamps
 (creation and modification times of events and keyrings), approximate
 keyring size, encrypted payload sizes, and traffic patterns. Timing
@@ -158,6 +173,20 @@ sealed to the recipient's identity public key
 4. For an invite to someone reached by **one-time friend code**, step 3 is
    skipped: the code exists so that no identity is exchanged, in either
    direction.
+
+If the sender chooses it, the invitation also has the items under the event:
+the id, view token and key of each, and which of the others it is under. It
+is always view access. The recipient's keyring keeps the arrangement from
+then on, and later changes to the sender's aren't sent. The recipient isn't
+told about anything else: not that the event is itself under something, and
+not that an item was left out (those the sender can only view, or that were
+deleted since). What was under such an item goes under the next one up. An
+event code is always for one event.
+
+**What the server can still see:** the size of the envelope, and so roughly
+how many items are in it. Each adds about 300 bytes. When it is accepted, the
+app asks for all of them in one request, as it does for the whole schedule
+each time it opens.
 
 This replaced an earlier scheme that encrypted with ECDH(sender static,
 recipient static). Since the server records no sender, recipients had no

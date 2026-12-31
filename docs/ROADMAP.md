@@ -940,7 +940,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       kinds yet. It keeps such entries, and asks people to update for such
       invitations and codes. Needed before goals and the check-off file.
 - [x] **Private details in the keyring** (#137): each event can have tags and
-      a parent there, and there is a list of tags. Nothing shows them yet.
+      a parent there, and there is a list of tags.
       They sync, are in the offline copy, and are never shared. The list is
       an entry of its own kind, because devices from before this version
       erase anything beside the entries.
@@ -949,9 +949,23 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
-- [ ] **The private check-off file** (#150, plan in
-      `docs/plans/checkoffs.md`), in three parts. Nothing uses it before
-      #133.
+      - [x] Putting items under others, ordering them and taking them out,
+        and showing and folding that in the list (#141). The rules are in
+        `lib/nesting.ts`. At most 5 levels.
+      - It is the person's own, in the keyring, so it also works on items
+        that can only be viewed. Each change is worked out from the keyring
+        as it is stored by then, so two devices can't make a circle. One that
+        is stored anyway is opened when it is read.
+      - Nesting doesn't take something with a time out of today's list: it
+        isn't put inside a goal. If what an item is under isn't on today, it
+        is one level up, or on its own, and says what it is under.
+      - When an item is deleted or left, those under it take its place.
+      - [x] Sending what is under an item along with an invitation (#147), at
+        most 100 items, for viewing only. Not in event codes, which would
+        become very long. Later changes to the arrangement aren't sent (#155).
+      - [ ] What checking off a parent does (#142).
+- [x] **The private check-off file** (#150, plan in
+      `docs/plans/checkoffs.md`), in three parts.
       - [x] What is in it, which change wins, and how it stays small
         (`lib/stateFile.ts`).
       - [x] Saving it, and the waiting list on the device
@@ -962,6 +976,17 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").
+      - [x] Items that don't repeat (#133), from the list and from their
+        details. What is done moves to a "Done" section of the list, and
+        stays where it is on the timeline, with a check mark and a line
+        through its name. "Undo" stays until something else is checked off.
+        Everything asks `lib/checkoffs.ts`.
+      - Each row of the list has a checkbox just before it. The arrow keys
+        stay on the checkboxes, or on the names. After checking off, focus
+        goes to the row that took the place.
+      - Who can only view an item can't check it off, and is told why.
+      - A shared item is only checked off for oneself until #152.
+      - [ ] Repeating items (#134) and missed counts (#135).
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
       time order. (Ordering by urgency is #136; the floating version comes
       later.)
@@ -978,7 +1003,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [x] **Goals** (#131): items without a start time. "No time" is a choice when
       adding and editing, and now stays the default.
       - They are in the list after today's tasks, in the order they were
-        added, and nowhere on the timeline.
+        added, and on the timeline only if they have a deadline.
       - An end, "Continuous", a repeat, skips and moves need a start
         (`START_FIELDS`). Removing the start says which of them go with it.
       - If another device changed one of those meanwhile, removing the start is
@@ -986,10 +1011,49 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         (`mergeWithoutStart`).
       - A start that is there but can't be read isn't taken for a goal: the item
         is listed as one that can't be displayed, as before.
+- [x] **Deadlines** (#132), on anything that doesn't repeat: a date, with a
+      time if there is one.
+      - Without a time it is stored as a date, so it is the same day in every
+        time zone, and due by the end of that day (`lib/deadline.ts`).
+      - Something with a deadline and no start is on the timeline at its
+        deadline, with an hourglass, also once overdue. It moves like a
+        moment. Without a time it is a minute before midnight and moves by
+        whole days.
+      - Its name is before the line, not after it, so that at the end of a
+        day it is in that day.
+      - The timeline draws it as an item that starts at its deadline
+        (`timelineItems`); what is saved is the deadline (`changesToSave`).
+      - An item that gets a repeat loses its deadline, and the form says so.
+        Deadlines on repeating items, and marks for items that also have a
+        start, are #146.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
       and *birthdays*; show or hide a tag in one tap.
+      - [x] Making, giving, renaming and deleting them (#138). They are the
+        person's own, so they also work on items that can only be viewed.
+        They are shown in the list and the panel, not on the timeline.
+      - An item and its tags, new ones included, are saved in one write of
+        the keyring. Deleting a tag takes it off every item in one write too.
+      - The defaults aren't stored until someone changes their tags
+        (`DEFAULT_TAGS` in `lib/tags.ts`). From then on the stored list is
+        all there is, so a deleted default stays gone.
+      - Names are compared without regard to capitals or spacing. If two
+        devices make the same tag, there is one.
+      - The deadline and the tags are folded away in both forms, like the
+        repeat, and say what is set (`FoldedPart.tsx`).
+      - [x] Showing and hiding them (#139), in the list and on the timeline
+        together. An item is shown while any of its tags is, and items
+        without tags have a toggle of their own. What is hidden is kept on
+        the device, as ids. Something that is saved while its tags hide it
+        is announced, with a button that shows it.
+      - When a hidden tag is deleted, items without tags are shown again:
+        the tag's items may be among them.
+      - [x] Sharing them (#147), by name, in the item's encrypted content. The
+        share dialog has it, for people who can edit the item, and can make
+        them private again. They are in the recipient's filter: as their own
+        tag if the name is the same, and otherwise as one more
+        (`withSharedTags` in `lib/tags.ts`).
 - [ ] **Plain lists** of anything.
 
 ## Phase 9 -- Sync efficiency & offline writes

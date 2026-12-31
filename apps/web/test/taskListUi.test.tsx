@@ -69,6 +69,12 @@ describe("the task list", () => {
         <button>after</button>
       </>
     );
+    // A row's checkbox comes just before it.
+    await user.tab();
+    expect(screen.getByRole("checkbox", { name: "Done: Event a" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("checkbox", { name: "Done: Event b" })).toHaveFocus();
+    await user.keyboard("{Home}");
     await user.tab();
     expect(row("a")).toHaveFocus();
     await user.keyboard("{ArrowUp}");
@@ -147,11 +153,11 @@ describe("the task list in the schedule", () => {
     ]);
     const user = userEvent.setup();
     render(<Harness />);
-    await waitFor(() => expect(list().getAllByRole("button")).toHaveLength(2));
-    await user.click(list().getAllByRole("button")[1]!);
+    await waitFor(() => expect(list().getAllByRole("button", { name: /^(?!Arrange )/ })).toHaveLength(2));
+    await user.click(list().getAllByRole("button", { name: /^(?!Arrange )/ })[1]!);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(list().getAllByRole("button")[1]).toHaveFocus());
+    await waitFor(() => expect(list().getAllByRole("button", { name: /^(?!Arrange )/ })[1]).toHaveFocus());
   });
 
   it("goes to the next row when the opened one is deleted", async () => {
@@ -163,8 +169,8 @@ describe("the task list in the schedule", () => {
     render(<Harness />);
     await user.click(await screen.findByRole("button", { name: /, One$/ }));
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
-    await waitFor(() => expect(list().queryByRole("button", { name: /One$/ })).toBeNull());
-    expect(list().getByRole("button", { name: /Two$/ })).toHaveFocus();
+    await waitFor(() => expect(list().queryByRole("button", { name: /^(?!Arrange ).*One$/ })).toBeNull());
+    expect(list().getByRole("button", { name: /^(?!Arrange ).*Two$/ })).toHaveFocus();
   });
 
   it("shows a new event at once", async () => {
@@ -174,6 +180,6 @@ describe("the task list in the schedule", () => {
     await screen.findByText(/no events yet/i);
     await user.type(screen.getByLabelText(/event title/i), "Gym");
     fireEvent.click(screen.getByRole("button", { name: /add event/i }));
-    expect(await list().findByRole("button", { name: /Gym$/ })).toBeInTheDocument();
+    expect(await list().findByRole("button", { name: /^(?!Arrange ).*Gym$/ })).toBeInTheDocument();
   });
 });

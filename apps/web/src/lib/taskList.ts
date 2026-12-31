@@ -1,3 +1,4 @@
+import { mayCheckOff } from "./checkoffs.js";
 import type { DecryptedEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { expandOccurrences } from "./recurrence.js";
@@ -15,27 +16,45 @@ export function localDay(now: Date): Day {
   return { start: midnight(0), end: midnight(1) };
 }
 
-/** One row of the list. Later issues add kinds: groups, children. */
-export type ListRow = TaskRow | GoalRow;
+/** One row of the list. */
+export type ListRow = TaskRow | GoalRow | DoneRow;
 
-/** Something with no time. */
-export interface GoalRow {
-  kind: "goal";
-  /** The same as for a task that doesn't repeat, so that an item which gets
-   * a start, or loses it, is still the same row. */
+interface RowBase {
   key: string;
   eventId: string;
   title: string;
+  deadline?: string;
+  /** Whether this person can check it off. Null when that can't be done to
+   * the row as a whole. */
+  mayCheck: boolean | null;
+  /** The item it is under (nesting.ts). `direct` if its row is inside that
+   * one's. */
+  under?: { title: string; direct: boolean };
+  /** The rows of what is under it. */
+  children?: ListRow[];
 }
 
-export interface TaskRow {
+/** Something with no start; it may have a deadline. Its key is the same as for a task that doesn't
+ * repeat, so that an item which gets a start, or loses it, is still the same
+ * row. */
+export interface GoalRow extends RowBase {
+  kind: "goal";
+}
+
+/** Something checked off, whenever it was. Another row than it had before:
+ * the place where that was belongs to the next one. */
+export interface DoneRow extends RowBase {
+  kind: "done";
+  /** Null for a goal. */
+  start: Date | null;
+}
+
+export interface TaskRow extends RowBase {
   kind: "task";
   /** Stays the same while the order changes: the event's id and which
    * occurrence of a repeating one it is, wherever that was moved to. */
   key: string;
-  eventId: string;
   recurrenceId: Date;
-  title: string;
   start: Date;
   end: Date | null;
   continuous: boolean;
@@ -55,6 +74,8 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
         eventId: event.id,
         recurrenceId,
         title: event.title,
+        deadline: event.deadline,
+        mayCheck: mayCheckOff(event),
         start,
         end,
         continuous: end === null && Boolean(event.continuous),
@@ -75,14 +96,38 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
   );
 }
 
-/** What has no time, in the order it was added. */
+/** What has no start, in the order it was added. */
 export function goalRows(events: DecryptedEvent[]): GoalRow[] {
-  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return events
     .filter((event) => !hasStart(event))
-    .sort((a, b) => order(a.rank ?? "", b.rank ?? "") || order(a.id, b.id))
-    .map(({ id, title }) => ({ kind: "goal", key: id, eventId: id, title }));
+    .sort(byAge)
+    .map((event) => ({ kind: "goal", key: event.id, ...rowBase(event) }));
 }
+
+/** What is done, the latest first. Goals come first: they have no day. */
+export function doneRows(events: DecryptedEvent[]): DoneRow[] {
+  return [...events]
+    .sort((a, b) => {
+      const [first, second] = [b, a].map((e) => (hasStart(e) ? new Date(e.startTime).getTime() : Number.MAX_VALUE));
+      return first! - second! || byAge(b, a);
+    })
+    .map((event) => ({
+      kind: "done",
+      key: `done ${event.id}`,
+      ...rowBase(event),
+      start: hasStart(event) ? new Date(event.startTime) : null,
+    }));
+}
+
+const rowBase = (event: DecryptedEvent) => ({
+  eventId: event.id,
+  title: event.title,
+  deadline: event.deadline,
+  mayCheck: mayCheckOff(event),
+});
+
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byAge = (a: DecryptedEvent, b: DecryptedEvent) => order(a.rank ?? "", b.rank ?? "") || order(a.id, b.id);
 
 /** Says when a row is scheduled, as seen from `day`. Only what happens in
  * the day has a time: the rest is "until", "from" or "all day". */

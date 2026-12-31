@@ -10,13 +10,17 @@ import type {} from "./temporal.js";
  * across daylight-saving changes.
  */
 
+/** The furthest a Date can be from 1970, either way. */
+const DATE_LIMIT = 8.64e15;
+
 /** The wall-clock reading in `timeZone` at `instant`, as a Date whose UTC
- * fields hold it. */
+ * fields hold it. Within what a Date can hold: in its first and last hours
+ * the reading may be outside. */
 export function wallClockAsUtc(instant: Date, timeZone: string): Date {
   const ms = instant.getTime();
   if (Number.isNaN(ms)) return new Date(NaN);
   const { offsetNanoseconds } = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
-  return new Date(ms + offsetNanoseconds / 1e6);
+  return new Date(Math.min(Math.max(ms + offsetNanoseconds / 1e6, -DATE_LIMIT), DATE_LIMIT));
 }
 
 /**

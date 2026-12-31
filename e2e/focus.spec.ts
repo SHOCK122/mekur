@@ -106,7 +106,7 @@ test("focus moves into a view-only panel, and stays in place on an invitation", 
   await timelineItem(page, "Dinner").focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("dialog", { name: "View Dinner" });
-  await expect(panel.getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(panel.getByRole("button", { name: /^Tags/ })).toBeFocused();
   await olga.page.context().close();
   await page.context().close();
 });

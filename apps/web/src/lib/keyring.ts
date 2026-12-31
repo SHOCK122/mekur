@@ -1,13 +1,16 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
-import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH } from "@schedule-app/shared";
+import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH, type NestedItem } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
 import {
   changedDetails,
   changedTags,
+  readDetails,
   readTags,
   type ItemDetails,
   type TagDefinition,
 } from "./itemDetails.js";
+import { nestingAfter, nestingProblem, treeOf, type NestingChange, type Placed } from "./nesting.js";
+import { DEFAULT_TAGS, nameProblem, tidyName, withTagChange, withTags, type TagChange } from "./tags.js";
 import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
 
@@ -160,15 +163,20 @@ export interface EntryChecks {
  * Adds an event. For one already held, what works is never replaced: the
  * new values fill in what is missing, and replace only what `checks` says
  * no longer works. Without `checks`, everything held is taken to work.
+ * `tags` are for one that is new here, saved in the same write.
  */
 export async function addKeyringEntry(
   session: Session,
   entry: Omit<KeyringEntry, "addedAt">,
-  checks?: EntryChecks
+  checks?: EntryChecks,
+  tags?: TagChange
 ): Promise<void> {
   await mutateKeyring(session, async (entries) => {
     const existing = entries.find((e) => isEntryFor(e, entry.eventId));
-    if (!existing) return [...entries, { ...entry, addedAt: new Date().toISOString() }];
+    if (!existing) {
+      const added = [...entries, { ...entry, addedAt: new Date().toISOString() }];
+      return tags ? withItemTags(added, entry.eventId, tags) : added;
+    }
 
     const merged = { ...existing };
     if (checks) {
@@ -180,6 +188,47 @@ export async function addKeyringEntry(
       if (!keep) merged.editToken = entry.editToken;
     }
     return entries.map((e) => (e === existing ? merged : e));
+  });
+}
+
+/**
+ * Adds items that came along with `top`, each under the one it was under
+ * there. One already held stays where this person has it, and is replaced
+ * only if it is in `broken`: what they hold for it no longer works.
+ *
+ * `all` can have items that aren't in `usable`. What was under one of those
+ * goes under the next one up, as does what would be too many levels deep.
+ */
+export async function addNestedEntries(
+  session: Session,
+  top: string,
+  all: NestedItem[],
+  usable: ReadonlySet<string>,
+  broken: ReadonlySet<string>
+): Promise<void> {
+  const parentOf = new Map(all.map((item) => [item.eventId, item.parent]));
+  /** What it was under, from the nearest up to `top`. */
+  const above = (id: string) => {
+    const ids = new Set<string>();
+    for (let at = parentOf.get(id); at && at !== top && !ids.has(at); at = parentOf.get(at)) ids.add(at);
+    return [...ids, top];
+  };
+  await mutateKeyring(session, (entries) => {
+    let next = entries;
+    for (const { eventId, viewToken, eventKey } of all) {
+      if (!usable.has(eventId)) continue;
+      if (next.some((e) => isEntryFor(e, eventId))) {
+        if (broken.has(eventId)) next = next.map((e) => (isEntryFor(e, eventId) ? { ...e, viewToken, eventKey } : e));
+        continue;
+      }
+      next = [...next, { eventId, viewToken, eventKey, addedAt: new Date().toISOString() }];
+      const placed = placedIn(next);
+      const tree = treeOf(placed);
+      const held = new Set(placed.map((item) => item.id));
+      const parent = above(eventId).find((id) => held.has(id) && nestingProblem(tree, eventId, id) === null);
+      if (parent) next = withNesting(next, { kind: "under", id: eventId, parent });
+    }
+    return next;
   });
 }
 
@@ -196,7 +245,40 @@ export function isPresentable(entry: KeyringEntry): boolean {
 }
 
 export async function removeKeyringEntry(session: Session, eventId: string): Promise<void> {
-  await mutateKeyring(session, (entries) => entries.filter((e) => !isEntryFor(e, eventId)));
+  await mutateKeyring(session, (entries) =>
+    withNesting(entries, { kind: "gone", id: eventId }).filter((e) => !isEntryFor(e, eventId))
+  );
+}
+
+/** Changes which item an event is under, and in what order. Worked out from
+ * what is stored now, also when another device saves at that moment: so two
+ * devices can't put items under each other. */
+export async function changeNesting(session: Session, change: NestingChange): Promise<void> {
+  await mutateKeyring(session, (entries) => {
+    if (!entries.some((e) => isEntryFor(e, change.id))) throw new Error("This event is no longer on your schedule.");
+    return withNesting(entries, change);
+  });
+}
+
+/** A damaged entry may have no id. */
+const idOf = (entry: KeyringEntry) =>
+  isForEvent(entry) && typeof entry.eventId === "string" ? entry.eventId.toLowerCase() : undefined;
+
+const placedIn = (entries: KeyringEntry[]): Placed[] =>
+  entries.flatMap((entry) => {
+    const id = idOf(entry);
+    const details = id === undefined ? undefined : readDetails(entry.details);
+    return id === undefined ? [] : [{ id, parent: details?.parent, place: details?.place }];
+  });
+
+function withNesting(entries: KeyringEntry[], change: NestingChange): KeyringEntry[] {
+  const after = new Map(
+    nestingAfter(placedIn(entries), { ...change, id: change.id.toLowerCase() }).map((item) => [item.id, item])
+  );
+  return entries.map((entry) => {
+    const item = after.get(idOf(entry) ?? "");
+    return item ? withChangedDetails(entry, (details) => ({ ...details, parent: item.parent, place: item.place })) : entry;
+  });
 }
 
 /**
@@ -209,19 +291,27 @@ export async function changeItemDetails(
   eventId: string,
   change: (details: ItemDetails) => ItemDetails
 ): Promise<void> {
-  await mutateKeyring(session, (entries) => {
-    if (!entries.some((e) => isEntryFor(e, eventId))) throw new Error("This event is no longer on your schedule.");
-    return entries.map((entry) => {
-      if (!isEntryFor(entry, eventId)) return entry;
-      const { details: stored, ...rest } = entry;
-      const details = changedDetails(stored, change);
-      return details === undefined ? rest : { ...rest, details };
-    });
-  });
+  await mutateKeyring(session, (entries) => withDetails(entries, eventId, change));
 }
 
-export function tagsIn(keyring: Keyring): TagDefinition[] {
-  return readTags((keyring.entries as unknown[]).find(isTagsEntry)?.tags);
+function withDetails(
+  entries: KeyringEntry[],
+  eventId: string,
+  change: (details: ItemDetails) => ItemDetails
+): KeyringEntry[] {
+  if (!entries.some((e) => isEntryFor(e, eventId))) throw new Error("This event is no longer on your schedule.");
+  return entries.map((entry) => (isEntryFor(entry, eventId) ? withChangedDetails(entry, change) : entry));
+}
+
+function withChangedDetails(entry: KeyringEntry, change: (details: ItemDetails) => ItemDetails): KeyringEntry {
+  const { details: stored, ...rest } = entry;
+  const details = changedDetails(stored, change);
+  return details === undefined ? rest : { ...rest, details };
+}
+
+export function tagsIn(keyring: Pick<Keyring, "entries">): TagDefinition[] {
+  const entry = (keyring.entries as unknown[]).find(isTagsEntry);
+  return entry ? readTags(entry.tags) : [...DEFAULT_TAGS];
 }
 
 /** Changes the person's tags. As with changeItemDetails, `change` may run
@@ -230,12 +320,56 @@ export async function changeTags(
   session: Session,
   change: (tags: TagDefinition[]) => TagDefinition[]
 ): Promise<void> {
-  await mutateKeyring(session, (entries) => {
-    const existing = (entries as unknown[]).find(isTagsEntry);
-    const before = existing ?? { itemKind: TAGS_KIND, eventId: TAGS_KIND, tags: [] };
-    const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
-    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  await mutateKeyring(session, (entries) => withChangedTags(entries, change));
+}
+
+function withChangedTags(entries: KeyringEntry[], change: (tags: TagDefinition[]) => TagDefinition[]): KeyringEntry[] {
+  const existing = (entries as unknown[]).find(isTagsEntry);
+  const before = existing ?? { itemKind: TAGS_KIND, eventId: TAGS_KIND, tags: DEFAULT_TAGS };
+  const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
+  return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+}
+
+/** The item's tags changed, and the tags made that it needs. */
+function withItemTags(entries: KeyringEntry[], eventId: string, change: TagChange): KeyringEntry[] {
+  const next =
+    change.create.length > 0 ? withChangedTags(entries, (tags) => withTags(tags, change.create)) : entries;
+  return withDetails(next, eventId, (details) => withTagChange(details, change, tagsIn({ entries: next })));
+}
+
+/** Saves the tags of an item, and new ones along with it. */
+export async function changeItemTags(session: Session, eventId: string, change: TagChange): Promise<void> {
+  await mutateKeyring(session, (entries) => withItemTags(entries, eventId, change));
+}
+
+export async function addTag(session: Session, name: string): Promise<void> {
+  await changeTags(session, (tags) => {
+    const problem = nameProblem(name, tags);
+    if (problem) throw new Error(problem);
+    return withTags(tags, [name]);
   });
+}
+
+export async function renameTag(session: Session, id: string, name: string): Promise<void> {
+  await changeTags(session, (tags) => {
+    if (!tags.some((tag) => tag.id === id)) throw new Error("This tag was deleted on another device.");
+    const problem = nameProblem(name, tags, id);
+    if (problem) throw new Error(problem);
+    return tags.map((tag) => (tag.id === id ? { ...tag, name: tidyName(name) } : tag));
+  });
+}
+
+/** Deletes a tag, and takes it off every item. The items stay. */
+export async function deleteTag(session: Session, id: string): Promise<void> {
+  await mutateKeyring(session, (entries) =>
+    withChangedTags(entries, (tags) => tags.filter((tag) => tag.id !== id)).map((entry) =>
+      isForEvent(entry)
+        ? withChangedDetails(entry, (details) =>
+            details.tags?.includes(id) ? { ...details, tags: details.tags.filter((other) => other !== id) } : details
+          )
+        : entry
+    )
+  );
 }
 
 /** What it takes to read and change an item. */

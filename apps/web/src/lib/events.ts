@@ -4,12 +4,14 @@ import {
   SharedCapabilitySchema,
   type EncryptedEnvelope,
   type EventContent,
+  type NestedItem,
   type SharedCapability,
 } from "@schedule-app/shared";
 import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
 import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails.js";
 import { isForEvent } from "./itemKind.js";
+import type { TagChange } from "./tags.js";
 import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
@@ -18,6 +20,7 @@ import {
   findEntry,
   isEntryFor,
   addKeyringEntry,
+  addNestedEntries,
   removeKeyringEntry,
   isPresentable,
   newEventKey,
@@ -119,7 +122,11 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Read
   return { events, unreadable, nonces };
 }
 
-export async function createEvent(session: Session, content: EventContent): Promise<DecryptedEvent> {
+export async function createEvent(
+  session: Session,
+  content: EventContent,
+  tags?: TagChange
+): Promise<DecryptedEvent> {
   // A fresh per-event key, so this event can later be shared without
   // exposing anything else the account holds.
   const eventKey = newEventKey();
@@ -130,12 +137,12 @@ export async function createEvent(session: Session, content: EventContent): Prom
 
   // The tokens are returned exactly once and cannot be re-fetched, so the
   // keyring write must happen now.
-  await addKeyringEntry(session, {
-    eventId: body.event.id,
-    viewToken: body.viewToken,
-    editToken: body.editToken,
-    eventKey,
-  });
+  await addKeyringEntry(
+    session,
+    { eventId: body.event.id, viewToken: body.viewToken, editToken: body.editToken, eventKey },
+    undefined,
+    tags
+  );
 
   return { ...content, id: body.event.id, canEdit: true };
 }
@@ -316,6 +323,46 @@ export async function acceptSharedEvent(session: Session, shared: SharedCapabili
       key: (eventKey) => opens(envelope, eventKey),
     }
   );
+}
+
+/** Most items that one request can ask for, and so that can be shown. */
+const MAX_ITEMS = 500;
+
+/** Which of these can be read with what they hold. */
+async function readableIds(
+  session: Session,
+  held: Pick<KeyringEntry, "eventId" | "viewToken" | "eventKey">[]
+): Promise<Set<string>> {
+  if (held.length === 0) return new Set();
+  const body = await apiFetch(session, "/events/batch-read", {
+    method: "POST",
+    body: { events: held.map((e) => ({ eventId: e.eventId, token: e.viewToken })) },
+  });
+  const keys = new Map(held.map((e) => [e.eventId.toLowerCase(), e.eventKey]));
+  const records = body.events as { id: string; envelope: EncryptedEnvelope }[];
+  return new Set(records.filter((r) => opens(r.envelope, keys.get(r.id) ?? "")).map((r) => r.id));
+}
+
+/** The same as acceptSharedEvent, with the items that came along. Those that
+ * no longer work are left out. */
+export async function acceptSharedEvents(
+  session: Session,
+  shared: SharedCapability,
+  nested: NestedItem[]
+): Promise<void> {
+  if (nested.length === 0) return acceptSharedEvent(session, shared);
+  const ids = new Set([shared.eventId, ...nested.map((item) => item.eventId)]);
+  const entries = (await loadKeyring(session)).entries.filter(isPresentable);
+  const others = entries.filter((e) => !ids.has(e.eventId.toLowerCase()));
+  // Past that, nothing would be shown any more.
+  if (others.length + ids.size > MAX_ITEMS) {
+    throw new Error(`Your schedule can have at most ${MAX_ITEMS} items, and this would be more. Remove some first.`);
+  }
+  await acceptSharedEvent(session, shared);
+  const held = entries.filter((e) => nested.some((item) => isEntryFor(e, item.eventId)));
+  const [usable, working] = [await readableIds(session, nested), await readableIds(session, held)];
+  const broken = new Set([...usable].filter((id) => !working.has(id)));
+  await addNestedEntries(session, shared.eventId, nested, usable, broken);
 }
 
 /** Redeems an event code. */
