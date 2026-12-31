@@ -77,6 +77,7 @@ export interface LabelTexts {
   fullDate(ms: number): string;
   weekday(ms: number): string;
   dayOfMonth(ms: number): string;
+  fullMonth(ms: number): string;
 }
 
 /** Texts in the browser's locale, or in `locale` for tests. The calendar is
@@ -97,6 +98,7 @@ export function labelTexts(timeZone: string, locale?: string): LabelTexts {
     fullDate: format({ weekday: "long", day: "numeric", month: "long", year: "numeric" }),
     weekday: format({ weekday: "short" }),
     dayOfMonth: format({ day: "numeric" }),
+    fullMonth: format({ month: "long", year: "numeric" }),
   };
 }
 

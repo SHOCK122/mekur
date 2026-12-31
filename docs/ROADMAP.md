@@ -927,8 +927,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       times beside it scrolls the page.
 - [x] **Time columns** (#124) for the time, day, month and year open from
       the right edge of vertical layouts (`lib/timeColumns.ts`,
-      `TimeColumns.tsx`), and fade with the zoom (#125). Moving the timeline
-      with them and horizontal layouts are #126 and #127.
+      `TimeColumns.tsx`), fade with the zoom (#125) and move the timeline
+      (#126). Horizontal layouts are #127.
       - Closed, there is a small triangle. A mouse within 44px of the edge
         turns it into a handle, and a click there opens them. A finger or
         the keyboard uses the triangle itself, a button of 24 by 48px.
@@ -947,6 +947,15 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         text on a phone, the month has no column and the day says it. The
         time and the day always stay. Zoomed out, when the day beside the
         labels would leave less than 64px, there are only the labels.
+      - Dragging one moves the timeline by its unit for each row, at most 7
+        days a second, or 7 weeks for the year. What is faster is dropped, so
+        the timeline stops when the drag does. The values roll along, except
+        with reduced motion.
+      - A click on a value puts its start at the start of the view. The
+        arrow keys change a column by one, towards the value drawn on that
+        side. When a focused column goes, focus moves to one that stays.
+      - A finger on the times scrolls the page, as a phone has no other room
+        for that beside open columns.
       - Whether they are open isn't remembered.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
