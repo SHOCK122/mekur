@@ -33,6 +33,8 @@ const form = () => within(screen.getByRole("form", { name: "New event" }));
 const row = (title: string) =>
   within(screen.getByRole("list", { name: "Goals" })).getByRole("button", { name: new RegExp(`^${title}`) });
 const manager = () => within(screen.getByRole("dialog", { name: "Your tags" }));
+/** Opens the part of the form with the tags. */
+const unfold = (part: ReturnType<typeof form>) => fireEvent.click(part.getByRole("button", { name: /^Tags/ }));
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
 describe("tags on an item", () => {
@@ -41,6 +43,7 @@ describe("tags on an item", () => {
     await show();
     type(form().getByLabelText("Event title"), "Swim");
     fireEvent.click(form().getByRole("checkbox", { name: /^No time/ }));
+    unfold(form());
     fireEvent.click(form().getByRole("checkbox", { name: "life" }));
     type(form().getByLabelText("New tag"), "Gym");
     // Enter adds the tag, not the item.
@@ -61,6 +64,8 @@ describe("tags on an item", () => {
     await show();
     fireEvent.click(row("Swim"));
     const panel = within(screen.getByRole("dialog", { name: "Edit Swim" }));
+    expect(panel.getByRole("button", { name: /^Tags/ })).toHaveTextContent(/^Tags: work/);
+    unfold(panel);
     expect(panel.getByRole("checkbox", { name: "work" })).toBeChecked();
     fireEvent.click(panel.getByRole("checkbox", { name: "work" }));
     fireEvent.click(panel.getByRole("checkbox", { name: "birthdays" }));
@@ -76,10 +81,36 @@ describe("tags on an item", () => {
     await show();
     fireEvent.click(row("Swim"));
     const panel = within(screen.getByRole("dialog", { name: "View Swim" }));
+    unfold(panel);
     expect(panel.getByRole("checkbox", { name: "life" })).toBeEnabled();
     fireEvent.click(panel.getByRole("checkbox", { name: "life" }));
     fireEvent.click(panel.getByRole("button", { name: "Save tags" }));
     await waitFor(() => expect(row("Swim")).toHaveAccessibleName(/tags: ?work ?, ?life$/));
+  });
+
+  it("can be taken off again after the event itself couldn't be saved", async () => {
+    await open("Swim");
+    await show();
+    fireEvent.click(row("Swim"));
+    const panel = within(screen.getByRole("dialog", { name: "Edit Swim" }));
+    unfold(panel);
+    fireEvent.click(panel.getByRole("checkbox", { name: "life" }));
+    type(panel.getByLabelText("New tag"), "Gym");
+    type(panel.getByLabelText("Title"), "Swimming");
+    server.beforeSave = () => Promise.reject(new Error("No connection"));
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    expect(await panel.findByRole("alert")).toBeInTheDocument();
+    expect((await listEvents(session)).events[0]!.privateDetails!.tags).toHaveLength(3);
+
+    // Listed once, though it was new here.
+    expect(panel.getAllByRole("checkbox", { name: "Gym" })).toHaveLength(1);
+    for (const name of ["life", "Gym"]) {
+      expect(panel.getByRole("checkbox", { name })).toBeChecked();
+      fireEvent.click(panel.getByRole("checkbox", { name }));
+    }
+    server.beforeSave = async () => {};
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(row("Swimming")).toHaveAccessibleName(/tag: ?work$/));
   });
 
   it("a name that is too long is refused, and nothing is saved", async () => {
@@ -87,6 +118,8 @@ describe("tags on an item", () => {
     await show();
     fireEvent.click(row("Swim"));
     const panel = within(screen.getByRole("dialog", { name: "Edit Swim" }));
+    expect(panel.getByRole("button", { name: /^Tags/ })).toHaveTextContent(/^Tags: work/);
+    unfold(panel);
     type(panel.getByLabelText("New tag"), "x".repeat(41));
     server.requests.length = 0;
     fireEvent.click(panel.getByRole("button", { name: "Save" }));
@@ -116,6 +149,7 @@ describe("managing tags", () => {
     fireEvent.click(manager().getByRole("button", { name: "Close" }));
     expect(screen.getByRole("button", { name: "Manage tags" })).toHaveFocus();
     for (const title of ["Swim", "Run"]) expect(row(title)).toHaveAccessibleName(/tag: ?Job$/);
+    unfold(form());
     expect(form().getByRole("checkbox", { name: "Job" })).toBeInTheDocument();
   });
 

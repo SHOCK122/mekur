@@ -14,7 +14,9 @@ import { testSession } from "./testSession.js";
 
 const local = (value: string) => new Date(value).toISOString();
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const DATE = "Deadline (optional)";
+const DATE = "Due date";
+/** Opens the part of the form with the deadline. */
+const unfold = () => fireEvent.click(screen.getByRole("button", { name: /^Deadline/ }));
 const TIME = "Due time (optional)";
 
 /** So that the end of today is in view. */
@@ -36,6 +38,8 @@ describe("setting it on something new", () => {
 
   it("takes a date, with a time only if one is given, for goals and events", async () => {
     const onCreate = form();
+    expect(screen.queryByLabelText(DATE)).toBeNull();
+    unfold();
     expect(screen.queryByLabelText(TIME)).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: /^No time/ }));
     type(DATE, "2027-01-14");
@@ -60,6 +64,11 @@ describe("the edit panel", () => {
     const event = { id: "e", title: "Card", canEdit: true, ...more };
     const rest = { onDelete: vi.fn(), onLeave: vi.fn(), onShare: vi.fn(), onClose: vi.fn(), returnFocus: vi.fn() };
     render(<EventEditPanel event={event} onSave={onSave} {...rest} />);
+    if (event.canEdit) {
+      const said = event.deadline ? /^Deadline: by .*14/ : /^Deadline .$/;
+      expect(screen.getByRole("button", { name: /^Deadline/ })).toHaveTextContent(said);
+      unfold();
+    }
     return async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -211,6 +220,7 @@ describe("in the schedule", () => {
     await open();
     fireEvent.change(form().getByLabelText("Event title"), { target: { value: "Card" } });
     fireEvent.click(form().getByRole("checkbox", { name: /^No time/ }));
+    unfold();
     fireEvent.change(form().getByLabelText(DATE), { target: { value: "2031-01-14" } });
     fireEvent.click(form().getByRole("button", { name: "Add goal" }));
     expect(await form().findByText(/^Added, due by .*14.*2031$/)).toHaveAttribute("role", "status");
@@ -240,11 +250,13 @@ describe("in the schedule", () => {
     expect(onTimeline()).toBeNull();
     fireEvent.click(goal());
     const panel = () => within(screen.getByRole("dialog", { name: "Edit Card" }));
+    fireEvent.click(panel().getByRole("button", { name: /^Deadline/ }));
     fireEvent.change(panel().getByLabelText(DATE), { target: { value: today() } });
     fireEvent.click(panel().getByRole("button", { name: "Save" }));
     expect(await form().findByText(/^Now on the timeline, due by /)).toBeInTheDocument();
     expect(onTimeline()).toBeInTheDocument();
     fireEvent.click(goal());
+    fireEvent.click(panel().getByRole("button", { name: /^Deadline/ }));
     fireEvent.change(panel().getByLabelText(DATE), { target: { value: "" } });
     fireEvent.click(panel().getByRole("button", { name: "Save" }));
     expect(await form().findByText("No longer on the timeline, still one of your goals")).toBeInTheDocument();

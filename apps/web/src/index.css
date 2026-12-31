@@ -205,6 +205,20 @@ button[aria-disabled="true"]:not(.header-link) {
   width: fit-content;
 }
 
+.folded-part {
+  min-width: 0;
+}
+
+.folded-part .repeat-toggle {
+  max-width: 100%;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.folded-part-summary {
+  color: var(--text);
+}
+
 .repeat-toggle:hover {
   background: none;
   color: var(--text);

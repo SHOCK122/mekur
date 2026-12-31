@@ -995,6 +995,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         all there is, so a deleted default stays gone.
       - Names are compared without regard to capitals or spacing. If two
         devices make the same tag, there is one.
+      - The deadline and the tags are folded away in both forms, like the
+        repeat, and say what is set (`FoldedPart.tsx`).
       - [ ] Showing and hiding them (#139), and sharing them (#147).
 - [ ] **Plain lists** of anything.
 

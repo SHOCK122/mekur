@@ -9,6 +9,8 @@ const manager = (page: Page) => page.getByRole("dialog", { name: "Your tags" });
 async function add(page: Page, title: string, tags: string[], made: string[] = []) {
   await form(page).getByLabel("Event title").fill(title);
   await form(page).getByRole("checkbox", { name: /^No time/ }).press("Space");
+  const unfold = form(page).getByRole("button", { name: /^Tags/ });
+  if ((await unfold.getAttribute("aria-expanded")) === "false") await unfold.press("Enter");
   for (const tag of tags) await form(page).getByRole("checkbox", { name: tag, exact: true }).press("Space");
   for (const tag of made) {
     await form(page).getByLabel("New tag").fill(tag);
@@ -30,6 +32,9 @@ test("tags: made, given, renamed and deleted, by keyboard", async ({ page, brows
 
   await goal(page, "Report").press("Enter");
   const panel = page.getByRole("dialog", { name: "Edit Report" });
+  await expect(panel.getByRole("button", { name: "Tags: work" })).toBeVisible();
+  await expectAccessible(page, "folded tags in the panel");
+  await panel.getByRole("button", { name: "Tags: work" }).press("Enter");
   await expect(panel.getByRole("checkbox", { name: "work", exact: true })).toBeChecked();
   await panel.getByRole("checkbox", { name: "life", exact: true }).press("Space");
   await expectAccessible(page, "tags in the panel");
@@ -56,6 +61,7 @@ test("tags: made, given, renamed and deleted, by keyboard", async ({ page, brows
   const other = await (await browser.newContext()).newPage();
   await signIn(other, user);
   await expect(goal(other, "Swim").locator(".tag")).toHaveText([/home/, /Gym/]);
+  await form(other).getByRole("button", { name: /^Tags/ }).click();
   await expect(form(other).locator(".tag-choices label")).toHaveText(["home", "birthdays", "Gym"]);
   await other.context().close();
 });
@@ -80,7 +86,7 @@ test("tags fit a phone, large text and forced colours", async ({ page }) => {
       const m = await page.evaluate((s) => ({
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         cut: Array.from(document.querySelectorAll(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className),
-        low: Array.from(document.querySelectorAll(".tag-choices label, .tag-manager button")).some((e) => e.getBoundingClientRect().height < 24),
+        low: Array.from(document.querySelectorAll(".tag-choices label, .tag-manager button, .repeat-toggle")).some((e) => e.getBoundingClientRect().height < 24),
       }), selector);
       expect(m, `${what} at ${at}`).toEqual({ page: 0, cut: [], low: false });
       await expectAccessible(page, `${what} at ${at}`);
@@ -94,6 +100,8 @@ test("tags fit a phone, large text and forced colours", async ({ page }) => {
     await page.keyboard.press("Escape");
     await goal(page, "Swim").click();
     const panel = page.getByRole("dialog", { name: "Edit Swim" });
+    await check("folded", ".edit-panel, .edit-panel .repeat-toggle");
+    await panel.getByRole("button", { name: /^Tags/ }).click();
     await panel.getByLabel("New tag").scrollIntoViewIfNeeded();
     await check("panel", ".edit-panel, .edit-panel .tag-picker");
     await panel.getByRole("button", { name: "Cancel" }).click();
