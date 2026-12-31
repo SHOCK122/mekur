@@ -81,7 +81,7 @@ describe("nesting", () => {
     expect(under("Morning")).toBeNull();
     fireEvent.click(list.getByRole("button", { name: "Undo: Stretch" }));
     expect(under("Morning")).toEqual(["Stretch", "Shower"]);
-    expect(list.getByRole("checkbox", { name: "Done: Stretch" })).toHaveFocus();
+    expect(document.activeElement).toHaveTextContent(/Stretch.*under Morning/);
   });
 
   it("makes new goals under an item, one after another, with their place in one save", async () => {
