@@ -180,6 +180,11 @@ export const START_FIELDS = [
   "occurrenceOverrides",
 ] as const;
 
+/** One entry of a list. Its id is what ticking it refers to. Fields that a
+ * version doesn't know are kept. */
+export const ListEntrySchema = z.looseObject({ id: z.string().min(1).max(64), text: z.string().min(1).max(200) });
+export type ListEntry = z.infer<typeof ListEntrySchema>;
+
 /** Longest name of a shared tag, in UTF-16 units: room for 40 characters of
  * any kind. */
 const MAX_TAG_LENGTH = 200;
@@ -223,6 +228,9 @@ export const EventContentSchema = z
     /** The names of the tags that someone chose to share with everyone who
      * has the item. All other tags stay in the keyring of whoever made them. */
     tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).max(MAX_SHARED_TAGS).optional(),
+    /** With this, even if it is empty, the item is a list. What is ticked
+     * isn't in it: that is kept with the check-offs. */
+    entries: z.array(ListEntrySchema).max(500).optional(),
     recurrence: RecurrenceRuleSchema.optional(),
     /** Occurrences of a recurring series that have been skipped, by their
      * start time. This is the iCalendar EXDATE concept: the series rule is

@@ -75,8 +75,9 @@ optional, so existing items stay valid:
   start: local days and a time, or a duration for repeats by the hour or
   minute (#146).
 - `tags` (#147): the names of shared tags.
-- `entries` (#144): marks the item as a list, and holds its entries. Each
-  entry has its own id. Ticks are check-offs of that id, not part of the item.
+- `entries` (#144): marks the item as a list, and holds its entries, in
+  order. Each entry has its own id. Ticks are check-offs of the list's item
+  with that id as the occurrence, not part of the item.
 - a pointer to the group file (#151), only on shared items.
 
 **The keyring** (#137): each entry can have private details (its tags and

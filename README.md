@@ -40,6 +40,9 @@ planner in one, private without making a fuss about it. See
   who has it. Show or hide each in one tap.
 - **Items under other items** — "Brush teeth" under "Wake up", in your own
   order, folded or not. An invitation can bring them along.
+- **Lists** — groceries, books to read, anything. Add entries one after
+  another, tick them, clear what is ticked. A list can be shared like an
+  event.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.
