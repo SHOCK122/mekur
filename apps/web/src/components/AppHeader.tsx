@@ -21,6 +21,8 @@ interface AppHeaderProps {
   onEventsChanged: () => void;
 }
 
+const under = (count = 0) => (count === 0 ? "" : count === 1 ? " and 1 item under it" : ` and ${count} items under it`);
+
 /** Who an invitation is from, as this person should see it. A saved
  * connection's name wins over whatever name the sender put in the invite:
  * the key is verified, the name in the invite is only self-described. */
@@ -246,7 +248,7 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
             {invitations.map((invitation) => (
               <li key={invitation.messageId} className="invitation">
                 {invitation.payload ? (
-                  <span>{senderLabel(session, invitation)} invited you to an event</span>
+                  <span>{senderLabel(session, invitation)} invited you to an event{under(invitation.payload.nested?.length)}</span>
                 ) : (
                   <span>
                     {senderLabel(session, invitation)} invited you to something this version of the app can&rsquo;t

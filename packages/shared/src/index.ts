@@ -180,6 +180,11 @@ export const START_FIELDS = [
   "occurrenceOverrides",
 ] as const;
 
+/** Longest name of a shared tag, in UTF-16 units: room for 40 characters of
+ * any kind. */
+const MAX_TAG_LENGTH = 200;
+export const MAX_SHARED_TAGS = 50;
+
 /**
  * The plaintext shape of an event, as it exists only on the client after
  * decryption. This is what gets encrypted into an EncryptedEnvelope before
@@ -215,6 +220,9 @@ export const EventContentSchema = z
     important: z.boolean().optional(),
     /** Not on items that repeat. Encrypted with the rest. */
     deadline: DeadlineSchema.optional(),
+    /** The names of the tags that someone chose to share with everyone who
+     * has the item. All other tags stay in the keyring of whoever made them. */
+    tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).max(MAX_SHARED_TAGS).optional(),
     recurrence: RecurrenceRuleSchema.optional(),
     /** Occurrences of a recurring series that have been skipped, by their
      * start time. This is the iCalendar EXDATE concept: the series rule is
@@ -319,6 +327,19 @@ export type SharedCapability = z.infer<typeof SharedCapabilitySchema>;
 export const MAX_PERSON_NAME_LENGTH = 200;
 const PersonNameSchema = z.string().min(1).max(MAX_PERSON_NAME_LENGTH);
 
+/** Most items that one invitation can bring along. With this many it still
+ * fits well within what the server accepts. */
+export const MAX_NESTED_IN_INVITE = 100;
+
+/** An item that comes along because it is under the one shared. */
+export const NestedItemSchema = SharedCapabilitySchema.omit({ editToken: true }).extend({
+  /** The item it is under: the one shared, or one earlier in the list. */
+  parent: EventIdSchema.toLowerCase(),
+  /** A kind this version doesn't know can't be used. */
+  itemKind: z.undefined().optional(),
+});
+export type NestedItem = z.infer<typeof NestedItemSchema>;
+
 /** An invitation, as it is sealed to the invited person. */
 export const EventInviteSchema = SharedCapabilitySchema.extend({
   kind: z.literal("event-invite"),
@@ -327,5 +348,7 @@ export const EventInviteSchema = SharedCapabilitySchema.extend({
   fromDisplayName: PersonNameSchema.optional(),
   fromUsername: PersonNameSchema.optional(),
   viaCode: z.boolean(),
+  /** In order. One that can't be used is null, and doesn't stop the rest. */
+  nested: z.array(NestedItemSchema.nullable().catch(null)).max(MAX_NESTED_IN_INVITE).optional().catch(undefined),
 });
 export type EventInvite = z.infer<typeof EventInviteSchema>;

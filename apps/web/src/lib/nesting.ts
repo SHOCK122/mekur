@@ -76,6 +76,32 @@ export function nestingProblem(tree: Tree, id: string, parent: string): string |
   return null;
 }
 
+export interface UnderShared {
+  /** What goes along, each after the one it is under. */
+  items: { id: string; parent: string; title: string; level: number }[];
+  /** The titles of what doesn't, because this person can only view it. */
+  left: string[];
+}
+
+/** What is under an item and can be shared with it. What is under something
+ * that stays behind goes under the next one up, so that the other person
+ * can't tell that anything is missing. */
+export function underShared(events: readonly DecryptedEvent[], id: string): UnderShared {
+  const tree = treeOf(placedOf(events));
+  const byId = new Map(events.map((event) => [event.id, event]));
+  const result: UnderShared = { items: [], left: [] };
+  const add = (from: string, parent: string, level: number) => {
+    for (const child of tree.children.get(from) ?? []) {
+      const { title, canEdit } = byId.get(child)!;
+      if (canEdit) result.items.push({ id: child, parent, title, level });
+      else result.left.push(title);
+      add(child, canEdit ? child : parent, canEdit ? level + 1 : level);
+    }
+  };
+  add(id, id, 1);
+  return result;
+}
+
 export type NestingChange =
   | { kind: "under"; id: string; parent: string }
   /** One level up. */

@@ -7,7 +7,7 @@ import { deadlineText, dueAt, timelineItems } from "../lib/deadline.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
-import { hiddenWithout, isHidden, NO_TAG, type TagChange } from "../lib/tags.js";
+import { hiddenWithout, isHidden, NO_TAG, withSharedTags, type TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
 import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
@@ -76,8 +76,10 @@ export function Schedule({ session, data }: ScheduleProps) {
   // where it is: replacing it would lose the view and the focus.
   const [loadedOnce, setLoadedOnce] = useState(!loading);
   if (!loading && !loadedOnce) setLoadedOnce(true);
-  const { hidden, setHidden } = useHiddenTags(session.userId, data.tags);
-  const hides = (event: DecryptedEvent) => isHidden(event.privateDetails?.tags, hidden, data.tags);
+  /** With the shared tags of the items. */
+  const { tags: allTags, of: tagsOf } = useMemo(() => withSharedTags(data.tags, data.events), [data.tags, data.events]);
+  const { hidden, setHidden } = useHiddenTags(session.userId, allTags);
+  const hides = (event: DecryptedEvent) => isHidden(tagsOf.get(event.id), hidden, allTags);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
   // Deleting a recurring event is ambiguous -- this occurrence, or all of
@@ -145,6 +147,10 @@ export function Schedule({ session, data }: ScheduleProps) {
   }
 
   const editingEvent = editing ? events.find((e) => e.id === editing.eventId) : undefined;
+  function closeSharing() {
+    setSharingId(null);
+    data.clearError();
+  }
   const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
 
   /** The start picked on the timeline for a new event, while its form is
@@ -171,9 +177,9 @@ export function Schedule({ session, data }: ScheduleProps) {
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
   const { shown, hiddenOnes } = useMemo(() => {
-    const isOut = (e: DecryptedEvent) => isHidden(e.privateDetails?.tags, hidden, data.tags);
+    const isOut = (e: DecryptedEvent) => isHidden(tagsOf.get(e.id), hidden, allTags);
     return { shown: events.filter((e) => !isOut(e)), hiddenOnes: events.filter(isOut) };
-  }, [events, hidden, data.tags]);
+  }, [events, hidden, allTags, tagsOf]);
   const onTimeline = useMemo(() => timelineItems(shown), [shown]);
   const hiddenToday = useMemo(() => taskRows(hiddenOnes, today).length > 0, [hiddenOnes, today]);
   const { checkoffs, problem, setDone } = useCheckoffs(session, !loading);
@@ -328,7 +334,7 @@ export function Schedule({ session, data }: ScheduleProps) {
       ) : (
         <div className="schedule-views">
           <div className="tag-bar">
-            <TagFilter tags={data.tags} hidden={hidden} hiddenCount={hiddenOnes.length} onChange={setHidden} />
+            <TagFilter tags={allTags} hidden={hidden} hiddenCount={hiddenOnes.length} onChange={setHidden} />
             <button
               ref={tagsButtonRef}
               type="button"
@@ -347,7 +353,8 @@ export function Schedule({ session, data }: ScheduleProps) {
               day={today}
               tasks={tasks}
               goals={goals}
-              tags={data.tags}
+              tags={allTags}
+              tagsOf={tagsOf}
               done={done}
               doneToday={doneToday}
               hiddenToday={hiddenToday}
@@ -417,7 +424,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           onShow={() => {
             // At once, so that it is there to go to.
             if (outOfViewEvent && notedIsHidden) {
-              flushSync(() => setHidden(hiddenWithout(outOfViewEvent.privateDetails?.tags, hidden, data.tags)));
+              flushSync(() => setHidden(hiddenWithout(tagsOf.get(outOfViewEvent.id), hidden, allTags)));
             }
             if (noted?.at) timelineRef.current?.show(noted.eventId, noted.at);
             else if (noted) taskListRef.current?.show(noted.eventId);
@@ -442,7 +449,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && !pickedStart && !managingTags && !arranging && (
+      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !sharingEvent && (
         <p className="auth-error" role="alert">
           {error}
         </p>
@@ -549,10 +556,25 @@ export function Schedule({ session, data }: ScheduleProps) {
       {sharingEvent && (
         <ModalDialog
           label={`Share ${sharingEvent.title || "untitled event"}`}
-          onClose={() => setSharingId(null)}
+          onClose={closeSharing}
           returnFocus={returnFocus}
         >
-          <ShareEvent session={session} event={sharingEvent} onClose={() => setSharingId(null)} />
+          <ShareEvent
+            session={session}
+            event={sharingEvent}
+            events={events}
+            tags={data.tags}
+            onShareTags={(names) => data.change(sharingEvent.id, { tags: [...(sharingEvent.tags ?? []), ...names] })}
+            onMakeTagsPrivate={async () => {
+              // They stay on the item for this person, also those that
+              // someone else shared.
+              const kept = { add: [], remove: [], create: sharingEvent.tags ?? [] };
+              if (!(await data.changeItemTags(sharingEvent.id, kept))) return false;
+              return data.change(sharingEvent.id, { tags: undefined });
+            }}
+            saveError={error}
+            onClose={closeSharing}
+          />
         </ModalDialog>
       )}
 
@@ -593,6 +615,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             void removeItem(editingEvent.id, "leave");
           }}
           onShare={() => {
+            data.clearError();
             setEditing(null);
             setSharingId(editingEvent.id);
           }}

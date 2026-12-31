@@ -523,6 +523,51 @@ button[aria-disabled="true"]:not(.header-link) {
   flex-basis: min(9rem, 100%);
 }
 
+.share-under,
+.share-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.share-under {
+  flex-basis: 100%;
+}
+
+.share-tags {
+  margin-bottom: 0.75rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border);
+}
+
+.share-under :is(p, ul),
+.share-tags :is(h4, p) {
+  margin: 0;
+}
+
+.share-under ul {
+  padding-inline-start: 1.75rem;
+}
+
+.share-under label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.share-under input {
+  flex: none;
+  width: auto;
+}
+
 .share-code-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;

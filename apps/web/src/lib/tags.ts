@@ -1,4 +1,5 @@
-import { loadIds, saveIds } from "./deviceIds.js";
+import type { DecryptedEvent } from "./events.js";
+import { EVENT_CACHE_PREFIX, loadIds, saveIds } from "./deviceIds.js";
 import type { ItemDetails, TagDefinition } from "./itemDetails.js";
 
 /**
@@ -36,6 +37,9 @@ function wordingProblem(name: string): string | null {
   if ([...tidyName(name)].length > MAX_TAG_NAME) return `A tag’s name can have at most ${MAX_TAG_NAME} characters.`;
   return null;
 }
+
+export const isTagName = (value: unknown): value is string =>
+  typeof value === "string" && wordingProblem(value) === null;
 
 /** The same, where it has to be a name that no other tag has. */
 export function nameProblem(name: string, tags: readonly TagDefinition[], own?: string): string | null {
@@ -105,6 +109,12 @@ export function draftNames(draft: TagDraft, tags: readonly TagDefinition[]): str
   return last && !names.some((name) => compared(name) === compared(last)) ? [...names, last] : names;
 }
 
+/** These names, and the shared ones that aren't among them. */
+export const allNames = (names: string[], shared: string[]) => [
+  ...names,
+  ...shared.filter((name) => !names.some((other) => compared(other) === compared(name))),
+];
+
 /** Adds what is typed: a new tag, or one there is already. */
 export function addTyped(
   draft: TagDraft,
@@ -140,6 +150,55 @@ export function draftChange(
   };
   const changed = change.add.length + change.remove.length + change.create.length > 0;
   return { change: changed ? change : null, draft: result.draft };
+}
+
+/** An id for a shared tag that isn't one of the person's own. It is made of
+ * the name, so that it is the same on every item. */
+const SHARED_ID = "shared:";
+
+export interface AllTags {
+  /** The person's own, then shared ones that they don't have themselves. */
+  tags: TagDefinition[];
+  /** The ids of each item's tags, its own and shared. */
+  of: ReadonlyMap<string, string[]>;
+}
+
+/** The person's own tags and the shared ones of their items. A shared tag
+ * with the name of one of their own is that tag. */
+export function withSharedTags(
+  own: TagDefinition[],
+  events: readonly Pick<DecryptedEvent, "id" | "tags" | "privateDetails">[]
+): AllTags {
+  const byName = new Map<string, TagDefinition>();
+  for (const tag of own) if (!byName.has(compared(tag.name))) byName.set(compared(tag.name), tag);
+  const others: TagDefinition[] = [];
+  const of = new Map<string, string[]>();
+  for (const { id, tags = [], privateDetails } of events) {
+    const shared = tags.map((name) => {
+      const key = compared(name);
+      let tag = byName.get(key);
+      if (!tag) {
+        tag = { id: SHARED_ID + key, name: tidyName(name) };
+        byName.set(key, tag);
+        others.push(tag);
+      }
+      return tag.id;
+    });
+    of.set(id, [...new Set([...(privateDetails?.tags ?? []), ...shared])]);
+  }
+  others.sort((a, b) => a.name.localeCompare(b.name));
+  return { tags: others.length > 0 ? [...own, ...others] : own, of };
+}
+
+/** The names of an item's own tags that it doesn't share. */
+export function unsharedNames(
+  event: Pick<DecryptedEvent, "tags" | "privateDetails">,
+  own: readonly TagDefinition[]
+): string[] {
+  const shared = new Set((event.tags ?? []).map(compared));
+  return own
+    .filter((tag) => event.privateDetails?.tags?.includes(tag.id) && !shared.has(compared(tag.name)))
+    .map((tag) => tidyName(tag.name));
 }
 
 /** Stands for having no tag, among the ids of hidden tags. */
@@ -183,5 +242,12 @@ export function hiddenWithout(
 
 // On this device only.
 const hiddenKey = (userId: string) => `schedule-app:hidden-tags:${userId}`;
-export const loadHiddenTags = (userId: string) => loadIds(hiddenKey(userId));
-export const saveHiddenTags = (userId: string, hidden: readonly string[]) => saveIds(hiddenKey(userId), hidden);
+/** The ids of shared tags have their names in them, so these are removed
+ * when signing out, like the names of the person's own tags. */
+const hiddenSharedKey = (userId: string) => `${EVENT_CACHE_PREFIX}${userId}:hidden-tags`;
+export const loadHiddenTags = (userId: string) => [...loadIds(hiddenKey(userId)), ...loadIds(hiddenSharedKey(userId))];
+export function saveHiddenTags(userId: string, hidden: readonly string[]): void {
+  const isShared = (id: string) => id.startsWith(SHARED_ID);
+  saveIds(hiddenKey(userId), hidden.filter((id) => !isShared(id)));
+  saveIds(hiddenSharedKey(userId), hidden.filter(isShared));
+}

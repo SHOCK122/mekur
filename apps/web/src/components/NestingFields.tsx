@@ -149,7 +149,7 @@ export function NestingFields({ event, events, over, onChange }: NestingFieldsPr
           </ol>
         </>
       )}
-      <p className="field-hint">Saved at once. Only you see this, also on items that are shared.</p>
+      <p className="field-hint">Saved at once. Only you see this, unless you send what is under an item along when you share it.</p>
     </div>
   );
 }

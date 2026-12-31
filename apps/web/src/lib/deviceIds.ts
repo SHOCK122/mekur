@@ -1,6 +1,9 @@
 /** Lists of ids that are kept on this device only. They say nothing about
  * what they stand for. */
 
+/** Everything under it is removed when signing out. */
+export const EVENT_CACHE_PREFIX = "schedule-app:event-cache:";
+
 export function loadIds(key: string): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
