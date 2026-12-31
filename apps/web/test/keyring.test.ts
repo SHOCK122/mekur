@@ -64,7 +64,7 @@ describe("keyring", () => {
   it("reads as empty at version 0 when the account has none", async () => {
     const server = keyringServer();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (u: string, i?: RequestInit) => server.handle(u, i)));
-    expect(await loadKeyring(session)).toEqual({ entries: [], version: 0 });
+    expect(await loadKeyring(session)).toEqual({ entries: [], version: 0, size: 0 });
   }, 20_000);
 
   it("round-trips entries through encryption", async () => {

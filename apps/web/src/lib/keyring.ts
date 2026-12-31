@@ -68,6 +68,8 @@ function isTagsEntry(entry: unknown): entry is TagsEntry {
 export interface Keyring {
   entries: KeyringEntry[];
   version: number;
+  /** Length of what the server has, encrypted. */
+  size: number;
   /** What a newer version keeps beside the entries. Never used here, and
    * always written back. */
   unknown?: Record<string, unknown>;
@@ -100,8 +102,8 @@ export function clearKeyringCache(): void {
 export async function loadKeyring(session: Session): Promise<Keyring> {
   const body = await apiFetch(session, "/keyring");
   const keyring: Keyring = body.keyring
-    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version }
-    : { entries: [], version: 0 };
+    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version, size: body.keyring.ciphertext.length }
+    : { entries: [], version: 0, size: 0 };
   cache = { token: session.token, keyring };
   return keyring;
 }
@@ -147,6 +149,7 @@ const ITEM_BYTES = 400;
 /** Refuses this many new items if they wouldn't fit, before anything is
  * saved. */
 export function checkRoom({ unknown, entries }: Keyring, items: number): void {
+  if (items === 0) return;
   const bytes = new TextEncoder().encode(JSON.stringify({ ...unknown, entries })).length + items * ITEM_BYTES;
   // The authentication tag, then base64.
   if (Math.ceil((bytes + 16) / 3) * 4 > KEYRING_LIMIT) throw new KeyringFullError();
@@ -167,13 +170,16 @@ export async function mutateKeyring(
     const current = await loadKeyring(session);
     const entries = await mutate(current.entries);
     const envelope = encryptEnvelope({ ...current.unknown, entries }, session.encryptionKey, "keyring");
-    if (envelope.ciphertext.length > KEYRING_LIMIT) throw new KeyringFullError();
+    const size = envelope.ciphertext.length;
+    // One from an earlier version can be over the limit already. It must
+    // still be possible to make that smaller, or to change it.
+    if (size > KEYRING_LIMIT && size > current.size) throw new KeyringFullError();
     try {
       const body = await apiFetch(session, "/keyring", {
         method: "PUT",
         body: { envelope, expectedVersion: current.version },
       });
-      cache = { token: session.token, keyring: { ...current, entries, version: body.version } };
+      cache = { token: session.token, keyring: { ...current, entries, version: body.version, size } };
       return entries;
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) throw err;

@@ -1,11 +1,12 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
+import { MAX_KEYRING_CIPHERTEXT } from "@schedule-app/shared";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { saveEventCache } from "../src/lib/eventCache.js";
 import { createEvent, deleteEvent, listEvents } from "../src/lib/events.js";
-import { clearKeyringCache, KEYRING_LIMIT, KeyringFullError } from "../src/lib/keyring.js";
+import { clearKeyringCache, KEYRING_LIMIT, KeyringFullError, mutateKeyring } from "../src/lib/keyring.js";
 import { saveSession, type Session } from "../src/lib/session.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
@@ -107,5 +108,20 @@ describe("a full keyring", () => {
     expect(server.contents().entries).toHaveLength(most);
     const put = server.requests.filter((r) => r.url === "/api/keyring" && r.method === "PUT").at(-1)!;
     expect(put.body.length).toBeLessThan(1024 * 1024);
+  });
+
+  it("can be made smaller when it is over the limit already, and not larger", async () => {
+    const perItem = (sizeWith(200) - sizeWith(100)) / 100;
+    const most = Math.floor(KEYRING_LIMIT / perItem);
+    // As an earlier version could save it: within the server's limit.
+    start(2, Array.from({ length: most - 1 }, (_, n) => held(n + 2)));
+    expect(sizeWith(most + 1)).toBeGreaterThan(KEYRING_LIMIT);
+    expect(sizeWith(most + 1)).toBeLessThanOrEqual(MAX_KEYRING_CIPHERTEXT);
+    await expect(createEvent(session, { title: "One more" })).rejects.toThrow(KeyringFullError);
+    // The same size is fine too.
+    await mutateKeyring(session, (entries) => [...entries].reverse());
+    await deleteEvent(session, id(0));
+    await deleteEvent(session, id(1));
+    expect(server.contents().entries).toHaveLength(most - 1);
   });
 });
