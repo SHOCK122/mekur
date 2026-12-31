@@ -744,8 +744,10 @@ worth of dead code and fixes what the model switch broke.
 - [x] **Bug (#94): an ended session was reported as being offline.** A 401
       for a signed-in request now shows "Your session has ended." with a
       **Sign in again** button, whichever request finds out. The events
-      loaded before stay in view. Other server errors (429, 500) still show
-      the offline notice.
+      loaded before stay in view.
+- [x] **Bug (#182): so was a server error** (429, 500). The last synced
+      events stay, and the page says that the schedule couldn't be updated
+      just now. "You're offline" is only for when no answer came.
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was
