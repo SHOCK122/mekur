@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { changeEntries } from "../lib/events.js";
 import { SessionEndedError } from "../lib/http.js";
-import type { EntryChange } from "../lib/lists.js";
+import { typedIn, type EntryChange } from "../lib/lists.js";
 import { ChangedElsewhereError } from "../lib/mergeChanges.js";
 import type { Session } from "../lib/session.js";
+import type { EventsState } from "./useEvents.js";
 
 export interface ListProblem {
   text: string;
   /** Whether something still has to be saved, and can be tried again. */
   waiting: boolean;
+  /** The list's name. It may be gone from the schedule by now. */
+  name: string;
+  /** What the person typed that is lost, because the list is gone. */
+  lost: string[];
 }
 
 export interface ListsState {
@@ -16,9 +21,11 @@ export interface ListsState {
   pending: ReadonlyMap<string, EntryChange[]>;
   problems: ReadonlyMap<string, ListProblem>;
   /** Counts at once, and is saved in the background. */
-  change: (listId: string, change: EntryChange) => void;
+  change: (list: { id: string; name: string }, change: EntryChange) => void;
   /** Tries again to save what is waiting. */
   save: (listId: string) => void;
+  /** Gives up what is waiting, and the message about it. */
+  discard: (listId: string) => void;
 }
 
 function without<T>(map: ReadonlyMap<string, T>, id: string): Map<string, T> {
@@ -32,11 +39,12 @@ function without<T>(map: ReadonlyMap<string, T>, id: string): Map<string, T> {
  * be added one after another. What is waiting is saved together, one save at
  * a time for each list. If that fails it stays shown, and waits.
  */
-export function useLists(session: Session, refresh: () => Promise<void>): ListsState {
+export function useLists(session: Session, { refresh, showSaved }: Pick<EventsState, "refresh" | "showSaved">): ListsState {
   const [pending, setPending] = useState<ReadonlyMap<string, EntryChange[]>>(new Map());
   const [problems, setProblems] = useState<ReadonlyMap<string, ListProblem>>(new Map());
   const pendingRef = useRef(pending);
   const savingRef = useRef(new Set<string>());
+  const namesRef = useRef(new Map<string, string>());
 
   const keep = useCallback((listId: string, changes: EntryChange[]) => {
     const next = without(pendingRef.current, listId);
@@ -44,10 +52,14 @@ export function useLists(session: Session, refresh: () => Promise<void>): ListsS
     pendingRef.current = next;
     setPending(next);
   }, []);
-  const report = useCallback((listId: string, problem: ListProblem | null) => {
+  /** With `lost`, also what was lost before and is still shown. */
+  const report = useCallback((listId: string, problem: Omit<ListProblem, "name"> | null) => {
     setProblems((before) => {
       const next = without(before, listId);
-      if (problem) next.set(listId, problem);
+      if (problem) {
+        const lost = [...(before.get(listId)?.lost ?? []), ...problem.lost];
+        next.set(listId, { ...problem, name: namesRef.current.get(listId) ?? "", lost });
+      }
       return next;
     });
   }, []);
@@ -60,34 +72,46 @@ export function useLists(session: Session, refresh: () => Promise<void>): ListsS
         for (;;) {
           const batch = pendingRef.current.get(listId) ?? [];
           if (batch.length === 0) return;
-          const refused = await changeEntries(session, listId, batch);
-          // Read back first: until then this is all that shows them.
+          const { entries, problems: refused } = await changeEntries(session, listId, batch);
+          showSaved(listId, { entries });
           await refresh();
           keep(listId, (pendingRef.current.get(listId) ?? []).slice(batch.length));
-          report(listId, refused.length > 0 ? { text: refused.join(" "), waiting: false } : null);
+          report(listId, refused.length > 0 ? { text: refused.join(" "), waiting: false, lost: [] } : null);
         }
       } catch (err) {
         const gone = err instanceof ChangedElsewhereError;
-        if (gone) {
-          keep(listId, []);
-          await refresh();
-        }
+        const lost = gone ? typedIn(pendingRef.current.get(listId) ?? []) : [];
+        if (gone) keep(listId, []);
         const why = err instanceof Error ? err.message : String(err);
-        const text = gone || err instanceof SessionEndedError ? why : `Your last changes aren’t saved yet: ${why}`;
-        report(listId, { text, waiting: !gone });
+        const text = gone
+          ? "This list was deleted or can’t be read any more, so your last changes weren’t saved."
+          : err instanceof SessionEndedError
+            ? why
+            : `Your last changes aren’t saved yet: ${why}`;
+        report(listId, { text, waiting: !gone, lost });
+        if (gone) await refresh();
       } finally {
         savingRef.current.delete(listId);
       }
     },
-    [session, refresh, keep, report]
+    [session, refresh, showSaved, keep, report]
   );
 
   const change = useCallback(
-    (listId: string, what: EntryChange) => {
-      keep(listId, [...(pendingRef.current.get(listId) ?? []), what]);
-      void save(listId);
+    ({ id, name }: { id: string; name: string }, what: EntryChange) => {
+      namesRef.current.set(id, name);
+      keep(id, [...(pendingRef.current.get(id) ?? []), what]);
+      void save(id);
     },
     [keep, save]
+  );
+
+  const discard = useCallback(
+    (listId: string) => {
+      keep(listId, []);
+      report(listId, null);
+    },
+    [keep, report]
   );
 
   // They would be lost with the page.
@@ -99,5 +123,5 @@ export function useLists(session: Session, refresh: () => Promise<void>): ListsS
     return () => window.removeEventListener("beforeunload", ask);
   }, [isWaiting]);
 
-  return { pending, problems, change, save: (listId) => void save(listId) };
+  return { pending, problems, change, save: (listId) => void save(listId), discard };
 }

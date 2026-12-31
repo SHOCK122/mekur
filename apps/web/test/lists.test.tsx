@@ -14,6 +14,7 @@ import {
   MAX_ENTRIES_BYTES,
   restoring,
   textProblem,
+  typedIn,
   type EntryChange,
 } from "../src/lib/lists.js";
 import { saveSession, type Session } from "../src/lib/session.js";
@@ -75,6 +76,19 @@ describe("changes to a list", () => {
     expect(entriesAfter(over, [{ kind: "remove", entries: [over[0]!] }]).problems).toEqual([]);
   });
 
+  it("say what was typed, as it was last", () => {
+    expect(
+      typedIn([
+        { kind: "add", id: "a", text: "milk" },
+        { kind: "add", id: "b", text: "tea" },
+        { kind: "edit", id: "a", from: "milk", to: "oat milk" },
+        { kind: "edit", id: "c", from: "x", to: "y" },
+        { kind: "remove", entries: [entry("b", "tea")] },
+        { kind: "move", id: "d", to: "before", other: "a" },
+      ])
+    ).toEqual(["oat milk", "y"]);
+  });
+
   it("refuse an empty or long text", () => {
     expect(textProblem("  ")).toMatch(/type something/i);
     expect(textProblem("x".repeat(201))).toMatch(/at most 200.*has 201/);
@@ -121,13 +135,13 @@ describe("two devices", () => {
       if (first) put({ title: "Food", entries: [entry("a", "A"), entry("c"), entry("d")] });
       first = false;
     };
-    expect(await changeEntries(session, id(1), [{ kind: "add", id: "e", text: "e" }, { kind: "edit", id: "c", from: "c", to: "C" }])).toEqual([]);
+    expect(await changeEntries(session, id(1), [{ kind: "add", id: "e", text: "e" }, { kind: "edit", id: "c", from: "c", to: "C" }])).toMatchObject({ problems: [] });
     expect(stored()).toEqual({ title: "Food", entries: [entry("a", "A"), entry("c", "C"), entry("d"), entry("e")] });
   });
 
   it("save the rest when one change can't be made", async () => {
     start(abc);
-    const refused = await changeEntries(session, id(1), [
+    const { problems: refused } = await changeEntries(session, id(1), [
       { kind: "edit", id: "a", from: "old", to: "new" },
       { kind: "add", id: "d", text: "d" },
     ]);
@@ -229,6 +243,84 @@ describe("lists on the page", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(texts()).toEqual(["a", "b", "c", "d"]));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
+  });
+
+  it("name what was typed into a list that was deleted meanwhile, and show later errors", async () => {
+    start(abc);
+    const dialog = await open(/3 left/);
+    const remove = () => {
+      server.events.delete(id(1));
+      server.elsewhere((c) => ({ ...c, entries: [] }));
+    };
+    remove();
+    await userEvent.type(within(dialog).getByLabelText("New entry", { selector: "input" }), "oat milk{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("“Groceries”: This list was deleted");
+    expect(within(alert).getByRole("listitem")).toHaveTextContent("oat milk");
+
+    // Another error is shown too: nothing counts as open any more.
+    const working = server.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url === "/api/events") throw new TypeError("Failed to fetch");
+      return working(url, init);
+    }));
+    const lists = screen.getByRole("region", { name: "Lists" });
+    await userEvent.type(within(lists).getByLabelText("Name of the new list"), "Films{Enter}");
+    expect(await screen.findByText(/Failed to fetch|connection|reach/i)).toBeInTheDocument();
+
+    await userEvent.click(within(lists).getByRole("button", { name: "Close this message" }));
+    expect(within(lists).queryByText("oat milk")).toBeNull();
+    expect(within(lists).getByLabelText("Name of the new list")).toHaveFocus();
+  });
+
+  it("offer to try again or discard when the list goes while something waits", async () => {
+    start(abc);
+    const dialog = await open(/3 left/);
+    const working = server.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT" && url.includes("/events/")) throw new TypeError("Failed to fetch");
+      return working(url, init);
+    }));
+    await userEvent.type(within(dialog).getByLabelText("New entry", { selector: "input" }), "tea{Enter}");
+    await within(dialog).findByRole("alert");
+    server.events.delete(id(1));
+    server.elsewhere((c) => ({ ...c, entries: [] }));
+    vi.stubGlobal("fetch", vi.fn(working));
+    // Another change on the page reads everything again.
+    const name = within(screen.getByRole("region", { name: "Lists", hidden: true })).getByLabelText("Name of the new list");
+    fireEvent.change(name, { target: { value: "Films" } });
+    fireEvent.submit(name.closest("form")!);
+    await screen.findByRole("dialog", { name: "Films" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const lists = screen.getByRole("region", { name: "Lists" });
+    expect(within(lists).getByText("tea")).toBeInTheDocument();
+    expect(within(lists).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    fireEvent.click(within(lists).getByRole("button", { name: "Discard" }));
+    expect(within(lists).queryByText("tea")).toBeNull();
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
+
+  it("keep showing what is saved when it can't be read back", async () => {
+    start(abc);
+    const dialog = await open(/3 left/);
+    const working = server.fetch;
+    let saved = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (saved) throw new TypeError("Failed to fetch");
+      const answer = await working(url, init);
+      if (init?.method === "PUT" && url.includes("/events/")) saved = true;
+      return answer;
+    }));
+    await userEvent.type(within(dialog).getByLabelText("New entry", { selector: "input" }), "d{Enter}");
+    expect(await screen.findByText(/offline/i)).toBeInTheDocument();
+    expect(texts()).toEqual(["a", "b", "c", "d"]);
+    expect(rows(dialog)).toEqual(["a", "b", "c", "d"]);
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
   });
 
   it("say what another device changed", async () => {

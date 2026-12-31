@@ -6,6 +6,7 @@ import { tickedIn, type Checkoffs } from "../lib/checkoffs.js";
 import { entriesAfter, listNameProblem, tidyText, type List } from "../lib/lists.js";
 import type { Session } from "../lib/session.js";
 import { ListPanel } from "./ListPanel.js";
+import { ListProblemNote } from "./ListProblemNote.js";
 import { itemName } from "./NestingFields.js";
 
 interface ListsProps {
@@ -27,7 +28,7 @@ export function Lists({ session, lists, checkoffs, problem, setTicked, data, ope
   const headingId = useId();
   const problemId = useId();
   const sectionRef = useRef<HTMLElement>(null);
-  const { pending, problems, change, save } = useLists(session, data.refresh);
+  const { pending, problems, change, save, discard } = useLists(session, data);
   const [name, setName] = useState("");
   const [nameProblem, setNameProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,6 +47,9 @@ export function Lists({ session, lists, checkoffs, problem, setTicked, data, ope
   const open = shown.find((list) => list.id === openId);
   const buttonOf = (listId: string) =>
     sectionRef.current?.querySelector<HTMLElement>(`[data-list="${CSS.escape(listId)}"]`) ?? null;
+
+  /** About lists that were deleted or left meanwhile. */
+  const homeless = [...problems].filter(([id]) => !lists.some((list) => list.id === id));
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -91,6 +95,20 @@ export function Lists({ session, lists, checkoffs, problem, setTicked, data, ope
           ))}
         </ul>
       )}
+      {homeless.map(([id, trouble]) => (
+        <ListProblemNote
+          key={id}
+          missing
+          problem={trouble}
+          pending={pending.get(id) ?? []}
+          onRetry={() => save(id)}
+          onDiscard={() => {
+            // Its button goes away.
+            sectionRef.current?.querySelector<HTMLElement>(".list-new input")?.focus();
+            discard(id);
+          }}
+        />
+      ))}
       <form className="list-new" aria-label="New list" onSubmit={add}>
         <input
           type="text"
@@ -122,9 +140,10 @@ export function Lists({ session, lists, checkoffs, problem, setTicked, data, ope
           problem={problems.get(open.id) ?? null}
           tickProblem={problem}
           saveError={data.error}
-          onChange={(what) => change(open.id, what)}
+          onChange={(what) => change({ id: open.id, name: itemName(open) }, what)}
           onTick={(ids, on) => setTicked(open.id, ids, on)}
           onRetry={() => save(open.id)}
+          onDiscard={() => discard(open.id)}
           onRename={(title) => data.change(open.id, { title }, open)}
           onRemove={async () => {
             const removed = await (open.canEdit ? data.remove(open.id) : data.leave(open.id));
@@ -138,7 +157,7 @@ export function Lists({ session, lists, checkoffs, problem, setTicked, data, ope
             onOpen(null);
             data.clearError();
           }}
-          returnFocus={() => (buttonOf(open.id) ?? sectionRef.current?.querySelector("input"))?.focus()}
+          returnFocus={() => (buttonOf(open.id) ?? sectionRef.current?.querySelector<HTMLElement>(".list-new input"))?.focus()}
         />
       )}
     </section>

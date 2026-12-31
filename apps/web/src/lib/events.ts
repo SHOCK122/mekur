@@ -189,17 +189,16 @@ export function updateEvent(
   return save(session, base.id, (latest) => mergeChanges(base, changes, latest));
 }
 
-/** Changes the entries of a list, as it is stored by then. Resolves to why
- * some of the changes couldn't be made. The others are saved. */
-export async function changeEntries(session: Session, listId: string, changes: EntryChange[]): Promise<string[]> {
-  let problems: string[] = [];
+/** Changes the entries of a list, as it is stored by then. Resolves to its
+ * entries after that, and to why some of the changes couldn't be made. */
+export async function changeEntries(session: Session, listId: string, changes: EntryChange[]) {
+  let result: ReturnType<typeof entriesAfter> = { entries: [], problems: [] };
   await save(session, listId, (latest) => {
     const before = latest.entries ?? [];
-    const after = entriesAfter(before, changes);
-    problems = after.problems;
-    return after.entries === before ? null : { entries: after.entries };
+    result = entriesAfter(before, changes);
+    return result.entries === before ? null : { entries: result.entries };
   });
-  return problems;
+  return result;
 }
 
 /** Saves what `changesTo` gives for the event as it is stored now. Null
