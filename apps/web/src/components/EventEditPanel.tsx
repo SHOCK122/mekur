@@ -464,7 +464,9 @@ export function EventEditPanel({
                         if (!start) setStart(toLocalInput(new Date()));
                       }}
                     />
-                    No time <span className="field-hint">(a goal, below today’s list)</span>
+                    <span>
+                      No time <span className="field-hint">(a goal, below today’s list)</span>
+                    </span>
                   </label>
                 )}
                 {!readOnly && (
@@ -494,7 +496,9 @@ export function EventEditPanel({
                       checked={continuous}
                       onChange={(e) => setContinuous(e.target.checked)}
                     />
-                    Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+                    <span>
+                      Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+                    </span>
                   </label>
                 )}
               </>

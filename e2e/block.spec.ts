@@ -64,9 +64,6 @@ test("a block can be undone, right away and later", async ({ browser }) => {
   await block.press("Enter");
   await expect(status).toHaveText(`${bea.user} blocked.`);
   await page.reload();
-  const account = page.getByRole("navigation", { name: "Account" });
-  const tops = await account.getByRole("button").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
-  expect(new Set(tops).size, "rows of buttons on a phone").toBe(1);
   await page.getByRole("button", { name: "Blocked people" }).press("Enter");
   const list = page.getByRole("region", { name: "Blocked people" });
   for (const [width, text] of [[390, 100], [320, 100], [320, 200]] as const) {

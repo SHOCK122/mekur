@@ -1902,8 +1902,19 @@ button[aria-disabled="true"]:not(.header-link) {
   flex-direction: row;
   align-items: center;
   gap: 0.5rem;
+  /* Rows of these are close together. Whatever the font. */
+  min-height: 24px;
   color: var(--text);
   font-size: 0.9rem;
+}
+
+.checkbox-label input {
+  flex: none;
+}
+
+.checkbox-label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .edit-actions {
