@@ -1,10 +1,8 @@
+import { BATCH_READ_LIMIT } from "@schedule-app/shared";
 import type { Database } from "../db/pool.js";
 import { generateCapabilityToken, hashCapabilityToken } from "../lib/capability.js";
 
 export type CapabilityLevel = "view" | "edit";
-
-/** Maximum capabilities one batch read may present. */
-export const BATCH_READ_LIMIT = 500;
 
 const EVENT_COLUMNS = "id, envelope, created_at, updated_at";
 

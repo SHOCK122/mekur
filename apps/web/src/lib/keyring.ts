@@ -1,5 +1,11 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
-import { CapabilityTokenSchema, EventIdSchema, MAX_CAPABILITY_TOKEN_LENGTH, type NestedItem } from "@schedule-app/shared";
+import {
+  CapabilityTokenSchema,
+  EventIdSchema,
+  MAX_CAPABILITY_TOKEN_LENGTH,
+  MAX_KEYRING_CIPHERTEXT,
+  type NestedItem,
+} from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
 import {
   changedDetails,
@@ -62,6 +68,8 @@ function isTagsEntry(entry: unknown): entry is TagsEntry {
 export interface Keyring {
   entries: KeyringEntry[];
   version: number;
+  /** Length of what the server has, encrypted. */
+  size: number;
   /** What a newer version keeps beside the entries. Never used here, and
    * always written back. */
   unknown?: Record<string, unknown>;
@@ -94,8 +102,8 @@ export function clearKeyringCache(): void {
 export async function loadKeyring(session: Session): Promise<Keyring> {
   const body = await apiFetch(session, "/keyring");
   const keyring: Keyring = body.keyring
-    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version }
-    : { entries: [], version: 0 };
+    ? { ...readContents(decryptEnvelope(body.keyring, session.encryptionKey)), version: body.version, size: body.keyring.ciphertext.length }
+    : { entries: [], version: 0, size: 0 };
   cache = { token: session.token, keyring };
   return keyring;
 }
@@ -119,6 +127,35 @@ export async function findEntry(session: Session, eventId: string): Promise<Keyr
 }
 
 /**
+ * Longest encrypted keyring that is sent. A bit less than the server takes,
+ * so that the whole request stays under 1 MiB: many proxies, nginx among
+ * them, refuse more than that unless they are told otherwise.
+ */
+export const KEYRING_LIMIT = MAX_KEYRING_CIPHERTEXT - 1024;
+
+/** There is no room for this in the keyring. Nothing was saved. */
+export class KeyringFullError extends Error {
+  constructor() {
+    super(
+      "Your schedule is full, so this wasn't saved. Everything that was there is safe. Delete some items you no longer need, then try again."
+    );
+    this.name = "KeyringFullError";
+  }
+}
+
+/** About what an item takes in the keyring, with room for its place. */
+const ITEM_BYTES = 400;
+
+/** Refuses this many new items if they wouldn't fit, before anything is
+ * saved. */
+export function checkRoom({ unknown, entries }: Keyring, items: number): void {
+  if (items === 0) return;
+  const bytes = new TextEncoder().encode(JSON.stringify({ ...unknown, entries })).length + items * ITEM_BYTES;
+  // The authentication tag, then base64.
+  if (Math.ceil((bytes + 16) / 3) * 4 > KEYRING_LIMIT) throw new KeyringFullError();
+}
+
+/**
  * Applies a change to the keyring, retrying on conflict by reloading and
  * re-applying against the newer state rather than overwriting it. Two
  * devices adding different events concurrently must end up with *both*,
@@ -133,12 +170,16 @@ export async function mutateKeyring(
     const current = await loadKeyring(session);
     const entries = await mutate(current.entries);
     const envelope = encryptEnvelope({ ...current.unknown, entries }, session.encryptionKey, "keyring");
+    const size = envelope.ciphertext.length;
+    // One from an earlier version can be over the limit already. It must
+    // still be possible to make that smaller, or to change it.
+    if (size > KEYRING_LIMIT && size > current.size) throw new KeyringFullError();
     try {
       const body = await apiFetch(session, "/keyring", {
         method: "PUT",
         body: { envelope, expectedVersion: current.version },
       });
-      cache = { token: session.token, keyring: { ...current, entries, version: body.version } };
+      cache = { token: session.token, keyring: { ...current, entries, version: body.version, size } };
       return entries;
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) throw err;

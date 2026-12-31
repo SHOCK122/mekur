@@ -775,8 +775,13 @@ worth of dead code and fixes what the model switch broke.
 - [x] **Bug (#94): an ended session was reported as being offline.** A 401
       for a signed-in request now shows "Your session has ended." with a
       **Sign in again** button, whichever request finds out. The events
-      loaded before stay in view. Other server errors (429, 500) still show
-      the offline notice.
+      loaded before stay in view.
+- [x] **Bug (#182): so was a server error** (429, 500). The last synced
+      events stay, and the page says that the schedule couldn't be updated
+      just now. "You're offline" is only for when no answer came.
+- [x] **Invitations say what they are for (#109):** the title and the start,
+      inside the encryption, and in the names of the buttons. Older ones, and
+      ones by one-time code, still say "an event".
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was
@@ -1122,7 +1127,11 @@ re-decrypted.
 - [ ] Offline writes: a mutation queue with conflict detection (compare
       `updatedAt`; surface conflicts rather than last-write-wins), rebuilt
       from the design in `docs/ARCHITECTURE.md`.
-- [ ] Keyring beyond 500 events: batch reads are capped at 500 per request.
+- [x] More than 500 items (#128): the app reads them in batches of at most
+      500. If one batch fails, it shows the last synced copy and says so,
+      never a part. The keyring holds at most 1 MiB encrypted: room for about 3,000
+      items, or 2,000 that each have a tag and are under another. When it is full, a save that needs more room is refused with an
+      explanation, and nothing is lost.
 - [ ] Keyring backup/export. The keyring is a single point of failure --
       lose it and every event in it is permanently unreachable. An
       encrypted export file is the cheapest real mitigation.

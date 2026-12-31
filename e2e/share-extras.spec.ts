@@ -80,7 +80,7 @@ test("sharing an item with its tag and what is under it, by keyboard", async ({ 
 
   await other.reload();
   const invitations = other.getByRole("region", { name: "Invitations" });
-  await expect(invitations.getByText(`${ada} invited you to an event and 2 items under it`)).toBeVisible();
+  await expect(invitations.getByText(new RegExp(`^${ada} invited you to “Camping trip”.* and 2 items under it$`))).toBeVisible();
   await invitations.getByRole("button", { name: "Accept" }).press("Enter");
   const inside = (title: string) =>
     list(other).getByRole("list", { name: `Under ${title}` }).locator(":scope > li > .task-list-row .task-list-title");

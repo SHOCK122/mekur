@@ -482,6 +482,19 @@ export function firstOccurrence(event: SeriesFields): Date | null {
   return inOrder(firsts)[0] ?? null;
 }
 
+/** When it is next on, or was first if it is over: the start to tell someone
+ * about. Null when it is never on. */
+export function nextStart(event: SeriesFields, now: Date): Date | null {
+  const first = firstOccurrence(event);
+  if (!event.recurrence || !first || first >= now) return first;
+  // Short windows first: one that repeats every minute has many in a long one.
+  for (const days of [1, 8, 62, 9 * 366]) {
+    const starts = expandOccurrences(event, now, new Date(now.getTime() + days * 86_400_000)).map((o) => o.start.getTime());
+    if (starts.length > 0) return new Date(starts.reduce((a, b) => Math.min(a, b)));
+  }
+  return first;
+}
+
 /** Whether an event is anywhere on the timeline. A series that ends too
  * early, or has every occurrence skipped, isn't. */
 export function hasOccurrence(event: SeriesFields): boolean {

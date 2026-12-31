@@ -122,7 +122,8 @@ pseudonymous voters and cannot link the same person across two events.
 cannot be retracted. Revoking a token stops *new* access; existing holders
 keep it until the event is re-keyed and redistributed to remaining
 participants. Join codes must therefore be treated as sensitive as
-passwords, and the UI should say so.
+passwords, and the UI says so. The server can revoke a token, but the app
+doesn't offer that yet, so it must not promise it.
 
 ### Unified event model
 Group and personal events collapse into one type. A personal event is one
@@ -188,6 +189,15 @@ not that an item was left out (those the sender can only view, or that were
 deleted since). What was under such an item goes under the next one up. An
 event code is always for one event.
 
+A named invitation also says what the event is called and when it starts (for
+one that repeats, when it is next on), so that the recipient can decide before
+accepting. That is what it was when it was sent. Reading the event instead
+would always be current, but would show the server that someone reads it before
+they accepted anything. The title is cut to 100 characters by both sides, since
+the sender's app isn't trusted, and the title and start are filled up to a
+fixed size, so the envelope's size says nothing about them. An invitation by
+one-time code has neither: nothing from someone unknown is shown.
+
 **What the server can still see:** the size of the envelope, and so roughly
 how many items are in it. Each adds about 300 bytes. When it is accepted, the
 app asks for all of them in one request, as it does for the whole schedule
@@ -251,8 +261,11 @@ problem.
   checked when subscribing and when sending. There is no fixed list of push
   services, so less common browsers and self-hosted services work. Each
   user keeps their 20 newest subscriptions.
-- **Every list is bounded.** Batch reads take at most 500 capabilities;
-  the inbox returns the newest 200.
+- **Every list is bounded.** Batch reads take at most 500 capabilities, so
+  the client reads a larger schedule in several requests; the inbox returns
+  the newest 200. The server can see that such requests come together, and
+  so about how many items an account has. The size of the keyring already
+  shows that.
 - **Behind a proxy**, `TRUST_PROXY` must list the proxy's address or range
   (docker-compose sets `uniquelocal`, the private ranges), or every request
   appears to come from nginx and all users share a single rate-limit
@@ -291,7 +304,8 @@ What exists today:
    network.
 2. **Event data, read-only** -- the last synced, decrypted event list is
    cached in `localStorage`. If loading fails, the cached copy is shown
-   with an offline notice. If the server refuses the session instead, the
+   with a notice: that the device is offline if no answer came, or else
+   that the schedule couldn't be updated just now. If the server refuses the session instead, the
    page says that it has ended and offers to sign in again.
 
 What does **not** exist: offline *edits*. An earlier version of this
