@@ -157,6 +157,17 @@ describe("the schedule", () => {
     await waitFor(() => expect(goals()).toEqual(["Report", "Party", "Swim", "Loose"]));
   });
 
+  it("nor does deleting every tag on another device while only those without are hidden", async () => {
+    const view = await show();
+    toggle("no tag");
+    expect(goals()).toEqual(["Report", "Party", "Swim"]);
+    view.unmount();
+    for (const { id } of DEFAULT_TAGS) await deleteTag(session, id);
+    await show();
+    await waitFor(() => expect(goals()).toEqual(["Report", "Party", "Swim", "Loose"]));
+    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+  });
+
   it("nor does deleting it on another device, or one that was shown", async () => {
     const view = await show();
     only("Only life");

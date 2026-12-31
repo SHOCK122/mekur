@@ -148,8 +148,10 @@ export const NO_TAG = "no-tag";
 /** The tags that are hidden now, of those that were. If one of them was
  * deleted, here or on another device, its items may have no tag any more.
  * They would stay hidden along with the others that have none, so those are
- * shown again. */
+ * shown again. Without any tags nothing is hidden, as there is nothing to
+ * choose by. */
 export function currentlyHidden(stored: readonly string[], tags: readonly TagDefinition[]): Set<string> {
+  if (tags.length === 0) return new Set();
   const there = stored.filter((id) => id === NO_TAG || tags.some((tag) => tag.id === id));
   return new Set(there.length < stored.length ? there.filter((id) => id !== NO_TAG) : there);
 }
