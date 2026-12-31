@@ -257,8 +257,7 @@ export function ShareEvent({
             <p className="share-code-warning">
               Treat this like a password. It contains the key to this event, so
               anyone you send it to &mdash; or anyone they forward it to &mdash;
-              can read the event. Revoking it later stops new people using it,
-              but cannot take back access from someone who already has it.
+              can read the event. It can&rsquo;t be turned off yet.
             </p>
           </div>
         )}

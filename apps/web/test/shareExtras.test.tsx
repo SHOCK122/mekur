@@ -328,3 +328,14 @@ describe("the tags in the share dialog", () => {
     expect(screen.queryByRole("button", { name: /^(?!Arrange ).*Item 1/ })).toBeNull();
   });
 });
+
+describe("an event code", () => {
+  it("comes with a warning that says what is true of it", async () => {
+    start([held(1)]);
+    await share();
+    await userEvent.click(screen.getByRole("button", { name: "Create a shareable event code" }));
+    const warning = await screen.findByText(/^Treat this like a password/);
+    expect(warning).toHaveTextContent(/anyone they forward it to — can read the event\. It can’t be turned off yet\.$/);
+    expect(document.body).not.toHaveTextContent(/revok/i);
+  });
+});
