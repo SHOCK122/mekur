@@ -13,7 +13,8 @@ import { ChangedElsewhereError } from "../lib/mergeChanges.js";
 import { onSessionEnded, SessionEndedError } from "../lib/http.js";
 import { loadEventCache, loadTagCache, saveEventCache } from "../lib/eventCache.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
-import { addTag, changeItemTags, deleteTag, renameTag } from "../lib/keyring.js";
+import type { NestingChange } from "../lib/nesting.js";
+import { addTag, changeItemTags, changeNesting, deleteTag, renameTag } from "../lib/keyring.js";
 import type { TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 
@@ -51,6 +52,8 @@ export interface EventsState {
   /** Changes which tags an event has. Needs no permission to edit it: they
    * are the person's own. */
   changeItemTags: (eventId: string, change: TagChange) => Promise<boolean>;
+  /** Changes which item an event is under. Also the person's own. */
+  changeNesting: (change: NestingChange) => Promise<boolean>;
   addTag: (name: string) => Promise<boolean>;
   renameTag: (id: string, name: string) => Promise<boolean>;
   /** Takes it off every event too. */
@@ -188,6 +191,7 @@ export function useEvents(session: Session): EventsState {
     leave: (eventId) => run(() => leaveEvent(session, eventId), "Could not remove the event"),
     changeItemTags: (eventId, change) =>
       run(() => changeItemTags(session, eventId, change), "Could not save the tags"),
+    changeNesting: (change) => run(() => changeNesting(session, change), "Could not save the change"),
     addTag: (name) => run(() => addTag(session, name), "Could not add the tag"),
     renameTag: (id, name) => run(() => renameTag(session, id, name), "Could not rename the tag"),
     deleteTag: (id) => run(() => deleteTag(session, id), "Could not delete the tag"),

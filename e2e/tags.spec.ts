@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectAccessible, expectSignedIn, register, signIn, username } from "./helpers.js";
 
 const goals = (page: Page) => page.getByRole("region", { name: /^Today/ }).getByRole("list", { name: "Goals" });
-const goal = (page: Page, title: string) => goals(page).getByRole("button", { name: title });
+const goal = (page: Page, title: string) => goals(page).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
 const form = (page: Page) => page.getByRole("form", { name: "New event" });
 const manager = (page: Page) => page.getByRole("dialog", { name: "Your tags" });
 

@@ -3,7 +3,7 @@ import { expectAccessible, expectSignedIn, register, signIn, timelineItem, usern
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const goal = (page: Page, title: string) =>
-  list(page).getByRole("list", { name: "Goals" }).getByRole("button", { name: title });
+  list(page).getByRole("list", { name: "Goals" }).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
 const form = (page: Page) => page.getByRole("form", { name: "New event" });
 const announcer = (page: Page) => page.getByTestId("timeline-announcer");
 

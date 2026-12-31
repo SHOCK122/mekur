@@ -47,7 +47,7 @@ describe("the schedule", () => {
   const only = (name: string) => fireEvent.click(filter().getByRole("button", { name }));
   const goals = () => {
     const list = screen.queryByRole("list", { name: "Goals" });
-    return list ? within(list).getAllByRole("button").map((row) => row.textContent!.match(/^[A-Z][a-z]+/)![0]) : [];
+    return list ? within(list).getAllByRole("button", { name: /^(?!Arrange )/ }).map((row) => row.textContent!.match(/^[A-Z][a-z]+/)![0]) : [];
   };
   const onTimeline = () => within(screen.getByRole("region", { name: "Timeline" })).queryByRole("button", { name: "Meeting" });
   const note = () => screen.queryByText(/hidden by this\.$/)?.textContent ?? null;

@@ -640,18 +640,111 @@ button[aria-disabled="true"]:not(.header-link) {
   border-top: 1px solid var(--border);
 }
 
-.task-list li {
+.task-list-row {
   /* Rows out of sight cost nothing to draw. */
   content-visibility: auto;
   contain-intrinsic-height: auto 2.5rem;
 }
 
-.task-list li + li {
+.task-list li + li,
+.task-list li > ul {
   border-top: 1px solid var(--border);
 }
 
-.task-list li {
+.task-list-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Beside the checkbox. The buttons after it go on a line of their own when
+   the name would have less room than this. */
+.task-list .task-list-row > button:not(.task-list-side) {
+  flex: 1 1 min(8rem, 100% - max(2.25rem, 24px));
+}
+
+/* Each level a little further in, and no more on a phone with large text:
+   the names need the room. */
+.task-list li > ul {
+  margin-inline-start: min(1rem, 16px);
+  border-inline-start: 2px solid var(--border);
+}
+
+.task-list .task-list-row .task-list-side {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: max(2rem, 24px);
+  min-height: max(2rem, 24px);
+  padding: 0 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.task-list-dots {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+
+.freed-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.freed-note:not(:empty) {
+  margin-top: 0.5rem;
+}
+
+.arrange-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.nesting-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.nesting-fields p {
+  margin: 0;
+}
+
+.nesting-fields ol {
+  max-height: 10rem;
+  margin: 0;
+  padding-inline-start: 1.75rem;
+  overflow-y: auto;
+}
+
+.nesting-actions,
+.nesting-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1rem;
+}
+
+.nesting-actions [aria-disabled="true"] {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.nesting-choice label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.nesting-choice select {
+  width: 100%;
+  min-width: 0;
 }
 
 /* All of it can be clicked. As wide without a checkbox, so that names line

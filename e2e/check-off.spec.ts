@@ -49,7 +49,7 @@ test("checking off by keyboard, undoing, and another device seeing it", async ({
   for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
   await expect(list(page).getByRole("button", { name: "Undo: Pills" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(list(page).getByRole("button", { name: /Pills$/ })).toBeFocused();
+  await expect(list(page).getByRole("button", { name: /^(?!Arrange ).*Pills$/ })).toBeFocused();
   await expect(timelineItem(page, "Pills")).not.toContainText("✓");
 
   // Without a connection it counts too, and is saved once there is one.

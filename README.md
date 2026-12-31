@@ -38,6 +38,8 @@ planner in one, private without making a fuss about it. See
 - **Tags** — *work*, *life*, *birthdays* and your own, as many per item as
   you like. Only you see them, also on items that are shared. Show or hide
   each in one tap.
+- **Items under other items** — "Brush teeth" under "Wake up", in your own
+  order, folded or not.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.

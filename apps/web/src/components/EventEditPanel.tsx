@@ -7,6 +7,7 @@ import type { DecryptedEvent } from "../lib/events.js";
 import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
+import { FoldedPart } from "./FoldedPart.js";
 import { TagPicker } from "./TagPicker.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
 import { draftChange, NO_TAGS, type TagChange } from "../lib/tags.js";
@@ -41,6 +42,8 @@ interface EventEditPanelProps {
   /** Saves which of them this has. They aren't part of the event, so this
    * needs no permission to edit it. */
   onSaveTags?: (change: TagChange) => Promise<boolean>;
+  /** What it is under, and the fields to change that. */
+  under?: { name: string | null; fields: React.ReactNode };
   /** Whether it is checked off. */
   done?: boolean;
   /** Checks it off, or undoes that. Returns why it couldn't, or null. */
@@ -84,6 +87,7 @@ export function EventEditPanel({
   onSave,
   tags = NONE,
   onSaveTags = async () => true,
+  under,
   done = false,
   onDone = () => null,
   onDelete,
@@ -551,6 +555,12 @@ export function EventEditPanel({
           </fieldset>
 
           {!onlyThisOne && <TagPicker tags={tags} value={tagDraft} onChange={setTagDraft} />}
+
+          {!onlyThisOne && under && (
+            <FoldedPart label={under.name ? "Under" : "Put under another item"} summary={under.name}>
+              {under.fields}
+            </FoldedPart>
+          )}
 
           {moved.length > 0 && !noTime && (
             <section className="skipped-occurrences" aria-label="Moved occurrences">
