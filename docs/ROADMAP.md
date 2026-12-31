@@ -927,8 +927,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       times beside it scrolls the page.
 - [x] **Time columns** (#124) for the time, day, month and year open from
       the right edge of vertical layouts (`lib/timeColumns.ts`,
-      `TimeColumns.tsx`). Moving the timeline with them, fades and
-      horizontal layouts are #125 to #127.
+      `TimeColumns.tsx`), and fade with the zoom (#125). Moving the timeline
+      with them and horizontal layouts are #126 and #127.
       - Closed, there is a small triangle. A mouse within 44px of the edge
         turns it into a handle, and a click there opens them. A finger or
         the keyboard uses the triangle itself, a button of 24 by 48px.
@@ -936,12 +936,17 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         labels. Zoomed out, when there are no times, the labels are back, so
         that something always says what the lines mark. The other columns show what is in the middle of the view,
         between two lines and in bold, with two before and after it.
-      - Which there are depends on how long a day is on screen: the time from
-        144px, the day from 4px, the month from 0.8px, and below that only
-        the year. The month in the middle says its year.
+      - Which there are depends on how long a day is on screen: the time goes
+        at 144px, the day at 4px and the month at 0.8px, and then there is
+        only the year. The month in the middle says its year.
+      - A column fades over the last quarter of zoom before it goes, on the
+        labels' curve, so it never rests halfway either. Its width goes
+        along, and what takes its place comes as it goes: the labels for the
+        times, the year for the month. With reduced motion they switch.
       - When less than 128px would be left for events and names, as at 200%
         text on a phone, the month has no column and the day says it. The
-        time and the day always stay.
+        time and the day always stay. Zoomed out, when the day beside the
+        labels would leave less than 64px, there are only the labels.
       - Whether they are open isn't remembered.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):

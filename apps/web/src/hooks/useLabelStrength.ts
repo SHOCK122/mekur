@@ -16,23 +16,23 @@ const SETTLE_DELAY_MS = 150;
 const SETTLE_MS = 150;
 
 /**
- * How strongly to draw each level's labels. They follow the zoom, and never
- * rest half-faded: once the zoom stops, a label on its way finishes
- * appearing or disappearing, whichever is nearer.
+ * How strongly to draw text that comes and goes with the zoom. It follows the
+ * zoom, and never rests half-faded: once the zoom stops, text on its way
+ * finishes appearing or disappearing, whichever is nearer. `items` are far
+ * enough apart in zoom that only one is ever half-faded.
  */
-export function useLabelStrength(levels: GridLevelLines[]): (level: GridLevelLines) => number {
+export function useTextFade(items: readonly { id: string; strength: number }[]): (id: string) => number {
   const settled = useRef<Settled | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const animate = motionAllowed();
 
-  // Levels are far enough apart in scale that only one is ever half-faded.
-  const fading = animate ? levels.find((l) => isHalfFaded(l.strength)) : undefined;
-  const level = fading?.level.id;
+  const fading = animate ? items.find((item) => isHalfFaded(item.strength)) : undefined;
+  const id = fading?.id;
   const line = fading?.strength;
-  if (settled.current && settled.current.level !== level) settled.current = null;
+  if (settled.current && settled.current.id !== id) settled.current = null;
 
   useEffect(() => {
-    if (level === undefined || line === undefined) return;
+    if (id === undefined || line === undefined) return;
     let frame = 0;
     const timer = setTimeout(() => {
       const from = settledCurve(line, settled.current);
@@ -42,7 +42,7 @@ export function useLabelStrength(levels: GridLevelLines[]): (level: GridLevelLin
       const step = (now: number) => {
         began ??= now;
         const t = Math.min(1, (now - began) / SETTLE_MS);
-        settled.current = { level, line, text: t === 1 ? to : from + (to - from) * t };
+        settled.current = { id, line, text: t === 1 ? to : from + (to - from) * t };
         redraw();
         if (t < 1) frame = requestAnimationFrame(step);
       };
@@ -52,10 +52,17 @@ export function useLabelStrength(levels: GridLevelLines[]): (level: GridLevelLin
       clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [level, line]);
+  }, [id, line]);
 
-  return ({ level: { id }, strength }) => {
+  return (of) => {
+    const strength = items.find((item) => item.id === of)?.strength ?? 0;
     if (!animate) return labelWithoutFade(strength);
-    return id === level ? settledCurve(strength, settled.current) : labelCurve(strength);
+    return of === id ? settledCurve(strength, settled.current) : labelCurve(strength);
   };
+}
+
+/** How strongly to draw each level's labels. */
+export function useLabelStrength(levels: GridLevelLines[]): (level: GridLevelLines) => number {
+  const strengthOf = useTextFade(levels.map(({ level: { id }, strength }) => ({ id, strength })));
+  return ({ level }) => strengthOf(level.id);
 }

@@ -1,44 +1,65 @@
 import type {} from "./temporal.js";
 import { NEXT, startOfUnit } from "./timelineGrid.js";
+import { TEXT_FROM, TEXT_READABLE_FROM } from "./timelineLabels.js";
 
 /**
- * The columns beside a timeline that say when it is: which there are at a
- * zoom, and what they show. Pure; TimeColumns.tsx draws them.
+ * The columns beside a timeline that say when it is: how far in each is at
+ * a zoom, and what they show. Pure; TimeColumns.tsx draws them.
  */
 
 const DAY_MS = 24 * 60 * 60_000;
 
-/** How long a day has to be, in px, for the time of day to be of use. */
+/** How long a day is on screen, in px, when zooming out has hidden the time
+ * column: the time of day is of no use then. */
 export const TIME_FROM_DAY_PX = 144;
-/** And for the day to be. Below this, half a year fills a screen. */
+/** The same for the day. Half a year fills a screen then. */
 export const DAY_FROM_DAY_PX = 4;
 /** And for the month. Below this only the year is left. */
 export const MONTH_FROM_DAY_PX = 0.8;
+/** How much further a column has to be zoomed in to be all there. */
+export const FADE_ZOOM = 1.25;
 
 export type DateUnit = "day" | "month" | "year";
-export type TimeColumn = "time" | DateUnit;
+/** The columns that go when zooming out, in that order. */
+export const FADING = ["time", "day", "month"] as const;
+export type FadingColumn = (typeof FADING)[number];
 
-/** The columns at a zoom, from the timeline outwards. */
-export function columnsAt(msPerPx: number): TimeColumn[] {
+const FROM: Record<FadingColumn, number> = {
+  time: TIME_FROM_DAY_PX,
+  day: DAY_FROM_DAY_PX,
+  month: MONTH_FROM_DAY_PX,
+};
+
+/**
+ * How far in each column is at a zoom, on the scale of gridlines, so that
+ * the labels' curve gives its strength: hidden at 0.85, and all there from
+ * 0.9. That curve and its safeguard need it to run on a little to 1. The
+ * ranges are apart, so only one column is ever on its way.
+ */
+export function columnFades(msPerPx: number): { id: FadingColumn; strength: number }[] {
   const dayPx = DAY_MS / msPerPx;
-  if (dayPx < MONTH_FROM_DAY_PX) return ["year"];
-  return [
-    ...(dayPx >= TIME_FROM_DAY_PX ? (["time"] as const) : []),
-    ...(dayPx >= DAY_FROM_DAY_PX ? (["day"] as const) : []),
-    "month",
-  ];
+  return FADING.map((id) => {
+    const t = Math.log(dayPx / FROM[id]) / Math.log(FADE_ZOOM);
+    return { id, strength: t <= 0 ? 0 : Math.min(1, TEXT_FROM + (TEXT_READABLE_FROM - TEXT_FROM) * t) };
+  });
 }
 
 /** With less than this for the events and their names, the month has no
- * column of its own. */
+ * column beside the day's. */
 export const MIN_EVENTS_PX = 128;
 
-/** The columns for the room there is. Only the month can go, as it is said
- * with the day then: what time and day it is always stays. */
-export function columnsThatFit(columns: TimeColumn[], widths: Record<TimeColumn, number>, available: number): TimeColumn[] {
-  const fits = (some: TimeColumn[]) => some.reduce((sum, column) => sum + widths[column], MIN_EVENTS_PX) <= available;
-  if (fits(columns) || !columns.includes("day")) return columns;
-  return columns.filter((column) => column !== "month");
+/** With less than this for them beside the labels and the day, the labels
+ * stand alone once the times have gone. They say the date too. */
+export const MIN_BESIDE_LABELS_PX = 64;
+
+export function labelsStandAlone(widths: { labels: number; day: number }, available: number): boolean {
+  return widths.labels + widths.day + MIN_BESIDE_LABELS_PX > available;
+}
+
+/** Whether the day says its month, for want of room. It doesn't depend on
+ * the zoom, or it would change halfway. */
+export function monthGoesWithDay(widths: { time: number; labels: number; day: number; month: number }, available: number): boolean {
+  return Math.max(widths.time, widths.labels) + widths.day + widths.month + MIN_EVENTS_PX > available;
 }
 
 export interface ColumnValue {

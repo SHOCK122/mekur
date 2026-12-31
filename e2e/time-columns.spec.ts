@@ -141,3 +141,97 @@ test("time columns by mouse, keyboard and zoom", async ({ page }) => {
   await expect(handle(page)).toBeFocused();
   await expectAccessible(page, "closed time columns");
 });
+
+/** Zooms out in tiny steps and says after each what the columns look like. */
+const zoomOut = (page: Page, steps: number, by: number) =>
+  page.evaluate(
+    async ([steps, by]) => {
+      const seen: { stack: number; shares: Record<string, number>; off: number }[] = [];
+      const canvas = document.querySelector(".timeline-canvas")!;
+      for (let i = 0; i < steps!; i++) {
+        canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: by!, bubbles: true, cancelable: true }));
+        // After what the resizing of one frame leads to.
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        const shares: Record<string, number> = {};
+        for (const column of Array.from(document.querySelectorAll<HTMLElement>(".time-column, .time-labels"))) {
+          shares[column.dataset.column ?? "labels"] = Number(getComputedStyle(column).opacity);
+        }
+        const view = document.querySelector(".timeline-viewport")!.getBoundingClientRect();
+        const lines = Array.from(document.querySelectorAll(".timeline-canvas .grid-line"))
+          .flatMap((path) => path.getAttribute("d")!.split("M").slice(1).map((line) => Number(line.split(/[ HV]/)[1])))
+          .map((y) => view.top + y + 4);
+        const marks = Array.from(document.querySelectorAll(".time-column-mark")).map((m) => m.getBoundingClientRect().top);
+        seen.push({
+          stack: document.querySelector(".timeline-stack")!.getBoundingClientRect().width,
+          shares,
+          off: Math.max(0, ...marks.map((mark) => Math.min(...lines.map((line) => Math.abs(line - mark))))),
+        });
+      }
+      return seen;
+    },
+    [steps, by]
+  );
+
+test("time columns fade with the zoom, without jumping, and never rest halfway", async ({ page }) => {
+  test.setTimeout(120_000);
+  await setup(page, "columnfade");
+  for (const [width, text] of [[1280, 100], [390, 200], [320, 200]] as const) {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    if ((await handle(page).getAttribute("aria-expanded")) === "false") await handle(page).click();
+    await page.waitForTimeout(300);
+    const at = `${width}px, ${text}%`;
+
+    // From a day to about 20 years, 1% at a time.
+    const seen = await zoomOut(page, 900, 5);
+    const order: string[] = [];
+    for (const { shares } of seen) {
+      const now = Object.keys(shares).join();
+      if (order.at(-1) !== now) order.push(now);
+      // One on its way at most, along with what takes its place.
+      expect(Object.values(shares).filter((share) => share < 0.94).length, at).toBeLessThanOrEqual(width === 320 ? 3 : 2);
+    }
+    const narrow = width === 390;
+    // The labels say the date too, so with next to no room they are alone.
+    const alone = width === 320;
+    if (alone) expect(Math.min(...seen.map(({ stack }) => stack)), at).toBeGreaterThan(56);
+    expect(order, at).toEqual(
+      alone
+        ? ["time,day", "labels,time,day", "labels"]
+        : narrow
+        ? ["time,day", "labels,time,day", "labels,day", "labels,day,month", "labels,month", "labels,month,year", "labels,year"]
+        : [
+            "time,day,month",
+            "labels,time,day,month",
+            "labels,day,month",
+            "labels,month",
+            "labels,month,year",
+            "labels,year",
+          ]
+    );
+    const jump = Math.max(...seen.slice(1).map(({ stack }, i) => Math.abs(stack - seen[i]!.stack)));
+    expect(jump, at).toBeLessThan(text === 200 ? 12 : 6);
+    expect(Math.max(...seen.map(({ off }) => off)), at).toBeLessThan(1.5);
+
+    if (alone) continue;
+
+    // Back to where the year is on its way, and stop there.
+    const share = () =>
+      page.locator("[data-column=year]").evaluateAll((all) => (all[0] ? Number(getComputedStyle(all[0]).opacity) : 0));
+    for (let i = 0; i < 400 && (await share()) > 0.6; i++) await zoomOut(page, 1, -5);
+    expect(await share(), at).toBeGreaterThan(0.1);
+    await page.waitForTimeout(800);
+    const rest = await share();
+    expect(rest === 0 || rest >= 0.95, `${at}: rests at ${rest}`).toBe(true);
+    if (!narrow) await expectAccessible(page, "settled time columns");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const { shares } of await zoomOut(page, 60, 5)) {
+      expect(Object.values(shares).every((share) => share === 1), at).toBe(true);
+    }
+    // Back to a day, with the columns closed.
+    await page.reload();
+    await expect(handle(page)).toBeVisible();
+  }
+});
