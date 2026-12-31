@@ -75,6 +75,19 @@ test("the timeline moves with its columns, by mouse and keyboard", async ({ page
   expect((await first()).y).toBeLessThan(8);
   expect(await page.locator(".timeline-scale").textContent()).toBe(scale);
 
+  // With a mouse, the times move the timeline too.
+  await page.getByRole("button", { name: "Now" }).click();
+  const times = (await column(page, "Time").boundingBox())!;
+  const before = await said(page, "Time");
+  await page.mouse.move(times.x + 10, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) {
+    await page.mouse.move(times.x + 10, y - i * 5);
+    await page.waitForTimeout(25);
+  }
+  await page.mouse.up();
+  expect(await said(page, "Time")).not.toBe(before);
+
   await page.getByRole("button", { name: "Now" }).click();
   await column(page, "Day").focus();
   await page.keyboard.press("ArrowUp");
@@ -116,5 +129,23 @@ test.describe("by touch", () => {
     await swipe("Time", -120);
     expect(await scrolled()).toBeGreaterThan(top + 50);
     expect(await said(page, "Day")).toBe(after);
+
+    // A tap isn't a swipe: it goes to the time.
+    const mark = page.locator(".time-column-mark").nth(2);
+    const time = (await mark.textContent())!;
+    const box = (await mark.boundingBox())!;
+    const viewTop = (await page.locator(".timeline-viewport").boundingBox())!.y;
+    expect(box.y - viewTop).toBeGreaterThan(30);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const top = document.querySelector(".timeline-viewport")!.getBoundingClientRect().top;
+          return Array.from(document.querySelectorAll(".time-column-mark"))
+            .filter((m) => Math.abs(m.getBoundingClientRect().top - top) < 8)
+            .map((m) => m.textContent);
+        })
+      )
+      .toContain(time);
   });
 });
