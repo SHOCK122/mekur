@@ -2,14 +2,19 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
+import { TagPicker } from "./TagPicker.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
 import { deadlineFromInput, NO_DEADLINE, type DeadlineInput } from "../lib/deadline.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
+import { draftChange, NO_TAGS, type TagChange, type TagDraft } from "../lib/tags.js";
 import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface NewEventFormProps {
   /** Resolves true when the event was saved, so the form knows to reset. */
-  onCreate: (content: EventContent) => Promise<boolean>;
+  onCreate: (content: EventContent, tags?: TagChange) => Promise<boolean>;
+  /** The person's own tags. */
+  tags?: TagDefinition[];
   /** Places the new event in the stacking order (fractional rank). */
   nextRank: () => string;
   /** A time picked on the timeline. The same form then opens in a dialog,
@@ -36,12 +41,17 @@ interface Draft {
   continuous: boolean;
   recurrence: RecurrenceRule | undefined;
   deadline: DeadlineInput;
+  tags: TagDraft;
 }
 
-const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined, deadline: NO_DEADLINE };
+const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined, deadline: NO_DEADLINE, tags: NO_TAGS };
+const NONE: TagDefinition[] = [];
+
+type Submit = (content: Omit<EventContent, "rank">, tags: TagChange | null) => Promise<boolean>;
 
 export function NewEventForm({
   onCreate,
+  tags = NONE,
   nextRank,
   pickedStart = null,
   onPickedClose = () => {},
@@ -62,8 +72,9 @@ export function NewEventForm({
     return () => clearInterval(timer);
   }, [startTouched]);
 
-  async function create(content: Omit<EventContent, "rank">): Promise<boolean> {
-    const saved = await onCreate({ ...content, rank: nextRank() });
+  async function create(...[content, chosen]: Parameters<Submit>): Promise<boolean> {
+    const ranked = { ...content, rank: nextRank() };
+    const saved = await (chosen ? onCreate(ranked, chosen) : onCreate(ranked));
     if (saved) {
       setDraft(EMPTY);
       setStart(toLocalInput(new Date(), true));
@@ -76,6 +87,7 @@ export function NewEventForm({
   return (
     <>
       <EventForm
+        tags={tags}
         draft={draft}
         onDraft={(changes) => setDraft((current) => ({ ...current, ...changes }))}
         noTime={noTime}
@@ -95,6 +107,7 @@ export function NewEventForm({
         <PickedEventDialog
           key={pickedStart.getTime()}
           pickedStart={pickedStart}
+          tags={tags}
           draft={draft}
           onDraft={(changes) => setDraft((current) => ({ ...current, ...changes }))}
           onSubmit={create}
@@ -109,9 +122,10 @@ export function NewEventForm({
 
 interface PickedEventDialogProps {
   pickedStart: Date;
+  tags: TagDefinition[];
   draft: Draft;
   onDraft: (changes: Partial<Draft>) => void;
-  onSubmit: (content: Omit<EventContent, "rank">) => Promise<boolean>;
+  onSubmit: Submit;
   onClose: () => void;
   returnFocus: () => void;
   saveError: string | null;
@@ -119,6 +133,7 @@ interface PickedEventDialogProps {
 
 function PickedEventDialog({
   pickedStart,
+  tags,
   draft,
   onDraft,
   onSubmit,
@@ -132,6 +147,7 @@ function PickedEventDialog({
     <ModalDialog label="New event" initialFocus={titleRef} onClose={onClose} returnFocus={returnFocus}>
       <EventForm
         inDialog
+        tags={tags}
         titleRef={titleRef}
         draft={draft}
         onDraft={onDraft}
@@ -140,8 +156,8 @@ function PickedEventDialog({
         // can't tell a repeated hour's two passes apart.
         exactStart={start === toLocalInput(pickedStart, true) ? pickedStart : undefined}
         onStart={setStart}
-        onSubmit={async (content) => {
-          const saved = await onSubmit(content);
+        onSubmit={async (content, chosen) => {
+          const saved = await onSubmit(content, chosen);
           if (saved) onClose();
           return saved;
         }}
@@ -160,6 +176,7 @@ function PickedEventDialog({
 }
 
 interface EventFormProps {
+  tags: TagDefinition[];
   draft: Draft;
   onDraft: (changes: Partial<Draft>) => void;
   /** Whether it is added as a goal. Only offered with `onNoTime`: a time
@@ -170,13 +187,14 @@ interface EventFormProps {
   /** The instant `start` stands for, when that is known more exactly. */
   exactStart?: Date;
   onStart: (value: string) => void;
-  onSubmit: (content: Omit<EventContent, "rank">) => Promise<boolean>;
+  onSubmit: Submit;
   titleRef?: React.Ref<HTMLInputElement>;
   inDialog?: boolean;
   children?: ReactNode;
 }
 
 function EventForm({
+  tags,
   draft,
   onDraft,
   noTime = false,
@@ -206,10 +224,15 @@ function EventForm({
     if (busy) return;
     setError(null);
     if (!title.trim()) return;
+    const chosen = draftChange(draft.tags, tags);
+    if ("problem" in chosen) {
+      setError(chosen.problem);
+      return;
+    }
 
     if (noTime) {
       setBusy(true);
-      await onSubmit({ title: title.trim(), ...(deadline && { deadline }) });
+      await onSubmit({ title: title.trim(), ...(deadline && { deadline }) }, chosen.change);
       setBusy(false);
       return;
     }
@@ -232,7 +255,7 @@ function EventForm({
       ...(!endTime && continuous ? { continuous: true } : {}),
       recurrence,
       ...(deadline && { deadline }),
-    });
+    }, chosen.change);
     setBusy(false);
   }
 
@@ -329,6 +352,8 @@ function EventForm({
           <p>Something that repeats can’t have a deadline yet. The one you chose won’t be saved.</p>
         )}
       </div>
+
+      <TagPicker tags={tags} value={draft.tags} onChange={(next) => onDraft({ tags: next })} />
 
       {error && (
         <p className="auth-error" role="alert">

@@ -1,0 +1,119 @@
+import type { ItemDetails, TagDefinition } from "./itemDetails.js";
+
+/**
+ * A person's own tags: which there are, and which an item has. How they are
+ * stored is in keyring.ts.
+ */
+
+/** What someone has who never changed their tags. Not stored until they do;
+ * from then on the stored list is all there is, so a default that was
+ * deleted stays gone. The ids are fixed, as items refer to them. */
+export const DEFAULT_TAGS: readonly TagDefinition[] = [
+  { id: "default-work", name: "work" },
+  { id: "default-life", name: "life" },
+  { id: "default-birthdays", name: "birthdays" },
+];
+
+export const MAX_TAG_NAME = 40;
+
+/** A name as it is stored: without spaces around it, and single ones in it. */
+export function tidyName(name: string): string {
+  return name.normalize("NFC").replace(/\s+/g, " ").trim();
+}
+
+/** The same for names that people would take for the same one. */
+const compared = (name: string) => tidyName(name).normalize("NFKC").toLowerCase();
+
+export function tagNamed(tags: readonly TagDefinition[], name: string): TagDefinition | undefined {
+  return tags.find((tag) => compared(tag.name) === compared(name));
+}
+
+/** Why a tag can't be called this, or null. */
+function wordingProblem(name: string): string | null {
+  // Something that can be seen, not only invisible characters.
+  if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return "Give the tag a name.";
+  if ([...tidyName(name)].length > MAX_TAG_NAME) return `A tag’s name can have at most ${MAX_TAG_NAME} characters.`;
+  return null;
+}
+
+/** The same, where it has to be a name that no other tag has. */
+export function nameProblem(name: string, tags: readonly TagDefinition[], own?: string): string | null {
+  const other = tagNamed(tags.filter((tag) => tag.id !== own), name);
+  return wordingProblem(name) ?? (other ? `You already have a tag called “${other.name}”.` : null);
+}
+
+function newTag(name: string): TagDefinition {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return { id: Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join(""), name: tidyName(name) };
+}
+
+/** `tags` with these too. One that is there by now, also in other capitals,
+ * isn't made again. */
+export function withTags(tags: TagDefinition[], names: string[]): TagDefinition[] {
+  return names.reduce((all, name) => (tagNamed(all, name) ? all : [...all, newTag(name)]), tags);
+}
+
+/** What someone changed about the tags of one item. */
+export interface TagChange {
+  /** Ids of tags. */
+  add: string[];
+  remove: string[];
+  /** Names of tags to make and add. */
+  create: string[];
+}
+
+/** The details of an item after `change`. `tags` are those there are now,
+ * the new ones included: another device may have deleted some. */
+export function withTagChange(details: ItemDetails, change: TagChange, tags: TagDefinition[]): ItemDetails {
+  const ids = [
+    ...change.add.filter((id) => tags.some((tag) => tag.id === id)),
+    ...change.create.flatMap((name) => tagNamed(tags, name)?.id ?? []),
+  ];
+  const kept = (details.tags ?? []).filter((id) => !change.remove.includes(id));
+  return { ...details, tags: [...new Set([...kept, ...ids])] };
+}
+
+/** What is chosen in a form so far. */
+export interface TagDraft {
+  /** Ids of tags. */
+  chosen: string[];
+  /** Names of tags that are made when the form is saved. */
+  created: string[];
+  /** In the field for a new one, not added yet. */
+  typed: string;
+}
+
+export const NO_TAGS: TagDraft = { chosen: [], created: [], typed: "" };
+
+/** Adds what is typed: a new tag, or one there is already. */
+export function addTyped(
+  draft: TagDraft,
+  tags: readonly TagDefinition[]
+): { draft: TagDraft; added: string } | { problem: string } {
+  const problem = wordingProblem(draft.typed);
+  if (problem) return { problem };
+  const existing = tagNamed(tags, draft.typed);
+  const name = existing?.name ?? tidyName(draft.typed);
+  const next = { ...draft, typed: "" };
+  if (existing) next.chosen = [...new Set([...draft.chosen, existing.id])];
+  else if (!draft.created.some((other) => compared(other) === compared(name))) next.created = [...draft.created, name];
+  return { draft: next, added: name };
+}
+
+/** What to save, or null when nothing changed. A name that was typed but not
+ * added counts: whoever saves then meant it to. */
+export function draftChange(
+  draft: TagDraft,
+  tags: readonly TagDefinition[],
+  before: string[] = []
+): { change: TagChange | null } | { problem: string } {
+  const result = draft.typed.trim() ? addTyped(draft, tags) : { draft };
+  if ("problem" in result) return result;
+  const { chosen, created } = result.draft;
+  const change = {
+    add: chosen.filter((id) => !before.includes(id)),
+    remove: before.filter((id) => !chosen.includes(id)),
+    create: created,
+  };
+  return { change: change.add.length + change.remove.length + change.create.length > 0 ? change : null };
+}

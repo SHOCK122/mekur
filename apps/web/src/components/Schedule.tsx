@@ -7,6 +7,7 @@ import { deadlineText, dueAt, timelineItems } from "../lib/deadline.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
+import type { TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
 import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
@@ -21,6 +22,7 @@ import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { HiddenEvents } from "./HiddenEvents.js";
+import { TagManager } from "./TagManager.js";
 import { UnreadableEvents } from "./UnreadableEvents.js";
 
 interface ScheduleProps {
@@ -96,10 +98,10 @@ export function Schedule({ session, data }: ScheduleProps) {
       ? outOfView
       : null;
 
-  async function create(content: EventContent): Promise<boolean> {
+  async function create(content: EventContent, tags?: TagChange): Promise<boolean> {
     setAdded(null);
     setOutOfView(null);
-    const event = await data.create(content);
+    const event = await data.create(content, tags);
     const at = event && firstTime(event);
     if (at) {
       const text = hasStart(event) ? `Added for ${when(at)}` : `Added, due ${deadlineText(event.deadline!)}`;
@@ -136,6 +138,16 @@ export function Schedule({ session, data }: ScheduleProps) {
   /** The start picked on the timeline for a new event, while its form is
    * open. */
   const [pickedStart, setPickedStart] = useState<Date | null>(null);
+
+  const [managingTags, setManagingTags] = useState(false);
+  const tagsButtonRef = useRef<HTMLButtonElement>(null);
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { privateDetails } of events) {
+      for (const id of privateDetails?.tags ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }, [events]);
 
   const today = useToday();
   const scheduled = useMemo(() => events.filter(hasStart), [events]);
@@ -256,12 +268,24 @@ export function Schedule({ session, data }: ScheduleProps) {
         </p>
       ) : (
         <div className="schedule-views">
+          <button
+            ref={tagsButtonRef}
+            type="button"
+            className="header-link manage-tags"
+            onClick={() => {
+              data.clearError();
+              setManagingTags(true);
+            }}
+          >
+            Manage tags
+          </button>
           <div className="schedule-views-grid">
             <TaskList
               ref={taskListRef}
               day={today}
               tasks={tasks}
               goals={goals}
+              tags={data.tags}
               done={done}
               doneToday={doneToday}
               onCheck={check}
@@ -302,6 +326,7 @@ export function Schedule({ session, data }: ScheduleProps) {
 
       <NewEventForm
         onCreate={create}
+        tags={data.tags}
         pickedStart={pickedStart}
         onPickedClose={() => {
           data.clearError();
@@ -338,7 +363,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && !pickedStart && (
+      {error && !editingEvent && !pickedStart && !managingTags && (
         <p className="auth-error" role="alert">
           {error}
         </p>
@@ -389,6 +414,23 @@ export function Schedule({ session, data }: ScheduleProps) {
         </ModalDialog>
       )}
 
+      {managingTags && (
+        <TagManager
+          tags={data.tags}
+          counts={tagCounts}
+          onAdd={data.addTag}
+          onRename={data.renameTag}
+          onDelete={data.deleteTag}
+          saveError={error}
+          clearError={data.clearError}
+          onClose={() => {
+            setManagingTags(false);
+            data.clearError();
+          }}
+          returnFocus={() => tagsButtonRef.current?.focus()}
+        />
+      )}
+
       {sharingEvent && (
         <ModalDialog
           label={`Share ${sharingEvent.title || "untitled event"}`}
@@ -415,6 +457,8 @@ export function Schedule({ session, data }: ScheduleProps) {
             }
             return failure;
           }}
+          tags={data.tags}
+          onSaveTags={(change) => data.changeItemTags(editingEvent.id, change)}
           onSave={(changes, shown) => saveOpened(editingEvent, changes, shown)}
           onDelete={() => requestDelete(editingEvent, editing.occurrenceStart)}
           onLeave={() => {

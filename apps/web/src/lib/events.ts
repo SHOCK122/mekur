@@ -10,6 +10,7 @@ import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
 import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails.js";
 import { isForEvent } from "./itemKind.js";
+import type { TagChange } from "./tags.js";
 import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
@@ -119,7 +120,11 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Read
   return { events, unreadable, nonces };
 }
 
-export async function createEvent(session: Session, content: EventContent): Promise<DecryptedEvent> {
+export async function createEvent(
+  session: Session,
+  content: EventContent,
+  tags?: TagChange
+): Promise<DecryptedEvent> {
   // A fresh per-event key, so this event can later be shared without
   // exposing anything else the account holds.
   const eventKey = newEventKey();
@@ -130,12 +135,12 @@ export async function createEvent(session: Session, content: EventContent): Prom
 
   // The tokens are returned exactly once and cannot be re-fetched, so the
   // keyring write must happen now.
-  await addKeyringEntry(session, {
-    eventId: body.event.id,
-    viewToken: body.viewToken,
-    editToken: body.editToken,
-    eventKey,
-  });
+  await addKeyringEntry(
+    session,
+    { eventId: body.event.id, viewToken: body.viewToken, editToken: body.editToken, eventKey },
+    undefined,
+    tags
+  );
 
   return { ...content, id: body.event.id, canEdit: true };
 }

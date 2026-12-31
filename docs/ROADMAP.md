@@ -909,7 +909,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       kinds yet. It keeps such entries, and asks people to update for such
       invitations and codes. Needed before goals and the check-off file.
 - [x] **Private details in the keyring** (#137): each event can have tags and
-      a parent there, and there is a list of tags. Nothing shows them yet.
+      a parent there, and there is a list of tags. Nothing shows the parent
+      yet.
       They sync, are in the offline copy, and are never shared. The list is
       an entry of its own kind, because devices from before this version
       erase anything beside the entries.
@@ -984,6 +985,17 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
       and *birthdays*; show or hide a tag in one tap.
+      - [x] Making, giving, renaming and deleting them (#138). They are the
+        person's own, so they also work on items that can only be viewed.
+        They are shown in the list and the panel, not on the timeline.
+      - An item and its tags, new ones included, are saved in one write of
+        the keyring. Deleting a tag takes it off every item in one write too.
+      - The defaults aren't stored until someone changes their tags
+        (`DEFAULT_TAGS` in `lib/tags.ts`). From then on the stored list is
+        all there is, so a deleted default stays gone.
+      - Names are compared without regard to capitals or spacing. If two
+        devices make the same tag, there is one.
+      - [ ] Showing and hiding them (#139), and sharing them (#147).
 - [ ] **Plain lists** of anything.
 
 ## Phase 9 -- Sync efficiency & offline writes

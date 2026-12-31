@@ -1,6 +1,7 @@
 import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { VIEW_ONLY } from "../lib/checkoffs.js";
 import { deadlineText } from "../lib/deadline.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
 import { rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 
 export interface TaskListHandle {
@@ -16,6 +17,8 @@ interface TaskListProps {
   /** What is on in `day`. */
   tasks: TaskRow[];
   goals: GoalRow[];
+  /** The person's tags, in the order they are shown in. */
+  tags?: TagDefinition[];
   /** What was checked off. Shown on request. */
   done?: DoneRow[];
   /** Whether something that was on in `day` is among those. */
@@ -36,6 +39,8 @@ interface At {
   /** Among those that are done, or those that are not. */
   index: number;
 }
+
+const NONE: TagDefinition[] = [];
 
 /** Where a row is now. If it is gone, the same event's first row, as when a
  * whole series moved, or else the row that took its place. */
@@ -61,6 +66,7 @@ export function TaskList({
   day,
   tasks,
   goals,
+  tags = NONE,
   done = [],
   doneToday = false,
   onOpen,
@@ -141,6 +147,7 @@ export function TaskList({
       time={row.kind === "task" ? timeOf(row) : row.kind === "done" && row.start ? dateOf(row.start) : null}
       // What is done is no longer due.
       due={row.deadline && row.kind !== "done" ? deadlineText(row.deadline) : null}
+      tags={tags.filter((tag) => row.tags?.includes(tag.id)).map((tag) => tag.name)}
       tabbable={index === stop}
       onFocus={setCurrent}
       viewOnlyId={viewOnlyId}
@@ -227,6 +234,8 @@ interface RowProps {
   time: string | null;
   /** By when, for what has a deadline. */
   due: string | null;
+  /** The names of its tags. */
+  tags: string[];
   tabbable: boolean;
   viewOnlyId: string;
   onFocus: (at: At) => void;
@@ -237,7 +246,7 @@ interface RowProps {
 const occurrenceOf = (row: ListRow) => (row.kind === "task" ? row.recurrenceId.getTime() : null);
 
 const Row = memo(
-  function Row({ row, index, time, due, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+  function Row({ row, index, time, due, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
     const name = row.title?.trim() ? row.title : "Untitled event";
     const done = row.kind === "done";
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
@@ -287,6 +296,17 @@ const Row = memo(
               {due}
             </span>
           )}
+          {tags.length > 0 && (
+            <span className="task-list-tags">
+              <span className="visually-hidden">, {tags.length === 1 ? "tag" : "tags"}: </span>
+              {tags.map((tag, i) => (
+                <span key={i} className="tag">
+                  {tag}
+                  {i < tags.length - 1 && <span className="visually-hidden">, </span>}
+                </span>
+              ))}
+            </span>
+          )}
         </button>
       </li>
     );
@@ -299,6 +319,7 @@ const Row = memo(
     a.index === b.index &&
     a.time === b.time &&
     a.due === b.due &&
+    a.tags.join("\n") === b.tags.join("\n") &&
     a.tabbable === b.tabbable &&
     // The callbacks differ every time, but do the same for the same occurrence.
     occurrenceOf(a.row) === occurrenceOf(b.row)
