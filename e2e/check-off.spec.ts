@@ -17,7 +17,7 @@ async function add(page: Page, title: string, hour?: number) {
   await form(page).getByLabel("Event title").fill(title);
   if (hour === undefined) await form(page).getByRole("checkbox", { name: /^No time/ }).check();
   else await form(page).getByLabel("Start time").fill(on(hour));
-  await form(page).getByRole("button", { name: /^Add / }).click();
+  await form(page).getByRole("button", { name: /^Add (event|goal)/ }).click();
   await expect(form(page).getByLabel("Event title")).toHaveValue("");
 }
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
