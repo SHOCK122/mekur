@@ -204,7 +204,7 @@ export function Schedule({ session, data }: ScheduleProps) {
   const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   // Only what repeats within a day changes as the day goes on.
   const now = useMinute(events.some((e) => e.recurrence?.freq === "HOURLY" || e.recurrence?.freq === "MINUTELY"));
-  const carryFrom = useCarryFrom(session, read && !offline && !data.sessionEnded && events.length > 0, today.start);
+  const carryFrom = useCarryFrom(session, read && !stale && !data.sessionEnded && events.length > 0, today.start);
   const { tasks, goals, done, doneToday, pastEvents } = useMemo(() => {
     const list = todaysList(shown, today, now, carryFrom, isDone);
     return { ...list, ...nestRows(list.tasks, list.goals, events) };
