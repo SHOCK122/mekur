@@ -84,6 +84,23 @@ describe("nesting", () => {
     expect(document.activeElement).toHaveTextContent(/Stretch.*under Morning/);
   });
 
+  it("offers what is left from an earlier day as a place for others, and not what is over", async () => {
+    const at = (days: number, hour: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + days);
+      date.setHours(hour, 0, 0, 0);
+      return date.toISOString();
+    };
+    server.elsewhere((c) => ({ ...c, entries: [...c.entries, { itemKind: "carry", eventId: "carry", from: at(-5, 0) }] }));
+    await createEvent(session, { title: "Call the bank", startTime: at(-1, 9) });
+    await createEvent(session, { title: "Dinner", startTime: at(-1, 19), endTime: at(-1, 20) });
+    await show();
+    await screen.findByRole("button", { name: /^(?!Arrange ).*Call the bank/ });
+    const options = within(arrange("Teeth").getByLabelText("Put under")).getAllByRole("option").map((o) => o.textContent);
+    expect(options.some((o) => o!.includes("Call the bank"))).toBe(true);
+    expect(options.some((o) => o!.includes("Dinner"))).toBe(false);
+  });
+
   it("makes new goals under an item, one after another, with their place in one save", async () => {
     await put("Teeth", "Wake");
     await show();

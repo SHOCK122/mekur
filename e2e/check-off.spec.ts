@@ -207,5 +207,5 @@ test("what wasn't done stays on the list, and one check clears a count", async (
   await page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/events/") && r.ok());
   await page.clock.setFixedTime(new Date(inTwoDays.getTime() + 86_400_000));
   await page.reload();
-  await expect(list(page).getByRole("button", { name: /Breakfast/ })).not.toContainText("×");
+  await expect(list(page).getByRole("button", { name: /^(?!Arrange ).*Breakfast/ })).not.toContainText("×");
 });
