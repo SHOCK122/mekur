@@ -1023,7 +1023,23 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         them private again. They are in the recipient's filter: as their own
         tag if the name is the same, and otherwise as one more
         (`withSharedTags` in `lib/tags.ts`).
-- [ ] **Plain lists** of anything.
+- [x] **Plain lists** of anything (#144). A list is one item that holds all
+      its entries (`entries` in `EventContent`, an owner decision), so it is
+      shared as a whole. The rules are in `lib/lists.ts`.
+      - What is ticked is with the check-offs, by the entry's id, not in the
+        item. On a shared list it is only for you until #152. Clearing ticked
+        entries, or removing one, also unticks it, so that file doesn't grow.
+      - Each action is applied to the list as it is stored by then. Changes
+        to different entries on two devices both stay. If both changed the
+        same entry, the second person is told, and what is stored stays.
+      - Changes show at once and are saved in the background, several
+        together if they come quickly. If saving fails, they stay on screen
+        with "Try again". They don't survive closing the page: there are no
+        offline writes yet (Phase 9).
+      - At most 500 entries of 200 characters, and 80 KB together.
+      - Lists have no tags, deadline or nesting in the app, and the tag
+        filter doesn't hide them. An older version shows a list as a goal,
+        without its entries, and keeps them.
 
 ## Phase 9 -- Sync efficiency & offline writes
 

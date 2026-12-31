@@ -7,6 +7,7 @@ import { deadlineText, dueAt, timelineItems } from "../lib/deadline.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
+import { isList } from "../lib/lists.js";
 import { hiddenWithout, isHidden, NO_TAG, withSharedTags, type TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
@@ -23,6 +24,7 @@ import { DoneNote, type JustChecked } from "./DoneNote.js";
 import { AddedNote, when } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
 import { ShareEvent } from "./ShareEvent.js";
+import { Lists } from "./Lists.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { HiddenEvents } from "./HiddenEvents.js";
 import { itemName, NestingFields } from "./NestingFields.js";
@@ -71,13 +73,22 @@ function firstTime(event: DecryptedEvent): Date | null {
  * component only decides what to show.
  */
 export function Schedule({ session, data }: ScheduleProps) {
-  const { events, offline, error, loading } = data;
+  const { offline, error, loading } = data;
+  /** Lists have a place of their own. `events` is everything else. */
+  const { events, lists } = useMemo(
+    () => ({ events: data.events.filter((e) => !isList(e)), lists: data.events.filter(isList) }),
+    [data.events]
+  );
+  const [openListId, setOpenListId] = useState<string | null>(null);
+  // It was deleted or left elsewhere. Should it come back, it stays closed.
+  const isListOpen = lists.some((list) => list.id === openListId);
+  if (openListId && !isListOpen && !loading) setOpenListId(null);
   // Later loads, such as after adding the first event, leave the timeline
   // where it is: replacing it would lose the view and the focus.
   const [loadedOnce, setLoadedOnce] = useState(!loading);
   if (!loading && !loadedOnce) setLoadedOnce(true);
   /** With the shared tags of the items. */
-  const { tags: allTags, of: tagsOf } = useMemo(() => withSharedTags(data.tags, data.events), [data.tags, data.events]);
+  const { tags: allTags, of: tagsOf } = useMemo(() => withSharedTags(data.tags, events), [data.tags, events]);
   const { hidden, setHidden } = useHiddenTags(session.userId, allTags);
   const hides = (event: DecryptedEvent) => isHidden(tagsOf.get(event.id), hidden, allTags);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -151,7 +162,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     setSharingId(null);
     data.clearError();
   }
-  const sharingEvent = sharingId ? events.find((e) => e.id === sharingId) : undefined;
+  const sharingEvent = sharingId ? data.events.find((e) => e.id === sharingId) : undefined;
 
   /** The start picked on the timeline for a new event, while its form is
    * open. */
@@ -182,7 +193,7 @@ export function Schedule({ session, data }: ScheduleProps) {
   }, [events, hidden, allTags, tagsOf]);
   const onTimeline = useMemo(() => timelineItems(shown), [shown]);
   const hiddenToday = useMemo(() => taskRows(hiddenOnes, today).length > 0, [hiddenOnes, today]);
-  const { checkoffs, problem, setDone } = useCheckoffs(session, !loading);
+  const { checkoffs, problem, setDone, setTicked } = useCheckoffs(session, !loading);
   const { tasks, goals, done, doneIds, doneToday } = useMemo(() => {
     // Also of hidden ones: one of those can still be opened.
     const ids = new Set(events.filter((e) => isDone(checkoffs, e)).map((e) => e.id));
@@ -406,6 +417,23 @@ export function Schedule({ session, data }: ScheduleProps) {
         {freed}
       </p>
 
+      {(!loading || loadedOnce || data.events.length > 0) && (
+        <Lists
+          session={session}
+          lists={lists}
+          checkoffs={checkoffs}
+          problem={problem}
+          setTicked={setTicked}
+          data={data}
+          openId={openListId}
+          onOpen={setOpenListId}
+          onShare={(listId, opener) => {
+            openerRef.current = opener;
+            setSharingId(listId);
+          }}
+        />
+      )}
+
       <NewEventForm
         onCreate={create}
         tags={data.tags}
@@ -449,7 +477,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !sharingEvent && (
+      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !sharingEvent && !isListOpen && (
         <p className="auth-error" role="alert">
           {error}
         </p>

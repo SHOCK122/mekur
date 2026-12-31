@@ -12,6 +12,7 @@ import { apiFetch, ApiError } from "./http.js";
 import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails.js";
 import { isForEvent } from "./itemKind.js";
 import type { TagChange } from "./tags.js";
+import { entriesAfter, type EntryChange } from "./lists.js";
 import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
@@ -180,16 +181,38 @@ const SAVE_ATTEMPTS = 5;
  *
  * Resolves to what was changed in the stored event.
  */
-export async function updateEvent(
+export function updateEvent(
   session: Session,
   base: DecryptedEvent,
   changes: Partial<EventContent>
 ): Promise<Partial<EventContent>> {
-  const eventId = base.id;
+  return save(session, base.id, (latest) => mergeChanges(base, changes, latest));
+}
+
+/** Changes the entries of a list, as it is stored by then. Resolves to its
+ * entries after that, and to why some of the changes couldn't be made. */
+export async function changeEntries(session: Session, listId: string, changes: EntryChange[]) {
+  let result: ReturnType<typeof entriesAfter> = { entries: [], problems: [] };
+  await save(session, listId, (latest) => {
+    const before = latest.entries ?? [];
+    result = entriesAfter(before, changes);
+    return result.entries === before ? null : { entries: result.entries };
+  });
+  return result;
+}
+
+/** Saves what `changesTo` gives for the event as it is stored now. Null
+ * leaves it as it is. */
+async function save<T extends Partial<EventContent> | null>(
+  session: Session,
+  eventId: string,
+  changesTo: (latest: DecryptedEvent) => T
+): Promise<T> {
   const entry = await editableEntry(session, eventId, "edit");
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     const { event: latest, nonce } = await readEvent(session, eventId);
-    const merged = mergeChanges(base, changes, latest);
+    const merged = changesTo(latest);
+    if (merged === null) return merged;
     const content = toContent(latest, merged);
     try {
       await apiFetch(session, `/events/${eventId}`, {

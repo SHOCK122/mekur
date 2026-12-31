@@ -21,6 +21,8 @@ export interface CheckoffsState {
   /** Checks an item off, or undoes that. It counts at once, and is saved in
    * the background. Returns why it couldn't, or null. */
   setDone: (eventId: string, done: boolean) => string | null;
+  /** The same for entries of a list. */
+  setTicked: (listId: string, entryIds: string[], ticked: boolean) => string | null;
 }
 
 /** Whether it only failed for now. */
@@ -79,20 +81,26 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
     if (ready) void sync();
   }, [ready, sync]);
 
-  const setDone = useCallback(
-    (eventId: string, done: boolean) => {
+  /** `occurrences` is [""] for an item as a whole. */
+  const set = useCallback(
+    (eventId: string, occurrences: string[], done: boolean) => {
       const { file } = latestRef.current;
+      let failure: string | null = null;
       try {
-        applyChanges(file, [addChange(session, file, { item: itemKey(eventId), state: done ? "done" : "none" })]);
+        for (const occurrence of occurrences) {
+          const what = { item: itemKey(eventId), occurrence, state: done ? "done" : "none" } as const;
+          applyChanges(file, [addChange(session, file, what)]);
+        }
       } catch (err) {
-        return err instanceof Error ? err.message : String(err);
+        failure = err instanceof Error ? err.message : String(err);
       }
       show({ file });
       void sync();
-      return null;
+      return failure;
     },
     [session, show, sync]
   );
+  const setDone = useCallback((eventId: string, done: boolean) => set(eventId, [""], done), [set]);
 
-  return { checkoffs, problem, setDone };
+  return { checkoffs, problem, setDone, setTicked: set };
 }

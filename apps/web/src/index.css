@@ -1090,6 +1090,145 @@ button[aria-disabled="true"]:not(.header-link) {
   min-width: 0;
 }
 
+.lists {
+  margin-block: 1.25rem;
+}
+
+.lists > h2,
+.list-panel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.lists > ul,
+.list-panel ul {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.lists > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lists > ul > li {
+  max-width: 100%;
+}
+
+.lists > ul button {
+  max-width: 100%;
+  padding: 0.45rem 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--text-muted);
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.lists-count {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.list-new,
+.list-actions,
+.list-said,
+.list-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.list-new {
+  max-width: 28rem;
+}
+
+.lists > .list-problem {
+  margin-block-end: 0.75rem;
+}
+
+.list-problem p,
+.list-problem ul {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-new input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.list-panel :is(h2, ul, p) {
+  margin: 0;
+}
+
+.list-panel li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.list-panel li > form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.list-panel li > label {
+  display: flex;
+  flex: 1 1 9rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.list-panel .header-link {
+  min-width: 2.5rem;
+}
+
+.list-panel li input[type="checkbox"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+
+.list-entry-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.is-ticked .list-entry-text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.list-actions [aria-disabled="true"].header-link {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
 .task-list-title {
   flex: 1 1 6rem;
   min-width: 0;
