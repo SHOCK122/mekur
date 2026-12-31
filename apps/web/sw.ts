@@ -21,7 +21,8 @@ interface PushPayload {
 }
 
 self.addEventListener("push", (event) => {
-  let payload: PushPayload = { title: "Schedule App", body: "You have a new notification." };
+  // The same text as the server sends (services/notificationService.ts).
+  let payload: PushPayload = { title: "mekur", body: "You have something new in mekur." };
   try {
     if (event.data) payload = event.data.json();
   } catch {

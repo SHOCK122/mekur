@@ -14,6 +14,8 @@ import {
 } from "../lib/stateFileSync.js";
 
 export interface CheckoffsState {
+  /** As last read. For what is done, ask the two below. */
+  checkoffs: Checkoffs;
   /** Whether an item, or an occurrence of it, is done. */
   isDone: DoneLookup;
   isChecked: (what: Checkable) => boolean;
@@ -23,6 +25,8 @@ export interface CheckoffsState {
   /** Checks something off, or undoes that. It counts at once, and is saved in
    * the background. Returns why it couldn't, or null. */
   setDone: (what: Checkable, done: boolean) => string | null;
+  /** The same for entries of a list. */
+  setTicked: (listId: string, entryIds: string[], ticked: boolean) => string | null;
 }
 
 /** Whether it only failed for now. */
@@ -102,25 +106,36 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
     if (ready) void sync();
   }, [ready, sync]);
 
-  const setDone = useCallback(
-    ({ eventId, occurrence }: Checkable, done: boolean) => {
+  /** `occurrences` is [""] for an item as a whole. */
+  const set = useCallback(
+    (eventId: string, occurrences: string[], done: boolean) => {
       const { file } = latestRef.current;
+      let failure: string | null = null;
       try {
-        applyChanges(file, [addChange(session, file, { item: itemKey(eventId), occurrence, state: done ? "done" : "none" })]);
+        for (const occurrence of occurrences) {
+          const what = { item: itemKey(eventId), occurrence, state: done ? "done" : "none" } as const;
+          applyChanges(file, [addChange(session, file, what)]);
+        }
       } catch (err) {
-        return err instanceof Error ? err.message : String(err);
+        failure = err instanceof Error ? err.message : String(err);
       }
       show({ file });
       void sync();
-      return null;
+      return failure;
     },
     [session, show, sync]
   );
+  const setDone = useCallback(
+    ({ eventId, occurrence }: Checkable, done: boolean) => set(eventId, [occurrence], done),
+    [set]
+  );
 
   return {
+    checkoffs,
     isDone: useMemo(() => doneLookup(checkoffs, need), [checkoffs, need]),
     isChecked: useCallback((what) => isChecked(checkoffs, what), [checkoffs]),
     problem,
     setDone,
+    setTicked: set,
   };
 }

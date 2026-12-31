@@ -47,6 +47,12 @@ describe("EncryptedEnvelopeSchema", () => {
 describe("EventContentSchema", () => {
   it("needs no start, but whatever belongs to one does", () => {
     const goal = { title: "Learn Spanish" };
+    for (const deadline of ["2027-01-14", "2027-01-14T16:00:00.000Z"]) {
+      expect(EventContentSchema.parse({ ...goal, deadline })).toEqual({ ...goal, deadline });
+    }
+    for (const deadline of ["2027-02-30", "14 January", ""]) {
+      expect(EventContentSchema.safeParse({ ...goal, deadline }).success, deadline).toBe(false);
+    }
     expect(EventContentSchema.parse(goal)).toEqual(goal);
     expect(EventContentSchema.safeParse({ ...goal, important: true, continuous: false }).success).toBe(true);
     const at = "2027-01-05T09:00:00.000Z";

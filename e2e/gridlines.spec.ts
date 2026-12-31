@@ -32,10 +32,14 @@ test("gridlines follow the zoom, stay behind the events and never take input", a
     await expect(page.locator(".timeline-scale")).toHaveText("1 week");
     const frames = await page.evaluate(async () => {
       const element = document.querySelector(".timeline-viewport")!;
+      const lines = () => document.querySelector(".timeline-canvas .timeline-grid")!.innerHTML;
       const seen: Record<string, number>[] = [];
       for (let i = 0; i < 260; i++) {
+        const drawn = lines();
         element.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, bubbles: true, cancelable: true }));
-        await new Promise((r) => requestAnimationFrame(r));
+        // Until this step is drawn. A busy computer takes longer, and two
+        // steps in one frame would rightly change the lines twice as much.
+        for (let n = 0; n < 60 && lines() === drawn; n++) await new Promise((r) => requestAnimationFrame(r));
         const now: Record<string, number> = {};
         document.querySelectorAll<SVGPathElement>(".timeline-canvas .timeline-grid path").forEach((path) => {
           now[path.dataset.level!] = Number(path.getAttribute("opacity"));

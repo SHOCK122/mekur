@@ -21,6 +21,8 @@ interface AppHeaderProps {
   onEventsChanged: () => void;
 }
 
+const under = (count = 0) => (count === 0 ? "" : count === 1 ? " and 1 item under it" : ` and ${count} items under it`);
+
 /** Who an invitation is from, as this person should see it. A saved
  * connection's name wins over whatever name the sender put in the invite:
  * the key is verified, the name in the invite is only self-described. */
@@ -52,9 +54,12 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     }
   }
 
-  async function refreshInvitations() {
+  /** Reads the inbox once more if messages that are deleted now may have kept
+   * older ones out of view. Not more often: the rest is for the next time,
+   * or it would be too many requests at once. */
+  async function refreshInvitations(again = true) {
     try {
-      const { invitations: found, unreadable } = await readInbox(session);
+      const { invitations: found, unreadable, full } = await readInbox(session);
       // Blocking is enforced here, on the device: the server can't filter
       // without learning who contacts whom.
       const blocked = found.filter(
@@ -64,9 +69,10 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
       // Delete what will never be shown. Hidden messages still count toward
       // the server's inbox cap, so leaving them would let a blocked sender
       // (or garbage) push real invitations out of view.
-      await Promise.allSettled(
-        [...unreadable, ...blocked.map((i) => i.messageId)].map((id) => dismissInvitation(session, id))
-      );
+      if (!again) return;
+      const gone = [...unreadable, ...blocked.map((i) => i.messageId)];
+      const results = await Promise.allSettled(gone.map((id) => dismissInvitation(session, id)));
+      if (full && results.some((r) => r.status === "fulfilled")) await refreshInvitations(false);
     } catch {
       // Inbox unavailable (offline, most likely) -- not worth an alarm.
     }
@@ -242,7 +248,7 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
             {invitations.map((invitation) => (
               <li key={invitation.messageId} className="invitation">
                 {invitation.payload ? (
-                  <span>{senderLabel(session, invitation)} invited you to an event</span>
+                  <span>{senderLabel(session, invitation)} invited you to an event{under(invitation.payload.nested?.length)}</span>
                 ) : (
                   <span>
                     {senderLabel(session, invitation)} invited you to something this version of the app can&rsquo;t

@@ -20,12 +20,20 @@ export interface NotificationServiceOptions {
   vapidSubject: string;
 }
 
+/** The only text there is, whatever happened (docs/plans/checkoffs.md). The
+ * service worker has the same one, for a push that it can't read. */
+export const NEUTRAL_NOTIFICATION: NotificationPayload = {
+  title: "mekur",
+  body: "You have something new in mekur.",
+};
+
 /**
  * Sends Web Push notifications. Payloads must stay generic -- the server
  * never has access to event titles/content (they're end-to-end encrypted),
- * so a notification can say "Someone shared an event with you" but
- * never the event's actual title. This is a natural consequence of the
- * encryption model, not an extra restriction bolted on here.
+ * so a notification can never have the event's actual title. This is a
+ * natural consequence of the encryption model, not an extra restriction
+ * bolted on here. It doesn't say what kind of message it is about either:
+ * the server can't tell, and other people may see the screen.
  */
 export function createNotificationService(
   pushSubscriptions: PushSubscriptionRepository,

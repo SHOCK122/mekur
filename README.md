@@ -33,6 +33,16 @@ planner in one, private without making a fuss about it. See
   change its times, drag it away from the base to raise its priority.
 - **Today's list** — what is on today, in time order, beside the timeline
   or above it on a phone.
+- **Deadlines** — a day, or a day and a time. Something with only a
+  deadline is on the timeline when it is due.
+- **Tags** — *work*, *life*, *birthdays* and your own, as many per item as
+  you like. Only you see them, unless you share an item's tags with everyone
+  who has it. Show or hide each in one tap.
+- **Items under other items** — "Brush teeth" under "Wake up", in your own
+  order, folded or not. An invitation can bring them along.
+- **Lists** — groceries, books to read, anything. Add entries one after
+  another, tick them, clear what is ticked. A list can be shared like an
+  event.
 - **Encrypted events** — title, times, location, notes and recurrence are
   encrypted on your device with a per-event key. The server stores
   ciphertext and never learns which events are yours.
@@ -48,8 +58,8 @@ planner in one, private without making a fuss about it. See
   them. Connections and blocks stay on your device.
 - **Works offline for reading** — the app shell and your last-synced
   schedule load with no network. Offline *editing* is on the roadmap.
-- **Push notifications** — optional, deliberately generic ("Someone shared
-  an event with you"): the server can't read your events, so it can't
+- **Push notifications** — optional, deliberately generic ("You have
+  something new in mekur."): the server can't read your events, so it can't
   leak them.
 - **Agent-friendly API** — API keys for programmatic clients; the REST
   surface is documented via OpenAPI at `GET /api/openapi.json`.

@@ -60,7 +60,7 @@ const viewOnly = () =>
 
 const list = () => within(screen.getByRole("region", { name: /^Today/ }));
 const box = (title: string) => list().getByRole("checkbox", { name: `Done: ${title}` });
-const row = (title: string) => list().getByRole("button", { name: new RegExp(`${title}$`) });
+const row = (title: string) => list().getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}$`) });
 const note = () => list().getByRole("status");
 const doneToggle = () => list().queryByRole("button", { name: /Done \(/ });
 const doneList = () => within(list().getByRole("list", { name: "Done" }));
