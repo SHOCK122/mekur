@@ -728,6 +728,138 @@ button[aria-disabled="true"]:not(.header-link) {
   color: var(--text-muted);
 }
 
+.task-list-tags {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+}
+
+.tag {
+  max-width: 100%;
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.manage-tags {
+  margin-bottom: 0.5rem;
+}
+
+.tag-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tag-picker legend {
+  margin-bottom: 0.3rem;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.tag-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  max-height: 10rem;
+  margin-bottom: 0.5rem;
+  overflow-y: auto;
+}
+
+.tag-choices label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  min-height: 24px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.tag-choices span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-choices input {
+  flex: none;
+}
+
+.tag-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tag-new input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+/* Less than the button that saves. */
+.tag-new button {
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid currentColor;
+}
+
+.tag-new button:hover {
+  background: var(--bg);
+}
+
+.tag-manager h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.tag-manager > p {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.tag-manager ul {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-manager li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tag-manager-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-manager li form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.tag-manager li input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
 .task-list-title {
   flex: 1 1 6rem;
   min-width: 0;

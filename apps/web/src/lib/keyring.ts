@@ -8,6 +8,7 @@ import {
   type ItemDetails,
   type TagDefinition,
 } from "./itemDetails.js";
+import { DEFAULT_TAGS, nameProblem, tidyName, withTagChange, withTags, type TagChange } from "./tags.js";
 import { isForEvent, type HasItemKind } from "./itemKind.js";
 import type { Session } from "./session.js";
 
@@ -160,15 +161,20 @@ export interface EntryChecks {
  * Adds an event. For one already held, what works is never replaced: the
  * new values fill in what is missing, and replace only what `checks` says
  * no longer works. Without `checks`, everything held is taken to work.
+ * `tags` are for one that is new here, saved in the same write.
  */
 export async function addKeyringEntry(
   session: Session,
   entry: Omit<KeyringEntry, "addedAt">,
-  checks?: EntryChecks
+  checks?: EntryChecks,
+  tags?: TagChange
 ): Promise<void> {
   await mutateKeyring(session, async (entries) => {
     const existing = entries.find((e) => isEntryFor(e, entry.eventId));
-    if (!existing) return [...entries, { ...entry, addedAt: new Date().toISOString() }];
+    if (!existing) {
+      const added = [...entries, { ...entry, addedAt: new Date().toISOString() }];
+      return tags ? withItemTags(added, entry.eventId, tags) : added;
+    }
 
     const merged = { ...existing };
     if (checks) {
@@ -209,19 +215,27 @@ export async function changeItemDetails(
   eventId: string,
   change: (details: ItemDetails) => ItemDetails
 ): Promise<void> {
-  await mutateKeyring(session, (entries) => {
-    if (!entries.some((e) => isEntryFor(e, eventId))) throw new Error("This event is no longer on your schedule.");
-    return entries.map((entry) => {
-      if (!isEntryFor(entry, eventId)) return entry;
-      const { details: stored, ...rest } = entry;
-      const details = changedDetails(stored, change);
-      return details === undefined ? rest : { ...rest, details };
-    });
-  });
+  await mutateKeyring(session, (entries) => withDetails(entries, eventId, change));
 }
 
-export function tagsIn(keyring: Keyring): TagDefinition[] {
-  return readTags((keyring.entries as unknown[]).find(isTagsEntry)?.tags);
+function withDetails(
+  entries: KeyringEntry[],
+  eventId: string,
+  change: (details: ItemDetails) => ItemDetails
+): KeyringEntry[] {
+  if (!entries.some((e) => isEntryFor(e, eventId))) throw new Error("This event is no longer on your schedule.");
+  return entries.map((entry) => (isEntryFor(entry, eventId) ? withChangedDetails(entry, change) : entry));
+}
+
+function withChangedDetails(entry: KeyringEntry, change: (details: ItemDetails) => ItemDetails): KeyringEntry {
+  const { details: stored, ...rest } = entry;
+  const details = changedDetails(stored, change);
+  return details === undefined ? rest : { ...rest, details };
+}
+
+export function tagsIn(keyring: Pick<Keyring, "entries">): TagDefinition[] {
+  const entry = (keyring.entries as unknown[]).find(isTagsEntry);
+  return entry ? readTags(entry.tags) : [...DEFAULT_TAGS];
 }
 
 /** Changes the person's tags. As with changeItemDetails, `change` may run
@@ -230,12 +244,56 @@ export async function changeTags(
   session: Session,
   change: (tags: TagDefinition[]) => TagDefinition[]
 ): Promise<void> {
-  await mutateKeyring(session, (entries) => {
-    const existing = (entries as unknown[]).find(isTagsEntry);
-    const before = existing ?? { itemKind: TAGS_KIND, eventId: TAGS_KIND, tags: [] };
-    const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
-    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  await mutateKeyring(session, (entries) => withChangedTags(entries, change));
+}
+
+function withChangedTags(entries: KeyringEntry[], change: (tags: TagDefinition[]) => TagDefinition[]): KeyringEntry[] {
+  const existing = (entries as unknown[]).find(isTagsEntry);
+  const before = existing ?? { itemKind: TAGS_KIND, eventId: TAGS_KIND, tags: DEFAULT_TAGS };
+  const next = { ...before, tags: changedTags(before.tags, change) } as unknown as KeyringEntry;
+  return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+}
+
+/** The item's tags changed, and the tags made that it needs. */
+function withItemTags(entries: KeyringEntry[], eventId: string, change: TagChange): KeyringEntry[] {
+  const next =
+    change.create.length > 0 ? withChangedTags(entries, (tags) => withTags(tags, change.create)) : entries;
+  return withDetails(next, eventId, (details) => withTagChange(details, change, tagsIn({ entries: next })));
+}
+
+/** Saves the tags of an item, and new ones along with it. */
+export async function changeItemTags(session: Session, eventId: string, change: TagChange): Promise<void> {
+  await mutateKeyring(session, (entries) => withItemTags(entries, eventId, change));
+}
+
+export async function addTag(session: Session, name: string): Promise<void> {
+  await changeTags(session, (tags) => {
+    const problem = nameProblem(name, tags);
+    if (problem) throw new Error(problem);
+    return withTags(tags, [name]);
   });
+}
+
+export async function renameTag(session: Session, id: string, name: string): Promise<void> {
+  await changeTags(session, (tags) => {
+    if (!tags.some((tag) => tag.id === id)) throw new Error("This tag was deleted on another device.");
+    const problem = nameProblem(name, tags, id);
+    if (problem) throw new Error(problem);
+    return tags.map((tag) => (tag.id === id ? { ...tag, name: tidyName(name) } : tag));
+  });
+}
+
+/** Deletes a tag, and takes it off every item. The items stay. */
+export async function deleteTag(session: Session, id: string): Promise<void> {
+  await mutateKeyring(session, (entries) =>
+    withChangedTags(entries, (tags) => tags.filter((tag) => tag.id !== id)).map((entry) =>
+      isForEvent(entry)
+        ? withChangedDetails(entry, (details) =>
+            details.tags?.includes(id) ? { ...details, tags: details.tags.filter((other) => other !== id) } : details
+          )
+        : entry
+    )
+  );
 }
 
 /** What it takes to read and change an item. */

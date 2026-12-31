@@ -7,6 +7,9 @@ import type { DecryptedEvent } from "../lib/events.js";
 import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
+import { TagPicker } from "./TagPicker.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
+import { draftChange, NO_TAGS, type TagChange } from "../lib/tags.js";
 import {
   activeOverrides,
   describeRecurrence,
@@ -33,6 +36,11 @@ interface EventEditPanelProps {
   /** Given only what was changed, and the event as the panel shows it: as it
    * was when it opened, with what was saved since. Resolves true once saved. */
   onSave: (changes: Partial<EventContent>, shown: DecryptedEvent) => Promise<boolean>;
+  /** The person's own tags. */
+  tags?: TagDefinition[];
+  /** Saves which of them this has. They aren't part of the event, so this
+   * needs no permission to edit it. */
+  onSaveTags?: (change: TagChange) => Promise<boolean>;
   /** Whether it is checked off. */
   done?: boolean;
   /** Checks it off, or undoes that. Returns why it couldn't, or null. */
@@ -51,6 +59,7 @@ interface EventEditPanelProps {
 }
 
 const ANIMATION_MS = 180;
+const NONE: TagDefinition[] = [];
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 const counted = (n: number, what: string) => `${n} ${what} date${n === 1 ? "" : "s"}`;
 
@@ -73,6 +82,8 @@ export function EventEditPanel({
   origin,
   occurrence,
   onSave,
+  tags = NONE,
+  onSaveTags = async () => true,
   done = false,
   onDone = () => null,
   onDelete,
@@ -112,6 +123,7 @@ export function EventEditPanel({
   const [initialDeadline] = useState(() => deadlineToInput(event.deadline));
   const [deadline, setDeadline] = useState(initialDeadline);
   const repeats = !noTime && recurrence !== undefined;
+  const [tagDraft, setTagDraft] = useState({ ...NO_TAGS, chosen: event.privateDetails?.tags ?? [] });
   // The moves that apply. Decrypted content is untrusted, and moves left
   // behind by a change to the series no longer apply: neither is shown,
   // and saving a move drops them.
@@ -199,6 +211,10 @@ export function EventEditPanel({
       await saveOccurrence(occurrence, occurrenceTimes);
       return;
     }
+    if (readOnly) {
+      if (await saveTags()) finish();
+      return;
+    }
     if (!title.trim()) {
       setError("Give the event a title.");
       return;
@@ -269,7 +285,24 @@ export function EventEditPanel({
     return { startTime: undefined, ...Object.fromEntries(has.map((field) => [field, undefined])) };
   }
 
+  /** Whether there was nothing to save, or it was saved. */
+  async function saveTags(): Promise<boolean> {
+    const chosen = draftChange(tagDraft, tags, opened.privateDetails?.tags);
+    if ("problem" in chosen) {
+      setError(chosen.problem);
+      return false;
+    }
+    if (!chosen.change) return true;
+    setBusy(true);
+    const saved = await onSaveTags(chosen.change);
+    setBusy(false);
+    return saved;
+  }
+
   async function saveChanges(changes: Partial<EventContent>) {
+    // First, because saving them again after the event couldn't be saved
+    // changes nothing.
+    if (!(await saveTags())) return;
     if (Object.keys(changes).length === 0) {
       finish();
       return;
@@ -511,6 +544,8 @@ export function EventEditPanel({
                 )}
           </fieldset>
 
+          {!onlyThisOne && <TagPicker tags={tags} value={tagDraft} onChange={setTagDraft} />}
+
           {moved.length > 0 && !noTime && (
             <section className="skipped-occurrences" aria-label="Moved occurrences">
               <h3>Moved</h3>
@@ -584,12 +619,10 @@ export function EventEditPanel({
           )}
 
           <div className="edit-actions">
-            {!readOnly && (
-              // aria-disabled: a natively disabled button loses focus.
-              <button type="submit" aria-disabled={busy}>
-                {busy ? "Saving…" : "Save"}
-              </button>
-            )}
+            {/* aria-disabled: a natively disabled button loses focus. */}
+            <button type="submit" aria-disabled={busy}>
+              {busy ? "Saving…" : readOnly ? "Save tags" : "Save"}
+            </button>
             <button type="button" className="header-link" onClick={requestClose}>
               {readOnly ? "Close" : "Cancel"}
             </button>

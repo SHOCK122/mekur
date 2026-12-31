@@ -66,7 +66,8 @@ events an account has. That is the one leak accepted by design.
 
 An event's entry can also hold `details`: how this person organises it (its
 tags and the item it is under). The names of the tags are in one entry of the
-kind `tags`. None of it is ever in an event, an invitation or a code
+kind `tags`, which isn't there until someone changes their tags: until then
+they have the default ones. None of it is ever in an event, an invitation or a code
 (`lib/itemDetails.ts`). Fields that a version doesn't know are written back,
 in the keyring and in each entry. But versions from before #137 write back
 only the entries, so **new things belong in an entry, never beside them**:

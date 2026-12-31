@@ -11,13 +11,18 @@ import {
 } from "../lib/events.js";
 import { ChangedElsewhereError } from "../lib/mergeChanges.js";
 import { onSessionEnded, SessionEndedError } from "../lib/http.js";
-import { loadEventCache, saveEventCache } from "../lib/eventCache.js";
+import { loadEventCache, loadTagCache, saveEventCache } from "../lib/eventCache.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
+import { addTag, changeItemTags, deleteTag, renameTag } from "../lib/keyring.js";
+import type { TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 
 export interface EventsState {
   events: DecryptedEvent[];
   /** Held, but can't be shown. Empty while offline. */
   unreadable: UnreadableEvent[];
+  /** The person's own tags. */
+  tags: TagDefinition[];
   loading: boolean;
   /** True when showing the last synced copy because the network failed. */
   offline: boolean;
@@ -28,7 +33,7 @@ export interface EventsState {
   clearError: () => void;
   refresh: () => Promise<void>;
   /** Resolves to the new event, or null (with `error` set). */
-  create: (content: EventContent) => Promise<DecryptedEvent | null>;
+  create: (content: EventContent, tags?: TagChange) => Promise<DecryptedEvent | null>;
   /** Applies changes to an event and saves it. Pass only the fields that
    * were changed: the others keep what is stored, which another device may
    * have changed. Resolves false (with `error` set) rather than throwing,
@@ -43,6 +48,13 @@ export interface EventsState {
   remove: (eventId: string) => Promise<boolean>;
   /** Removes from this account's schedule only. */
   leave: (eventId: string) => Promise<boolean>;
+  /** Changes which tags an event has. Needs no permission to edit it: they
+   * are the person's own. */
+  changeItemTags: (eventId: string, change: TagChange) => Promise<boolean>;
+  addTag: (name: string) => Promise<boolean>;
+  renameTag: (id: string, name: string) => Promise<boolean>;
+  /** Takes it off every event too. */
+  deleteTag: (id: string) => Promise<boolean>;
 }
 
 /**
@@ -54,6 +66,7 @@ export interface EventsState {
 export function useEvents(session: Session): EventsState {
   const [events, setEvents] = useState<DecryptedEvent[]>(() => loadEventCache(session.userId) ?? []);
   const [unreadable, setUnreadable] = useState<UnreadableEvent[]>([]);
+  const [tags, setTags] = useState<TagDefinition[]>(() => loadTagCache(session.userId));
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [sessionEnded, setSessionEnded] = useState(false);
@@ -87,6 +100,7 @@ export function useEvents(session: Session): EventsState {
       }
       setEvents(list.events);
       setUnreadable(list.unreadable);
+      setTags(list.tags);
       saveEventCache(session.userId, list.events, list.tags);
       setOffline(false);
     } catch (err) {
@@ -100,6 +114,7 @@ export function useEvents(session: Session): EventsState {
       const cached = loadEventCache(session.userId);
       if (cached) {
         setEvents(cached);
+        setTags(loadTagCache(session.userId));
         setUnreadable([]);
         setOffline(true);
       } else {
@@ -135,16 +150,17 @@ export function useEvents(session: Session): EventsState {
   return {
     events,
     unreadable,
+    tags,
     loading,
     offline,
     sessionEnded,
     error,
     clearError: () => setError(null),
     refresh,
-    create: async (content) => {
+    create: async (content, itemTags) => {
       let created: DecryptedEvent | null = null;
       await run(async () => {
-        created = await createEvent(session, content);
+        created = await createEvent(session, content, itemTags);
       }, "Could not create the event");
       return created;
     },
@@ -170,5 +186,10 @@ export function useEvents(session: Session): EventsState {
     },
     remove: (eventId) => run(() => deleteEvent(session, eventId), "Could not delete the event"),
     leave: (eventId) => run(() => leaveEvent(session, eventId), "Could not remove the event"),
+    changeItemTags: (eventId, change) =>
+      run(() => changeItemTags(session, eventId, change), "Could not save the tags"),
+    addTag: (name) => run(() => addTag(session, name), "Could not add the tag"),
+    renameTag: (id, name) => run(() => renameTag(session, id, name), "Could not rename the tag"),
+    deleteTag: (id) => run(() => deleteTag(session, id), "Could not delete the tag"),
   };
 }
