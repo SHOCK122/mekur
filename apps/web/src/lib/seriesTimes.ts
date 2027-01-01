@@ -1,5 +1,5 @@
-import type { OccurrenceOverride, RecurrenceRule } from "@schedule-app/shared";
-import { localTime, movedHistory, startingAgain, timeOf, type Place } from "./occurrenceKeys.js";
+import { parseLocalTime, type OccurrenceOverride, type RecurrenceRule } from "@schedule-app/shared";
+import { localTime, retimedHistory, startingAgain, timeOf, type Place } from "./occurrenceKeys.js";
 import {
   DAY_MS,
   atInstant,
@@ -70,8 +70,11 @@ export function movingOccurrence(event: SeriesFields, grabbed: Date, times: Time
   const moved = series && atInstant(series, grabbed)[0];
   if (!series || !moved) return null;
   const { recurrence, toRule } = moved;
-  const to = toRule(new Date(times.startTime)).getTime();
   const from = startOfDay(toRule(grabbed).getTime()) + timeOf(moved);
+  // A start that stays is the time itself, which a clock reads differently
+  // on a day that skips it.
+  const stays = Date.parse(times.startTime) === grabbed.getTime();
+  const to = stays ? from : toRule(new Date(times.startTime)).getTime();
   const days = (startOfDay(to) - startOfDay(from)) / DAY_MS;
   const everyDay = recurrence.freq === "DAILY" && recurrence.interval === 1 && !recurrence.byDay;
   return moveTime(event, series, {
@@ -85,16 +88,29 @@ export function movingOccurrence(event: SeriesFields, grabbed: Date, times: Time
   });
 }
 
+/** What was done to a series' extra times. */
+export interface TimeEdits {
+  /** Those changed, as stored, with their new time; null for a removed one. */
+  changed: Map<string, string | null>;
+  added: string[];
+}
+
 /**
- * The series when a new start is typed. As movingOccurrence, but another
- * date always moves all the times: it was typed on purpose. `recurrence` is
- * the rule as edited along with it.
+ * The series when a new start is typed, or its extra times are edited. As
+ * movingOccurrence, but another date always moves all the times: it was
+ * typed on purpose. `recurrence` is the rule as edited along with it.
  */
-export function movingStart(event: SeriesFields, times: Times, recurrence: RecurrenceRule): MovedSeries["fields"] | null {
+export function movingStart(
+  event: SeriesFields,
+  times: Times,
+  recurrence: RecurrenceRule,
+  edits?: TimeEdits
+): MovedSeries["fields"] | null {
   const series = event.recurrence && seriesRules(event.recurrence, new Date(event.startTime));
   if (!series) return null;
   const moved = series[0]!;
   const to = moved.toRule(new Date(times.startTime)).getTime();
+  const changed = new Map([...(edits?.changed ?? [])].map(([was, now]) => [parseLocalTime(was), now] as const));
   const result = moveTime(event, series, {
     moved,
     time: to - startOfDay(to),
@@ -103,6 +119,14 @@ export function movingStart(event: SeriesFields, times: Times, recurrence: Recur
     times,
     ruleFrom: () => recurrence,
     grabbedDay: startOfDay(to),
+    retimed: new Map(
+      series.slice(1).flatMap((one) => {
+        const now = changed.get(timeOf(one));
+        return now === undefined ? [] : [[one, parseLocalTime(now)] as const];
+      })
+    ),
+    untilTyped: true,
+    added: edits?.added.flatMap((time) => parseLocalTime(time) ?? []),
   });
   return result.fields;
 }
@@ -122,11 +146,20 @@ interface TimeMove {
   ruleFrom: (start: Date) => RecurrenceRule;
   /** The day the moved occurrence goes to. */
   grabbedDay: number;
+  /** Other times that change as well, on their own days; null removes one. */
+  retimed?: Map<SeriesRule, number | null>;
+  /** New times of day. */
+  added?: number[];
+  /** Whether the end of the repeat was chosen along with this, and so isn't
+   * moved: the panel says so if nothing is left. */
+  untilTyped?: boolean;
 }
 
 /** One of the times, before and after. */
 interface Stream {
   before: SeriesRule;
+  /** Whether its time of day changes. */
+  changed: boolean;
   time: number;
   /** How many days later its occurrences are. */
   days: number;
@@ -139,24 +172,35 @@ interface Stream {
 function moveTime(event: SeriesFields, series: SeriesRule[], move: TimeMove): MovedSeries {
   const own = series[0]!;
   const { recurrence, fromRule } = own;
+  const goesTo = (one: SeriesRule) => (one === move.moved ? move.time : (move.retimed?.get(one) ?? timeOf(one)));
+  const changes = (one: SeriesRule) => goesTo(one) !== timeOf(one);
   // Times that read the same are the same: a drag is finer than a minute.
+  // The ones that stay come first, and the others join them.
   const minute = (ms: number) => Math.floor(ms / 60_000);
-  const met = series.find((one) => one !== move.moved && minute(timeOf(one)) === minute(move.time));
-  const time = met ? timeOf(met) : move.time;
+  const kept = series.filter((one) => move.retimed?.get(one) !== null);
+  const newTimes = new Map<SeriesRule, number>();
+  for (const one of [...kept].sort((a, b) => Number(changes(a)) - Number(changes(b)))) {
+    const met = changes(one) ? [...newTimes.values()].find((at) => minute(at) === minute(goesTo(one))) : undefined;
+    newTimes.set(one, met ?? goesTo(one));
+  }
+  const time = newTimes.get(move.moved)!;
 
-  const streams = series.map((before): Stream => {
+  const streams = kept.map((before): Stream => {
     const isMoved = before === move.moved;
     const apart = move.alone && isMoved ? move.days : 0;
     return {
       before,
-      time: isMoved ? time : timeOf(before),
+      changed: changes(before),
+      time: newTimes.get(before)!,
       days: move.alone && !isMoved ? 0 : move.days,
       first: (timeOf(before) < timeOf(own) ? 1 : 0) + apart,
       last: (recurrence.count ?? Infinity) - 1 + apart,
     };
   });
+  /** How many days later all the times go. */
+  const common = move.alone ? 0 : move.days;
   /** The day of the series' first occurrence, if all the times moved. */
-  const base = startOfDay(own.dtstart.getTime()) + (move.alone ? 0 : move.days * DAY_MS);
+  const base = startOfDay(own.dtstart.getTime()) + common * DAY_MS;
   const slot = (day: number, at: number) => base + day * DAY_MS + at;
 
   const wallStart = Math.min(...streams.map((one) => slot(one.first, one.time)));
@@ -165,7 +209,9 @@ function moveTime(event: SeriesFields, series: SeriesRule[], move: TimeMove): Mo
   const start = wallStart === own.dtstart.getTime() ? new Date(event.startTime) : fromRule(new Date(wallStart));
 
   const next: RecurrenceRule = { ...move.ruleFrom(start) };
-  const extra = [...new Set(streams.map((one) => one.time))].sort((a, b) => a - b).filter((at) => slot(firstDay, at) !== wallStart);
+  const all = new Set(streams.map((one) => one.time));
+  for (const at of move.added ?? []) if (![...all].some((other) => minute(other) === minute(at))) all.add(at);
+  const extra = [...all].sort((a, b) => a - b).filter((at) => slot(firstDay, at) !== wallStart);
   if (extra.length > 0) next.extraTimes = extra.map(localTime);
   else delete next.extraTimes;
   // The days its times now cover together.
@@ -174,12 +220,13 @@ function moveTime(event: SeriesFields, series: SeriesRule[], move: TimeMove): Mo
   const from = new Date(event.startTime);
   // With another repeat chosen as well, which occurrence each skip and move
   // was for is a guess. They are left as they are.
-  const { extraTimes: _before, count: _countBefore, ...ruleBefore } = event.recurrence!;
-  const { extraTimes: _after, count: _countAfter, ...ruleAfter } = next;
+  // When it ends doesn't matter to that.
+  const { extraTimes: _before, count: _countBefore, until: _untilBefore, ...ruleBefore } = event.recurrence!;
+  const { extraTimes: _after, count: _countAfter, until: _untilAfter, ...ruleAfter } = next;
   const follows = followsStart(ruleBefore, from, ruleAfter, start);
   const newSeries = seriesRules(next, start);
   const exceptions =
-    follows && newSeries ? movedExceptions(event, series, newSeries, streams, { slot, firstDay, lastDay, moved: move.moved }) : {};
+    follows && newSeries ? movedExceptions(event, series, newSeries, streams, { slot, firstDay, lastDay }) : {};
 
   const { startTime, endTime } = event;
   const durationMs = move.times.endTime ? Date.parse(move.times.endTime) - Date.parse(move.times.startTime) : null;
@@ -190,18 +237,24 @@ function moveTime(event: SeriesFields, series: SeriesRule[], move: TimeMove): Mo
     endTime: endTime && newEnd && Date.parse(endTime) === Date.parse(newEnd) ? endTime : newEnd,
     ...exceptions,
   };
-  const rule = untilFirst({ ...event, ...result, recurrence: next }, next);
+  const rule = move.untilTyped ? next : untilFirst({ ...event, ...result, recurrence: next }, next);
   const fields = { ...result, recurrence: sameRule(rule, event.recurrence!) ? event.recurrence : rule };
-  // What was checked off goes along, each with its own time of day. Two times
-  // that became one can't both, so a new history starts.
+  // What was checked off goes along, each with its own time of day. Of times
+  // that became one only the first can.
+  const taken = new Set<number>();
+  const renamed = [...streams]
+    .sort((a, b) => Number(a.changed) - Number(b.changed))
+    .map((one) => {
+      const joins = taken.has(one.time);
+      taken.add(one.time);
+      return { from: localTime(timeOf(one.before)), to: joins ? null : localTime(one.time), days: one.days - common };
+    });
+  for (const one of series) if (!kept.includes(one)) renamed.push({ from: localTime(timeOf(one)), to: null, days: 0 });
+  const after = { ...event, ...fields };
   const history =
-    met || !follows || !newSeries
-      ? startingAgain(event, { ...event, ...fields }, new Date())
-      : movedHistory(event, movedBy(event, own, newSeries[0]!, move.alone ? 0 : move.days), { ...event, ...fields }, {
-          from: localTime(timeOf(move.moved)),
-          to: localTime(time),
-          days: move.alone ? move.days : 0,
-        });
+    !follows || !newSeries
+      ? startingAgain(event, after, new Date())
+      : retimedHistory(event, movedBy(event, own, newSeries[0]!, common), after, renamed, all.size > taken.size, new Date());
   return {
     fields: { ...fields, ...(history !== event.history && { history }) },
     landed: fromRule(new Date(move.grabbedDay + time)),
@@ -239,23 +292,30 @@ function alone(series: SeriesRule, wallStart: number): SeriesRule {
  * The series' skips and moves, each with the occurrence it was for. They
  * belong to one time of day and follow that one.
  *
- * Where two times became one, an occurrence is skipped only if both were, so
- * that nothing disappears from the schedule. If one was moved, the time that
- * was already there decides, unless its occurrence was skipped.
+ * Where times became one, an occurrence is skipped only if all of them were,
+ * so that nothing disappears from the schedule. If one was moved, the time
+ * that was already there decides, unless its occurrence was skipped.
  */
 function movedExceptions(
   event: SeriesFields,
   series: SeriesRule[],
   newSeries: SeriesRule[],
   streams: Stream[],
-  days: { slot: (day: number, at: number) => number; firstDay: number; lastDay: number; moved: SeriesRule }
+  days: { slot: (day: number, at: number) => number; firstDay: number; lastDay: number }
 ): Exceptions {
   const { fromRule } = series[0]!;
   const skips = event.skippedOccurrences ?? [];
   const moves = event.occurrenceOverrides ?? [];
+  // Asked for every time of day, about each of what can be thousands.
+  const known = new Map<string, SeriesRule[]>();
   const owners = (iso: string) => {
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? [] : atInstant(series, date);
+    let found = known.get(iso);
+    if (!found) {
+      const date = new Date(iso);
+      found = Number.isNaN(date.getTime()) ? [] : atInstant(series, date);
+      known.set(iso, found);
+    }
+    return found;
   };
   const occurs = (time: number) => seriesOccursAt(newSeries, time, undefined);
   // For an occurrence the series doesn't have, or no longer: kept, unless it
@@ -308,19 +368,18 @@ function movedExceptions(
       absent.forEach(addAbsent);
       continue;
     }
-    // The one that was there first.
-    const [stayed, came] = sharing.sort((a, b) => Number(a.stream.before === days.moved) - Number(b.stream.before === days.moved)) as [
-      (typeof sharing)[number],
-      (typeof sharing)[number],
-    ];
+    // The one that was there first decides, unless it has no occurrence.
+    sharing.sort((a, b) => Number(a.stream.changed) - Number(b.stream.changed));
     const isOut = (one: Placed, time: number) => one.skipped.has(time) || one.absent.has(time);
-    for (const time of new Set([...stayed.skipped, ...stayed.absent, ...came.skipped, ...came.absent])) {
-      if (!isOut(stayed, time) || !isOut(came, time)) continue;
-      if (stayed.skipped.has(time) || came.skipped.has(time)) nextSkips.add(time);
+    for (const time of new Set(sharing.flatMap((one) => [...one.skipped, ...one.absent]))) {
+      if (!sharing.every((one) => isOut(one, time))) continue;
+      if (sharing.some((one) => one.skipped.has(time))) nextSkips.add(time);
       else addAbsent(time);
     }
-    for (const [time, move] of stayed.moved) if (!isOut(stayed, time)) nextMoves.push(move);
-    for (const [time, move] of came.moved) if (isOut(stayed, time) && !isOut(came, time)) nextMoves.push(move);
+    for (const time of new Set(sharing.flatMap((one) => [...one.moved.keys()]))) {
+      const move = sharing.find((one) => !isOut(one, time))?.moved.get(time);
+      if (move) nextMoves.push(move);
+    }
   }
 
   const result: Exceptions = {};

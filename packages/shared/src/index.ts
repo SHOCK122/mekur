@@ -198,8 +198,10 @@ export const OccurrenceOverrideSchema = z
   });
 export type OccurrenceOverride = z.infer<typeof OccurrenceOverrideSchema>;
 
-/** What a clock in `timeZone` reads at `instant`, in ms since midnight. */
-function localTimeAt(instant: Date, timeZone: string): number {
+/** What a clock in `timeZone` reads at `instant`, in ms since midnight, or
+ * null when either can't be used. */
+function localTimeAt(instant: Date, timeZone: string): number | null {
+  if (Number.isNaN(instant.getTime()) || !isValidTimeZone(timeZone)) return null;
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
@@ -352,6 +354,8 @@ export const EventContentSchema = z
     ({ startTime, recurrence }) => {
       if (!startTime || !recurrence?.extraTimes || !recurrence.tzid) return true;
       const start = localTimeAt(new Date(startTime), recurrence.tzid);
+      // What is wrong then is reported where it is.
+      if (start === null) return true;
       return !recurrence.extraTimes.some((time) => parseLocalTime(time) === start);
     },
     { message: "the start's own time can't be an extra time", path: ["recurrence", "extraTimes"] }

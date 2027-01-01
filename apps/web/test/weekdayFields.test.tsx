@@ -19,8 +19,8 @@ const chosen = () =>
     .filter((box) => box.checked)
     .map((box) => box.getAttribute("aria-label"));
 
-/** After the one about having no time. */
-const repeatStatus = () => screen.getAllByRole("status")[1]!;
+/** After the one about having no time, and the one about more times. */
+const repeatStatus = () => screen.getAllByRole("status")[2]!;
 
 function newEvent(start: string, end = "") {
   const onCreate = vi.fn().mockResolvedValue(true);

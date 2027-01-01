@@ -650,9 +650,8 @@ worth of dead code and fixes what the model switch broke.
         the same week (Monday to Sunday) once moved, the days after the
         week's end land in the series' next weeks, not where they were
         dropped. A rule can't say otherwise without its own week start.
-- [x] **Several times a day for one item** (#98): the data and how it
-      behaves. The editor and the descriptions are #101, so for now nothing
-      in the app adds a time.
+- [x] **Several times a day for one item** (#98, and #101 for the editor
+      and the descriptions).
       - `extraTimes` in the repeat rule holds up to 11 local times besides
         the start's, for daily to yearly repeats. It needs `tzid`. An entry
         that can't be used is dropped when read, and the rest still work.
@@ -678,9 +677,25 @@ worth of dead code and fixes what the model switch broke.
         only if both were; of two moved ones, the time already there wins.
       - A change to the times isn't merged with one another device made to
         the same series: it asks to look again and repeat it.
-      - Known limitation: the arrow keys start on the first occurrence in
-        view, so to move the evening one the view has to be moved past the
-        morning. #101 adds a field for each time.
+      - An end date stays where it is. So moving a time past midnight can
+        drop the last occurrence, or add one at the end.
+      - The repeat editor has a field for each extra time ("Also at"), for
+        daily to yearly repeats (`lib/timeDrafts.ts`). It remembers which
+        stored time a field was for, so a changed time keeps its skips and
+        moves, and a removed one's go. A time that is there already is
+        explained and saved once. Hours and minutes drop the extra times.
+      - The fields are also the keyboard's way to do what dragging does: the
+        arrow keys start on the first occurrence in view, so to move the
+        evening one with them, the view has to be moved past the morning.
+      - An extra time changed to before the start's becomes the start, as
+        when it is dragged there. A new one before it begins the next day
+        that the repeat falls on.
+      - Descriptions name the times in order: "every day at 7:30 AM and
+        9:15 PM", with the time zone if it isn't this device's. So does the
+        editor.
+      - Known limitation: if the unit, the interval or the weekdays are
+        changed in the same save, skips and moves don't follow a changed
+        time, as they don't follow a changed start.
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on

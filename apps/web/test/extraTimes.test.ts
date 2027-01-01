@@ -227,6 +227,14 @@ describe("moving one of several times", () => {
     expect(earlier).toEqual({ ...teeth, endTime: ny("2027-06-07T07:45"), recurrence: daily(["21:05"]), history: history("21:05", "21:15") });
   });
 
+  it("leaves the start's time when only the end changes, on a day the clocks skip it", () => {
+    const night = { ...teeth, startTime: ny("2027-03-10T02:30"), endTime: ny("2027-03-10T02:40") };
+    // 02:30 is 03:30 on the 14th.
+    const grabbed = ny("2027-03-14T03:30");
+    const longer = applyTimelineChange(night, { startTime: grabbed, endTime: ny("2027-03-14T04:00"), grabbed }, null);
+    expect(longer).toEqual({ ...night, endTime: ny("2027-03-10T03:00") });
+  });
+
   it("does nothing for an occurrence the series doesn't have", () => {
     expect(applyTimelineChange(teeth, { startTime: ny("2027-06-10T21:45"), grabbed: ny("2027-06-10T12:00") }, null)).toBe(teeth);
   });
@@ -325,8 +333,10 @@ describe("random moves", () => {
       const kind = int(0, 3);
       const more: Partial<RecurrenceRule> =
         kind < 2 ? {} : kind === 2 ? { interval: 2 } : { freq: "WEEKLY", byDay: ["MO", "TH"] };
-      if (random() < 0.4) more.count = int(1, 6);
       const start = Date.UTC(2027, 5, 7) + own!;
+      const ends = random();
+      if (ends < 0.4) more.count = int(1, 6);
+      else if (ends < 0.7) more.until = ny(`${text(start + int(0, 12) * DAY).slice(0, 10)}T23:59:59`);
       const event: SeriesFields = { startTime: ny(text(start)), recurrence: daily(extra.map(clock), more) };
       const window = [new Date(ny("2027-05-20T00:00")), new Date(ny("2027-07-10T00:00"))] as const;
       const every = expandOccurrences(event, ...window).map((o) => o.start.toISOString());
@@ -337,11 +347,16 @@ describe("random moves", () => {
       const to = from + int(-130, 130) * 900_000;
       const days = Math.floor(to / DAY) - Math.floor(from / DAY);
       const alone = kind < 2 && Math.abs(to - from) < DAY;
-      const visible = expandOccurrences(event, ...window).map((o) => wall(o.start));
+      // An end date stays where it is, so a move can carry the last one past
+      // it, or bring in the one that came after it.
+      const endless = { ...event, recurrence: { ...event.recurrence!, until: undefined } };
+      const visible = expandOccurrences(endless, ...window).map((o) => wall(o.start));
       const expected = new Set(
         visible.map((at) => (at % DAY === from % DAY ? at + (to - from) : alone ? at : at + days * DAY)).map(text)
       );
       const moved = movingOccurrence(event, new Date(grabbed), { startTime: ny(text(to)) })!;
+      const until = moved.fields.recurrence!.until;
+      if (until) for (const one of expected) if (Date.parse(ny(one)) > Date.parse(until)) expected.delete(one);
       const actual = new Set(shown({ ...event, ...moved.fields }, "2027-05-20T00:00", "2027-07-10T00:00"));
       // What moves across the window's edges is only in one of them.
       const inside = (at: string) => at > "2027-05-25" && at < "2027-07-05";

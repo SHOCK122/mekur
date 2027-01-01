@@ -24,7 +24,7 @@ import {
   withoutOverride,
   withoutSkippedOccurrence,
 } from "../lib/recurrence.js";
-import { hasExtraTimes, movingStart, timesPerDay } from "../lib/seriesTimes.js";
+import { editedTimes, startClock, startMeetsTime, timeDrafts } from "../lib/timeDrafts.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface EventEditPanelProps {
@@ -125,6 +125,8 @@ export function EventEditPanel({
   // With no end an item is a moment unless it is continuous.
   const [continuous, setContinuous] = useState(Boolean(event.continuous));
   const [recurrence, setRecurrence] = useState<RecurrenceRule | undefined>(event.recurrence);
+  // Its times of day besides the start's.
+  const [times, setTimes] = useState(() => timeDrafts(event));
   const [initialDeadline] = useState(() => deadlineToInput(event.deadline));
   const [deadline, setDeadline] = useState(initialDeadline);
   const repeats = !noTime && recurrence !== undefined;
@@ -173,15 +175,8 @@ export function EventEditPanel({
   };
   const typedStart = startDate?.toISOString();
   const startsAt = typedStart && onChosenDay({ startTime: typedStart }).startTime;
-  /** The whole series, when a new start is typed for one with several times
-   * of day: that moves only the start's time, or all of them to another day,
-   * and another time may have to become the start. */
-  const withNewStart = (times: { startTime: string; endTime?: string }) =>
-    start !== initialStart && timed && recurrence?.extraTimes && hasExtraTimes(timed)
-      ? movingStart(timed, times, recurrence)
-      : null;
-  const newTimes = startsAt ? withNewStart({ startTime: startsAt }) : null;
-  const meetsOther = timed && newTimes !== null && timesPerDay({ ...timed, ...newTimes }) < timesPerDay(timed);
+  const meetsOther =
+    start !== initialStart && startDate && recurrence && startMeetsTime(times, startClock(recurrence, startDate));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Drives both the opening and closing animation; closing waits for it to
@@ -257,7 +252,10 @@ export function EventEditPanel({
       : { startTime: undefined, endTime: typedEndTime };
     // Skips and moves follow a moved start, and a repeat that gains its
     // time zone, where the rule allows it.
-    const series = startTime ? withNewStart({ startTime, endTime }) : null;
+    const series =
+      startTime && recurrence
+        ? editedTimes(timed ?? { startTime }, { startTime, endTime }, recurrence, times, start !== initialStart)
+        : null;
     const nextRecurrence = series ? series.recurrence : recurrence;
     const repeatChanged = JSON.stringify(nextRecurrence) !== JSON.stringify(opened.recurrence);
     const { startTime: seriesStart = startTime, endTime: seriesEnd = endTime, recurrence: _rule, ...carried } = series ?? {};
@@ -279,11 +277,13 @@ export function EventEditPanel({
     // longer applies and is dropped. Clearing the repeat makes it a
     // one-off.
     const changes = changedApartFromTimes();
-    if (start !== initialStart) {
+    if (series) {
+      // Another time of day can have become the start.
+      if (seriesStart !== opened.startTime) changes.startTime = seriesStart;
+      if (seriesEnd !== opened.endTime) changes.endTime = seriesEnd;
+    } else if (start !== initialStart) {
       changes.startTime = seriesStart;
-      if (series) {
-        if (seriesEnd !== opened.endTime) changes.endTime = seriesEnd;
-      } else if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
+      if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
     } else if (end !== initialEnd) {
       // If new days move the start, that wasn't typed here. Saving moves the
       // times that are stored by then (see mergeChanges).
@@ -506,7 +506,7 @@ export function EventEditPanel({
                   <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
                 </label>
                 {/* There before it has anything to say, so that it is announced. */}
-                {timed && hasExtraTimes(timed) && (
+                {times.length > 0 && (
                   <div role="status" className="field-hint">
                     {meetsOther && <p>It already repeats at this time. The two become one.</p>}
                   </div>
@@ -562,7 +562,11 @@ export function EventEditPanel({
               !noTime && (
                 <RecurrenceFields
                   value={recurrence}
-                  onChange={setRecurrence}
+                  times={times}
+                  onChange={(next, nextTimes) => {
+                    setRecurrence(next);
+                    setTimes(nextTimes);
+                  }}
                   start={startDate}
                   movedStart={startsAt !== typedStart ? startsAt : undefined}
                   hasEnd={Boolean(end)}

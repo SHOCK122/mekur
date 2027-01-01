@@ -303,14 +303,58 @@ export function historyFollowing(before: SeriesFields, after: SeriesFields, now:
   return movedHistory(before, place, after);
 }
 
-/** The `history` of a series whose occurrences went where `place` says.
- * `time` is a time of day that became another one, and went `days` further
- * than the others. */
+/** A time of day that became another one, and went `days` further than the
+ * others. Null for one that is gone. */
+export interface Renamed {
+  from: string;
+  to: string | null;
+  days: number;
+}
+
+/** An era's times of day after some became others. Each keeps its name. */
+function renamedTimes(known: NonNullable<HistoryEra["times"]>, renamed: Renamed[]): NonNullable<HistoryEra["times"]> {
+  return known.flatMap((one) => {
+    const change = renamed.find(({ from }) => from === one.at);
+    if (!change) return [one];
+    if (change.to === null) return [];
+    const moved = (one.moved ?? 0) + change.days;
+    return [{ at: change.to, name: one.name, ...(moved && { moved }) }];
+  });
+}
+
+/**
+ * The `history` of a series with several times of day, each of which became
+ * the one that `renamed` says. With one gone, or another `added`, a new
+ * history starts. What came before is still read, each by its own time.
+ */
+export function retimedHistory(
+  before: SeriesFields,
+  place: Place,
+  after: SeriesFields,
+  renamed: Renamed[],
+  added: boolean,
+  now: Date
+): HistoryEra[] | undefined {
+  if (!added && renamed.every(({ to }) => to !== null)) return movedHistory(before, place, after, renamed);
+  const found = about(before);
+  const start = new Date(after.startTime);
+  const next = after.recurrence && seriesRules(after.recurrence, start);
+  if (!found || !next) return startingAgain(before, after, now);
+  const own = found.series[0]!;
+  const named = [...found.eras.slice(0, -1), withTimes(found.eras.at(-1)!, found.series)];
+  const eras = shifted(named, own, new Date(before.startTime), next[0]!, place).map((era) =>
+    era.times ? { ...era, times: renamedTimes(era.times, renamed) } : era
+  );
+  return [...eras, newEra(nextId(eras), next, start, now)].slice(-MAX_HISTORY_ERAS);
+}
+
+/** The `history` of a series whose occurrences went where `place` says, and
+ * its times of day to those in `renamed`. */
 export function movedHistory(
   before: SeriesFields,
   place: Place,
   after: SeriesFields,
-  time?: { from: string; to: string; days: number }
+  renamed: Renamed[] = []
 ): HistoryEra[] | undefined {
   const found = about(before);
   const next = after.recurrence && seriesRules(after.recurrence, new Date(after.startTime));
@@ -321,15 +365,17 @@ export function movedHistory(
   const stays =
     indexOf(own, unit, start) === indexOf(next[0]!, unit, place(start)) &&
     indexOf(own, "day", start) === indexOf(next[0]!, "day", new Date(after.startTime));
-  if (stays && (!time || (time.from === time.to && time.days === 0))) return before.history;
-  const eras = shifted(found.eras, own, start, next[0]!, place);
-  if (time && found.series.length > 1) {
-    const { times: known = [], ...last } = eras.pop()!;
-    const one = known.find(({ at }) => at === time.from);
-    const name = one?.name ?? time.from;
-    const moved = (one?.moved ?? 0) + time.days;
-    const times = known.filter((other) => other !== one);
-    if (time.to !== name || moved) times.push({ at: time.to, name, ...(moved && { moved }) });
+  if (stays && renamed.every((time) => time.from === time.to && time.days === 0)) return before.history;
+  // Earlier repeats had these times too, if they had several.
+  const eras = shifted(found.eras, own, start, next[0]!, place).map((era) =>
+    era.times ? { ...era, times: renamedTimes(era.times, renamed) } : era
+  );
+  if (renamed.length > 0 && found.series.length > 1) {
+    const { times: _times, ...last } = eras.pop()!;
+    // One that has its first name needs no record.
+    const times = renamedTimes(withTimes(found.eras.at(-1)!, found.series).times!, renamed).filter(
+      (one) => one.at !== one.name || one.moved
+    );
     eras.push({ ...last, ...(times.length > 0 && { times }) });
   }
   // Moved back, it needs no record.

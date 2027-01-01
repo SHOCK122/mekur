@@ -6,6 +6,7 @@ import { EventEditPanel } from "../src/components/EventEditPanel.js";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import { mergeChanges } from "../src/lib/mergeChanges.js";
+import { NewEventForm } from "../src/components/NewEventForm.js";
 
 /** One item at several times a day, on the timeline and in the panel. */
 const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -174,5 +175,147 @@ describe("the edit panel, for an item with several times a day", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     const [changes, shown] = onSave.mock.calls[1]!;
     expect(mergeChanges(shown, changes, stored).startTime).toBe(at("2027-06-07T07:45"));
+  });
+});
+
+describe("the fields for extra times", () => {
+  const field = (n: number) => screen.getByLabelText<HTMLInputElement>(`Extra time ${n}`);
+  const type = (n: number, value: string) => fireEvent.change(field(n), { target: { value } });
+  const add = () => fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
+  const remove = (n: number) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Remove extra time ${n}\\b`) }));
+  const status = () => screen.getByRole("group", { name: /^Also at/ }).querySelector("[role=status]")!;
+
+  function create() {
+    const onCreate = vi.fn().mockResolvedValue(true);
+    render(<NewEventForm onCreate={onCreate} nextRank={() => "a"} />);
+    fireEvent.change(screen.getByLabelText("Event title"), { target: { value: "Teeth" } });
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "2027-06-07T07:30" } });
+    fireEvent.click(screen.getByRole("button", { name: /Repeat/ }));
+    return async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add event" }));
+      await waitFor(() => expect(onCreate).toHaveBeenCalled());
+      return onCreate.mock.calls[0]![0];
+    };
+  }
+  function edit(event = teeth) {
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(
+      <EventEditPanel event={event} onSave={onSave} onDelete={vi.fn()} onLeave={vi.fn()} onShare={vi.fn()} onClose={vi.fn()} returnFocus={vi.fn()} />
+    );
+    return async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      return onSave.mock.calls[0]![0];
+    };
+  }
+
+  it("add times to a new item, with focus on each new field", async () => {
+    const save = create();
+    add();
+    expect(field(1)).toHaveFocus();
+    type(1, "21:15");
+    add();
+    expect(field(2)).toHaveFocus();
+    type(2, "12:00");
+    // They stay in place while they are typed.
+    expect(field(1)).toHaveValue("21:15");
+    expect((await save()).recurrence).toEqual(times(["12:00", "21:15"]));
+  });
+
+  it("aren't saved while one is empty", () => {
+    create();
+    add();
+    expect(field(1)).toBeInvalid();
+    type(1, "21:15");
+    expect(field(1)).toBeValid();
+  });
+
+  it("explain a time that is there already, and save it once", async () => {
+    const save = create();
+    add();
+    type(1, "07:30");
+    expect(status()).toHaveTextContent(/^It already starts at 7:30\sAM\. It’s saved once\.$/);
+    expect(field(1)).toHaveAccessibleDescription(/already starts/);
+    type(1, "21:15");
+    expect(status()).toBeEmptyDOMElement();
+    add();
+    type(2, "21:15");
+    expect(status()).toHaveTextContent(/^9:15\sPM is already in the list\. It’s saved once\.$/);
+    expect((await save()).recurrence).toEqual(times(["21:15"]));
+  });
+
+  it("say what was removed, and keep focus near", () => {
+    create();
+    for (const [i, time] of ["12:00", "18:00", "21:15"].entries()) {
+      add();
+      type(i + 1, time);
+    }
+    remove(2);
+    expect(status()).toHaveTextContent(/^6:00\sPM removed\.$/);
+    expect(screen.getByRole("button", { name: /^Remove extra time 2, 9:15\sPM$/ })).toHaveFocus();
+    remove(2);
+    expect(screen.getByRole("button", { name: /^Remove extra time 1, 12:00\sPM$/ })).toHaveFocus();
+    remove(1);
+    expect(screen.getByRole("button", { name: "Add a time" })).toHaveFocus();
+  });
+
+  it("stop at 11, and say so", () => {
+    create();
+    for (let i = 0; i < 12; i++) add();
+    expect(screen.getAllByLabelText(/^Extra time/)).toHaveLength(11);
+    expect(screen.getByRole("button", { name: "Add a time" })).toHaveAttribute("aria-disabled", "true");
+    expect(status()).toHaveTextContent("At most 11 extra times.");
+  });
+
+  it("go when the unit is hours or minutes", async () => {
+    const save = create();
+    add();
+    type(1, "21:15");
+    const unit = (value: string) => fireEvent.change(screen.getByLabelText("Repeat unit"), { target: { value } });
+    for (const value of ["WEEKLY", "MONTHLY", "YEARLY"]) {
+      unit(value);
+      expect(field(1)).toHaveValue("21:15");
+    }
+    unit("HOURLY");
+    expect(screen.queryByRole("button", { name: "Add a time" })).toBeNull();
+    unit("DAILY");
+    expect(screen.queryByLabelText("Extra time 1")).toBeNull();
+    expect((await save()).recurrence).toEqual({ freq: "DAILY", interval: 1, tzid });
+  });
+
+  it("change a stored time with its skips, and only that", async () => {
+    const save = edit({ ...teeth, skippedOccurrences: [at("2027-06-08T07:30"), at("2027-06-08T21:15")] });
+    type(1, "21:45");
+    expect(await save()).toEqual({
+      recurrence: times(["21:45"]),
+      skippedOccurrences: [at("2027-06-08T07:30"), at("2027-06-08T21:45")],
+      history: history("21:45", "21:15"),
+    });
+  });
+
+  it("remove one from a stored item, and add one to another", async () => {
+    const save = edit();
+    remove(1);
+    add();
+    type(1, "12:00");
+    // What was checked off before is still read as it was.
+    expect(await save()).toEqual({ recurrence: times(["12:00"]), history: [expect.objectContaining({ id: 0 }), expect.objectContaining({ id: 1 })] });
+  });
+
+  it("keep the new length when the end is changed too", async () => {
+    const save = edit();
+    type(1, "21:45");
+    fireEvent.change(screen.getByLabelText("Ends (optional)"), { target: { value: "2027-06-07T07:45" } });
+    expect(await save()).toEqual({ recurrence: times(["21:45"]), endTime: at("2027-06-07T07:45"), history: history("21:45", "21:15") });
+  });
+
+  it("name the time zone they are in when it isn't this device's", () => {
+    edit({ ...teeth, recurrence: { ...teeth.recurrence!, tzid: "Pacific/Auckland" } });
+    expect(screen.getByRole("group", { name: "Also at (optional; Pacific/Auckland time)" })).toBeInTheDocument();
+  });
+
+  it("are described to someone who can only view it", () => {
+    edit({ ...teeth, canEdit: false });
+    expect(screen.getByText(/^Repeats every day at 7:30\sAM and 9:15\sPM$/)).toBeInTheDocument();
   });
 });

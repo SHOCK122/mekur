@@ -121,7 +121,7 @@ test("of something that repeats, one day is checked off, and it stays so when th
   await form(page).getByLabel("Event title").fill("Breakfast");
   await form(page).getByLabel("Start time").fill(on(8, 2));
   await form(page).getByRole("button", { name: /repeat/i }).click();
-  await form(page).getByRole("button", { name: /^Add / }).click();
+  await form(page).getByRole("button", { name: "Add event" }).click();
   await box(page, "Breakfast").focus();
   await page.keyboard.press("Space");
   await expect(list(page).getByText("Nothing left today.")).toBeVisible();
