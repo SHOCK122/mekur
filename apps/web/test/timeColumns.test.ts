@@ -4,11 +4,15 @@ import {
   DAY_FROM_DAY_PX,
   FADE_ZOOM,
   labelsStandAlone,
+  limitedDrag,
+  MAX_DRAG_PER_SECOND_MS,
+  MAX_YEAR_DRAG_PER_SECOND_MS,
   MIN_BESIDE_LABELS_PX,
   MIN_EVENTS_PX,
   MONTH_FROM_DAY_PX,
   monthGoesWithDay,
   TIME_FROM_DAY_PX,
+  unitsLater,
   valuesAround,
 } from "../src/lib/timeColumns.js";
 import { isHalfFaded, labelCurve, READABLE_TEXT } from "../src/lib/timelineLabels.js";
@@ -61,6 +65,38 @@ describe("the labels", () => {
     const widths = { labels: 160, day: 58 };
     expect(labelsStandAlone(widths, MIN_BESIDE_LABELS_PX + 218)).toBe(false);
     expect(labelsStandAlone(widths, MIN_BESIDE_LABELS_PX + 217)).toBe(true);
+  });
+});
+
+describe("dragging", () => {
+  it("goes at most 7 days a second, or 7 weeks for years, and drops the rest", () => {
+    expect(MAX_DRAG_PER_SECOND_MS).toBe(7 * DAY);
+    expect(MAX_YEAR_DRAG_PER_SECOND_MS).toBe(49 * DAY);
+    for (const column of ["time", "day", "month"] as const) {
+      expect(limitedDrag(column, 30 * DAY, 100)).toBeCloseTo(0.7 * DAY);
+      expect(limitedDrag(column, -30 * DAY, 50)).toBeCloseTo(-0.35 * DAY);
+    }
+    expect(limitedDrag("year", 300 * DAY, 100)).toBeCloseTo(4.9 * DAY);
+    expect(limitedDrag("day", DAY / 10, 100)).toBe(DAY / 10);
+  });
+  it("doesn't make up for a pause", () => {
+    expect(limitedDrag("day", 30 * DAY, 5000)).toBeCloseTo(0.7 * DAY);
+  });
+});
+
+describe("a day, month or year later", () => {
+  const later = (iso: string, unit: "day" | "month" | "year", by: number, zone = "Europe/Paris") =>
+    Temporal.Instant.fromEpochMilliseconds(unitsLater(unit, at(`${iso}[${zone}]`), by, zone))
+      .toZonedDateTimeISO(zone)
+      .toPlainDateTime()
+      .toString({ smallestUnit: "minute" });
+  it("keeps the local time, also over a change of clocks", () => {
+    expect(later("2026-03-28T12:00", "day", 1)).toBe("2026-03-29T12:00");
+    expect(later("2026-10-25T12:00", "day", -1)).toBe("2026-10-24T12:00");
+    expect(later("2026-12-31T12:00", "month", 2)).toBe("2027-02-28T12:00");
+    expect(later("2028-02-29T12:00", "year", 1)).toBe("2029-02-28T12:00");
+    // Cuba skips midnight on this day.
+    expect(later("2026-03-07T00:00", "day", 1, "America/Havana")).toBe("2026-03-08T01:00");
   });
 });
 

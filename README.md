@@ -33,7 +33,7 @@ planner in one, private without making a fuss about it. See
   event's edges to change its times, drag it away from the base to raise its
   priority. In vertical layouts, names that don't all fit become a list that
   moves the timeline with it, and columns for the time, day, month and year
-  open from the right edge.
+  open from the right edge and move the timeline too.
 - **Today's list** — what is on today, in time order, beside the timeline
   or above it on a phone.
 - **Deadlines** — a day, or a day and a time. Something with only a
