@@ -211,14 +211,15 @@ export function Schedule({ session, data }: ScheduleProps) {
       (e) =>
         e.recurrence?.freq === "HOURLY" ||
         e.recurrence?.freq === "MINUTELY" ||
-        (e.deadline !== undefined && isTimeIn(e.deadline, today))
+        (e.deadline !== undefined && isTimeIn(e.deadline, today)) ||
+        (e.dueAfter !== undefined && ("minutes" in e.dueAfter || e.dueAfter.time !== undefined))
     )
   );
   const hiddenToday = useMemo(
     () =>
       taskRows(hiddenOnes, today).length > 0 ||
-      hiddenOnes.some((e) => e.deadline && !e.recurrence && !isDone(e) && isSoon(howNear(e.deadline, today.start, now))),
-    [hiddenOnes, today, now, isDone]
+      hiddenOnes.some((e) => e.deadline && !e.recurrence && !isSettled(e) && isSoon(howNear(e.deadline, today.start, now))),
+    [hiddenOnes, today, now, isSettled]
   );
   const carryFrom = useCarryFrom(session, read && !stale && !data.sessionEnded && events.length > 0, today.start);
   const { tasks, goals, done, doneToday, past } = useMemo(() => {
@@ -291,20 +292,20 @@ export function Schedule({ session, data }: ScheduleProps) {
       row.kind === "goal" ? undefined : row.recurrenceId,
       ...(row.kind === "task" ? (row.also ?? []) : []),
     ].map((start) => checkable(event, start).occurrence);
+    const was = stateOf({ eventId: row.eventId, occurrence: occurrences[0]! });
     const failure = row.mayCheck || state === "dismissed" ? setState(row.eventId, occurrences, state) : VIEW_ONLY;
     setNotChecked(failure);
     setMoved(null);
     const key = row.kind === "done" ? row.key.slice(doneKey("").length) : row.key;
-    setChecked(failure ? null : { eventId: row.eventId, occurrences, row: key, title: row.title, state, canUndo: true });
+    setChecked(failure ? null : { eventId: row.eventId, occurrences, row: key, title: row.title, state, was, canUndo: true });
   }
 
-  function undoCheck({ eventId, occurrences, row, title, state }: JustChecked) {
-    const before = state === "none" ? "done" : "none";
+  function undoCheck({ eventId, occurrences, row, title, state, was }: JustChecked) {
     // At once, so that its row is there to go to.
     flushSync(() => {
-      const failure = setState(eventId, occurrences, before);
+      const failure = setState(eventId, occurrences, was);
       setNotChecked(failure);
-      setChecked(failure ? null : { eventId, occurrences, row, title, state: before, undid: state, canUndo: false });
+      setChecked(failure ? null : { eventId, occurrences, row, title, state: was, was: state, undid: state, canUndo: false });
     });
     const list = taskListRef.current;
     if (!(list?.show(row) || list?.show(doneKey(row)))) list?.focus();
@@ -719,6 +720,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           onDone={(finished) => {
             const what = checkable(editingEvent, editing.occurrenceStart);
             const state = finished ? "done" : "none";
+            const was = stateOf(what);
             const failure = setState(what.eventId, [what.occurrence], state);
             if (!failure) {
               const row = taskKey(editingEvent, editing.occurrenceStart);
@@ -728,6 +730,7 @@ export function Schedule({ session, data }: ScheduleProps) {
                 row,
                 title: editingEvent.title,
                 state,
+                was,
                 canUndo: true,
               };
             }

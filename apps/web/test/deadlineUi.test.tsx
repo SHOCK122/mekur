@@ -307,7 +307,7 @@ describe("in the schedule", () => {
     const row = within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /, ?Card/ });
     expect(row).toHaveAccessibleName(/, ?Card, ?by .*14.*2031$/);
     // At its start, not at its deadline.
-    expect(onTimeline()).toHaveAccessibleName("Card");
+    expect(onTimeline()).toHaveAccessibleName(/^Card ?, due by .*14.*2031$/);
   });
 
   it("is overdue from the minute it was due, with a symbol and in words", async () => {

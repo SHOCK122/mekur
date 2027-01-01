@@ -71,9 +71,10 @@ optional, so existing items stay valid:
   from items without, for the compiler too. `START_FIELDS` need one: a new
   field that does belongs in that list.
 - `deadline` (#132): a local date such as `2027-01-14`, or an instant if it
-  has a time. For repeating items, the distance from each occurrence's
-  start: local days and a time, or a duration for repeats by the hour or
-  minute (#146).
+  has a time. Repeating items have `dueAfter` instead (#146), the distance
+  from each occurrence's start: local days and a time, or minutes for repeats
+  by the hour or minute. It is a field of its own, so that an older version
+  keeps it instead of finding a deadline that it can't read.
 - `tags` (#147): the names of shared tags.
 - `entries` (#144): marks the item as a list, and holds its entries, in
   order. Each entry has its own id. Ticks are check-offs of the list's item

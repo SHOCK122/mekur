@@ -569,6 +569,23 @@ describe("what wasn't done on earlier days", () => {
     });
   });
 
+  it("undoing a check in its panel brings back that it was dismissed", async () => {
+    since(1);
+    const { ids } = await open({ title: "Post", startTime: at(9, 9) });
+    fireEvent.click(await waitFor(() => list().getByRole("button", { name: "Dismiss Post" })));
+    fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
+    fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
+    fireEvent.click(timelineName("Post"));
+    const panel = within(screen.getByRole("dialog"));
+    fireEvent.click(panel.getByRole("checkbox", { name: /^Done/ }));
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(note()).toHaveTextContent("“Post” is done."));
+    fireEvent.click(list().getByRole("button", { name: "Undo: Post" }));
+    expect(note()).toHaveTextContent("“Post” is dismissed.");
+    expect(titles()).toEqual([]);
+    expect(ids).toHaveLength(1);
+  });
+
   it("a task can be dismissed too, and is asked about again once it gets another time", async () => {
     since(1);
     const { ids, unmount } = await open({ title: "Post", startTime: at(9, 8) });
