@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { fromBase64, generateSymmetricKey } from "@schedule-app/crypto";
 import {
-  CELL_BYTES, emptyGroup, ITEM, newSection, openSection, readGroup, sectionKeys, writeGroup, type GroupPointer,
+  CELL_BYTES, emptyGroup, ITEM, newSection, openSection, readGroup, sectionKeys, writeGroup, 
 } from "../src/lib/groupFile.js";
+import type { CheckoffFile } from "@schedule-app/shared";
 import { applyChanges, stateIn, type StateFile } from "../src/lib/stateFile.js";
 
 const FILE = "00000000-0000-4000-8000-000000000001";
@@ -13,7 +14,7 @@ const ADA = "person-ada-lovelace";
 const [plants, party] = [generateSymmetricKey(), generateSymmetricKey()];
 const again = (contents: unknown) => readGroup(JSON.parse(JSON.stringify(contents)));
 
-function checked(occurrences: string[], state: StateFile = newSection()): StateFile {
+function checked(occurrences: string[], state: StateFile = newSection(plants)): StateFile {
   applyChanges(
     state,
     occurrences.map((occurrence, i) => ({
@@ -75,22 +76,31 @@ describe("a group file", () => {
       { itemKey: party, state: checked([""]) },
     ]) as { sections: Record<string, string> };
     const [mine, theirs] = [plants, party].map((key) => sectionKeys(FILE, key).tag);
-    const second = writeGroup(again({ ...first, later: 1 }), FILE, [{ itemKey: plants, state: newSection() }]) as typeof first;
+    const second = writeGroup(again({ ...first, later: 1 }), FILE, [{ itemKey: plants, state: newSection(plants) }]) as typeof first;
     expect(second.sections[theirs!]).toBe(first.sections[theirs!]);
     expect(second.sections[mine!]!.length).toBe(first.sections[mine!]!.length);
     expect(fromBase64(first.sections[mine!]!).length).toBeGreaterThan(CELL_BYTES);
-    expect(second).toMatchObject({ revision: 2, later: 1 });
+    expect(second).toMatchObject({ later: 1 });
   });
 
-  it("says where an item went, with what was here last", () => {
-    const to: GroupPointer = { eventId: OTHER, viewToken: "v", editToken: "e", eventKey: generateSymmetricKey() };
-    const group = again(writeGroup(emptyGroup(), FILE, [{ itemKey: plants, state: checked([""]), movedTo: to }]));
-    const section = openSection(group, FILE, plants, NOW + 1000);
-    expect(section).toMatchObject({ kind: "moved", to });
-    expect(section.kind === "moved" && isDone(section.state)).toBe(true);
+  it("says where an item went, and nothing else about it", () => {
+    const to: CheckoffFile = { eventId: OTHER, viewToken: "v", editToken: "e", eventKey: generateSymmetricKey() };
+    const group = again(writeGroup(again(two()), FILE, [{ itemKey: plants, movedTo: to }]));
+    expect(openSection(group, FILE, plants, NOW + 1000)).toEqual({ kind: "moved", to });
+    expect(openSection(group, FILE, party, NOW + 1000).kind).toBe("here");
+    // It makes room.
+    const long = checked(Array.from({ length: 90 }, (_, i) => `entry ${i}`));
+    const full = again(writeGroup(emptyGroup(), FILE, [{ itemKey: plants, state: long }]));
+    const left = again(writeGroup(full, FILE, [{ itemKey: plants, movedTo: to }]));
+    expect([...left.sections.values()].map((part) => fromBase64(part).length)).toEqual([CELL_BYTES]);
     // Its name in the other file has nothing to do with this one.
-    expect(sectionKeys(OTHER, plants)).not.toEqual(sectionKeys(FILE, plants));
     expect(sectionKeys(OTHER, plants).tag).not.toBe(sectionKeys(FILE, plants).tag);
+    expect(sectionKeys(OTHER, plants).key).not.toBe(sectionKeys(FILE, plants).key);
+  });
+
+  it("remembers that nothing may be added", () => {
+    expect(again(writeGroup({ ...emptyGroup(), closed: true }, FILE, [])).closed).toBe(true);
+    expect(again(two()).closed).toBe(false);
   });
 
   it("with a damaged section still has the others, and refuses a newer format", () => {

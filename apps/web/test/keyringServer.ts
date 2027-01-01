@@ -2,20 +2,25 @@ import { decryptEnvelope, encryptEnvelope } from "@schedule-app/crypto";
 import type { EncryptedEnvelope } from "@schedule-app/shared";
 import type { Session } from "../src/lib/session.js";
 
+interface Stored {
+  events: Map<string, EncryptedEnvelope>;
+  savedAt: Map<string, number>;
+}
+
 /** The server's part in keeping keyrings and events, in memory: opaque
- * envelopes, and a version check on the keyring. */
-export function keyringServer(session: Session, contents: unknown = { entries: [] }) {
+ * envelopes, and a version check on the keyring. `same` is the server of
+ * another person: their events are in one place. */
+export function keyringServer(session: Session, contents: unknown = { entries: [] }, same?: Pick<Stored, "events" | "savedAt">) {
   const keep = (value: unknown) => encryptEnvelope(value, session.encryptionKey, "keyring");
   let envelope = keep(contents);
   let version = 1;
-  const events = new Map<string, EncryptedEnvelope>();
-  const savedAt = new Map<string, number>();
-  let made = 0;
+  const { events, savedAt }: Stored = same ?? { events: new Map(), savedAt: new Map() };
   const requests: { url: string; method: string; body: string }[] = [];
   const reply = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body });
 
   const server = {
     events,
+    savedAt,
     requests,
     /** The server's clock. */
     now: () => Date.now(),
@@ -47,7 +52,10 @@ export function keyringServer(session: Session, contents: unknown = { entries: [
       }
       if (url === "/api/events/batch-read") {
         const found = (body.events as { eventId: string }[]).filter((e) => events.has(e.eventId));
-        return reply(200, { events: found.map((e) => ({ id: e.eventId, envelope: events.get(e.eventId) })) });
+        const updatedAt = (id: string) => new Date(savedAt.get(id) ?? 0).toISOString();
+        return reply(200, {
+          events: found.map((e) => ({ id: e.eventId, envelope: events.get(e.eventId), updatedAt: updatedAt(e.eventId) })),
+        });
       }
       const save = (id: string) => {
         events.set(id, body.envelope);
@@ -55,7 +63,8 @@ export function keyringServer(session: Session, contents: unknown = { entries: [
         return { id, envelope: body.envelope, updatedAt: new Date(server.now()).toISOString() };
       };
       if (url === "/api/events") {
-        const id = `00000000-0000-4000-a000-${String(++made).padStart(12, "0")}`;
+        const made = savedAt.size + 1;
+        const id = `00000000-0000-4000-a000-${String(made).padStart(12, "0")}`;
         return reply(201, { event: save(id), viewToken: `view-${made}`, editToken: `edit-${made}` });
       }
       const id = url.match(/^\/api\/events\/([^/]+)/)?.[1];

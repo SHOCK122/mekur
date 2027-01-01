@@ -1,24 +1,39 @@
 import { decryptEnvelope, encryptEnvelope } from "@schedule-app/crypto";
-import type { EncryptedEnvelope } from "@schedule-app/shared";
-import { EVENT_CACHE_PREFIX } from "./eventCache.js";
-import { apiFetch, ApiError } from "./http.js";
-import { checkoffPointerIn, knownKeyring, loadKeyring, newEventKey, setCheckoffPointer, type ItemAccess } from "./keyring.js";
+import { EVENT_CACHE_PREFIX, loadEventCache } from "./eventCache.js";
+import { readEvents, type DecryptedEvent } from "./events.js";
+import {
+  isGroupKey,
+  knownShared,
+  namesIn,
+  prepareToShare,
+  sharedItems,
+  syncShared,
+  type SharedItem,
+  type SharedResult,
+  type SharedState,
+  type SharedStates,
+} from "./groupFileSync.js";
+import { ApiError } from "./http.js";
+import { createItem, readItem, removeItem, saveItem, type Stored } from "./itemStore.js";
+import { checkoffPointerIn, knownKeyring, loadKeyring, setCheckoffPointer, type ItemAccess } from "./keyring.js";
 import { loadSession, type Session } from "./session.js";
 import {
   addHistory,
   applyChanges,
-  applyLogOf,
   changeId,
+  dropItem,
   emptyFile,
   fileSize,
   fold,
   makeRoom,
   MAX_FILE_BYTES,
   ME,
+  newestOf,
   NewerFileError,
   nextStamp,
   readChange,
   readFile,
+  renamed,
   saltFrom,
   writeFile,
   type Archive,
@@ -153,9 +168,9 @@ function keepCopy(userId: string, copy: Copy): void {
   }
 }
 
-/** Whether what is stored under `key` is part of knownCheckoffs. */
+/** Whether what is stored under `key` is part of what the two below give. */
 export function isCheckoffKey(userId: string, key: string): boolean {
-  return key === copyKey(userId) || key.startsWith(waitingKey(userId));
+  return key === copyKey(userId) || key.startsWith(waitingKey(userId)) || isGroupKey(userId, key);
 }
 
 /** The check-offs as this device last knew them, with what is waiting. */
@@ -171,64 +186,26 @@ export function knownCheckoffs(session: Session): StateFile {
   return file;
 }
 
+/** The same for shared items, by id. */
+export function knownSharedStates(session: Session, events: readonly DecryptedEvent[]): SharedStates {
+  const states = knownShared(session, events);
+  applyToShared(session, states, waitingChanges(session));
+  return states;
+}
+
+/** Applies changes made here, to those that are of shared items. */
+export function applyToShared(session: Session, states: SharedStates, changes: readonly Change[]): void {
+  for (const change of changes) {
+    const state: SharedState | undefined = states.get(change.item);
+    if (state) applyChanges(state.file, [renamed(change, namesIn(session, change.item))]);
+  }
+}
+
 // --- The server ------------------------------------------------------------
 
-interface Stored {
-  nonce: string;
-  savedAt: number;
-  /** Undefined when it can't be decrypted. */
-  contents: unknown;
-}
-
-const savedTime = (updatedAt: unknown) => Date.parse(String(updatedAt)) || 0;
-
-/**
- * When a version was saved, as far as that can be believed. The file keeps
- * the latest time it was given for good, so a server clock that is far ahead
- * for a moment would make every later change late. A day beyond both the file
- * and this device is taken for that.
- */
-function believable(savedAt: number, contents: unknown): number {
-  const { clock } = (contents ?? {}) as { clock?: unknown };
-  const known = Math.max(Date.now(), typeof clock === "number" ? clock : 0);
-  return savedAt > known + 24 * 3_600_000 ? known : savedAt;
-}
-
-async function createItem(session: Session, contents: unknown): Promise<ItemAccess> {
-  const eventKey = newEventKey();
-  // The same key id as an event's, so nothing in the database marks it.
-  const { event, viewToken, editToken } = await apiFetch(session, "/events", {
-    method: "POST",
-    body: { envelope: encryptEnvelope(contents, eventKey, "event") },
-  });
-  return { eventId: event.id, viewToken, editToken, eventKey };
-}
-
-/** Null when it no longer exists. */
-async function readItem(session: Session, item: ItemAccess): Promise<Stored | null> {
-  let event: { envelope: EncryptedEnvelope; updatedAt: string };
-  try {
-    event = (await apiFetch(session, `/events/${item.eventId}`, { capability: item.viewToken })).event;
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return null;
-    throw err;
-  }
-  const stored = { nonce: event.envelope.nonce, savedAt: savedTime(event.updatedAt) };
-  try {
-    const contents = decryptEnvelope(event.envelope, item.eventKey);
-    return { ...stored, savedAt: believable(stored.savedAt, contents), contents };
-  } catch {
-    return { ...stored, contents: undefined };
-  }
-}
-
-/** For what nothing points to. A leftover takes room and does no harm. */
-async function removeItem(session: Session, item: ItemAccess): Promise<void> {
-  await apiFetch(session, `/events/${item.eventId}`, { method: "DELETE", capability: item.editToken }).catch(() => {});
-}
-
 /** Whether this account has a file, or something waiting to be in one. */
-export async function usesCheckoffs(session: Session): Promise<boolean> {
+export async function usesCheckoffs(session: Session, events: readonly DecryptedEvent[] = []): Promise<boolean> {
+  if (events.some((event) => event.checkoffFile)) return true;
   return waitingKeys(session.userId).length > 0 || checkoffPointerIn(await knownKeyring(session)) !== null;
 }
 
@@ -262,27 +239,60 @@ export interface Checkoffs {
   /** The server had an older version than this device, or a damaged one. The
    * device's own copy was used instead. */
   restored: boolean;
+  /** What is known of shared items, by id. Their state isn't in `file`. */
+  shared: SharedStates;
 }
 
 const SAVE_ATTEMPTS = 5;
 
 /**
  * Reads the newest check-offs, and saves what is waiting on this device. If
- * it fails, everything that was waiting still is.
+ * it fails, everything that was waiting still is. `events` say which items
+ * are shared.
  */
-export function syncCheckoffs(session: Session): Promise<Checkoffs> {
+export function syncCheckoffs(
+  session: Session,
+  events: readonly DecryptedEvent[] = loadEventCache(session.userId) ?? []
+): Promise<Checkoffs> {
   return oneAtATime(session.userId, async () => {
+    const items = await sharedItems(session, events);
     for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
-      const result = await trySync(session);
-      if (result) return result;
+      const result = await trySync(session, items);
+      if (!result) continue;
+      if (result.unsaved) throw new Error("The check-offs of a shared item can't be read, so they weren't saved.");
+      return result;
     }
     throw new Error("Your check-offs keep being changed on another device. They will be saved later.");
   });
 }
 
 /** Null when another device saved in between. */
-async function trySync(session: Session): Promise<Checkoffs | null> {
+async function trySync(
+  session: Session,
+  items: readonly SharedItem[]
+): Promise<(Checkoffs & { unsaved: boolean }) | null> {
   const { userId } = session;
+  const done = (changes: readonly Change[]) => {
+    for (const { id } of changes) localStorage.removeItem(waitingKey(userId, id));
+  };
+  const isShared = (change: Change) => items.some((item) => item.id === change.item);
+  const own = () => waitingChanges(session).filter((change) => !isShared(change));
+  const sync = (privateFile: StateFile | null) =>
+    syncShared(session, items, { waiting: waitingChanges(session).filter(isShared), privateFile, saved: done });
+  /** `others` are changes to shared items that are still waiting. */
+  const result = ({ file, restored }: Pick<Checkoffs, "file" | "restored">, shared: SharedResult) => ({
+    file,
+    restored: restored || shared.restored,
+    shared: shared.states,
+    unsaved: waitingChanges(session).some(({ item }) => shared.unsaved.has(item)),
+  });
+
+  // Nobody gets a private file for what they share.
+  if (items.length > 0 && own().length === 0 && !checkoffPointerIn(await knownKeyring(session))) {
+    const shared = await sync(null);
+    return shared && result({ file: emptyFile(), restored: false }, shared);
+  }
+
   let item = await findFile(session);
   let stored = await readItem(session, item);
   if (!stored) {
@@ -299,11 +309,16 @@ async function trySync(session: Session): Promise<Checkoffs | null> {
     return null;
   }
 
-  const { file, restored } = newest(stored, copy?.eventId === item.eventId ? copy : null, saltFrom(item.eventKey));
-  const waiting = waitingChanges(session);
-  if (waiting.length === 0 && !restored) {
+  const { file, restored } = newest(stored, copy?.eventId === item.eventId ? copy : null, saltFrom(item.eventKey), items);
+  // First, so that what moves to a group file is there before it goes here.
+  const shared = await sync(file);
+  if (!shared) return null;
+  const moved = items.filter(({ id, entries }) => shared.states.has(id) && dropItem(file, id, entries)).length > 0;
+
+  const waiting = own();
+  if (waiting.length === 0 && !restored && !moved) {
     keepCopy(userId, { eventId: item.eventId, savedAt: stored.savedAt, contents: stored.contents });
-    return { file, restored };
+    return result({ file, restored }, shared);
   }
 
   applyChanges(file, waiting);
@@ -311,53 +326,81 @@ async function trySync(session: Session): Promise<Checkoffs | null> {
   const archives = await moveHistory(session, file);
   file.revision += 1;
   const contents = writeFile(file);
-  let savedAt: number;
+  let saved: Awaited<ReturnType<typeof saveItem>>;
   try {
-    const { event } = await apiFetch(session, `/events/${item.eventId}`, {
-      method: "PUT",
-      capability: item.editToken,
-      body: { envelope: encryptEnvelope(contents, item.eventKey, "event"), expectedNonce: stored.nonce },
-    });
-    savedAt = believable(savedTime(event.updatedAt), contents);
+    saved = await saveItem(session, item, contents, stored.nonce);
   } catch (err) {
     // Without a clear refusal (an error from a proxy isn't one) it may have
     // been saved after all, and then the file points to the new archive.
     if (err instanceof ApiError && err.status < 500 && archives) await removeItem(session, archives.added);
-    if (err instanceof ApiError && (err.status === 409 || err.status === 404)) return null;
     throw err;
   }
+  if (!saved) {
+    if (archives) await removeItem(session, archives.added);
+    return null;
+  }
+  const { savedAt } = saved;
   keepCopy(userId, { eventId: item.eventId, savedAt, contents });
-  for (const { id } of waiting) localStorage.removeItem(waitingKey(userId, id));
+  done(waiting);
   if (archives?.replaced) await removeItem(session, archives.replaced);
-  return { file: readFile(JSON.parse(JSON.stringify(contents)), savedAt), restored };
+  return result({ file: readFile(JSON.parse(JSON.stringify(contents)), savedAt), restored }, shared);
 }
 
-/** The server's version, unless this device has seen a newer one: then its
- * own, with the changes that only the server's has. `salt` is for one in the
- * first format, so that the two can be compared. */
-function newest(stored: Stored, copy: Copy | null, salt: string): Checkoffs {
-  const own = () => readFile(copy!.contents, copy!.savedAt, salt);
+/** See newestOf. `salt` is for one in the first format, so that the two can
+ * be compared. What is shared since isn't missing from the server's. */
+function newest(
+  stored: Stored,
+  copy: Copy | null,
+  salt: string,
+  shared: readonly SharedItem[]
+): Pick<Checkoffs, "file" | "restored"> {
+  const own = () => {
+    const mine = readFile(copy!.contents, copy!.savedAt, salt);
+    for (const { id, entries } of shared) dropItem(mine, id, entries);
+    return mine;
+  };
   if (stored.contents === undefined) {
     if (!copy) throw new Error("Your check-offs can't be read, so nothing was changed.");
-    return { file: own(), restored: true };
+    return newestOf(undefined, own());
   }
   const file = readFile(stored.contents, stored.savedAt, salt);
   if (!copy) return { file, restored: false };
-  let mine: StateFile;
   try {
-    mine = own();
+    return newestOf(file, own());
   } catch (err) {
     if (err instanceof NewerFileError) throw err;
     return { file, restored: false };
   }
-  if (mine.revision > file.revision) {
-    applyLogOf(mine, file, true);
-    return { file: mine, restored: true };
-  }
-  // Another device may have saved on top of the older version since, and
-  // then the count says nothing. But a change stays in the log until it is
-  // folded, so one that is in neither was lost.
-  return { file, restored: applyLogOf(file, mine, false) > 0 };
+}
+
+/**
+ * Gives items a group file, so that they can be shared with `person`, by
+ * their public key, or with a code if that is null. What this person checked
+ * off before goes along. Call it before giving anyone access.
+ */
+export async function shareCheckoffs(session: Session, ids: readonly string[], person: string | null): Promise<void> {
+  const all = loadEventCache(session.userId) ?? [];
+  const now = await oneAtATime(session.userId, async () => {
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+      const events = await readEvents(session, ids);
+      const sources = await privateFiles(session);
+      if (await prepareToShare(session, events, person, all, sources)) return readEvents(session, ids);
+    }
+    throw new Error("This item keeps being changed on another device. Try again.");
+  });
+  // Takes it out of the private file. If that fails now, the next one does.
+  const others = all.filter((event) => !now.some(({ id }) => id === event.id));
+  await syncCheckoffs(session, [...others, ...now]).catch(() => {});
+}
+
+/** All private files, the oldest first. None if they can't be read: what is
+ * in them is then only missing for others until the next save. */
+async function privateFiles(session: Session): Promise<StateFile[]> {
+  const item = checkoffPointerIn(await knownKeyring(session));
+  const stored = item && (await readItem(session, item));
+  if (!stored || stored.contents === undefined) return [];
+  const file = readFile(stored.contents, stored.savedAt, saltFrom(item.eventKey));
+  return [...(await readOlder(session, file.archives)).reverse(), file];
 }
 
 /**

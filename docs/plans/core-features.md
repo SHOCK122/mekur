@@ -103,7 +103,7 @@ drop what is wrong without losing the item.
 | Deadlines: when due, how near, overdue | `lib/deadline.ts` | #132, #146 |
 | Done, undone, dismissed | `lib/checkoffs.ts` | #133, #134, #145, #152, #154 |
 | Missed counts | `lib/missed.ts` | #135, #145 |
-| Reading and saving check-off files | `lib/stateFile.ts` | #150, #151, #153, #159 |
+| Reading and saving check-off files | `lib/stateFile.ts`, `lib/groupFile.ts` | #150, #151, #153, #159 |
 | Tags and which are shown | `lib/tags.ts` | #138, #139 |
 | Nesting | `lib/nesting.ts` | #141, #142 |
 

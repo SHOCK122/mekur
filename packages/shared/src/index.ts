@@ -270,6 +270,32 @@ export type ListEntry = z.infer<typeof ListEntrySchema>;
 const MAX_TAG_LENGTH = 200;
 export const MAX_SHARED_TAGS = 50;
 
+/** The id the server gives an event. */
+export const EventIdSchema = z.guid();
+
+/** Longest capability token the server accepts. Its own are 43 characters. */
+export const MAX_CAPABILITY_TOKEN_LENGTH = 128;
+
+/** A capability token. It travels in a header, so only base64url is allowed. */
+export const CapabilityTokenSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .max(MAX_CAPABILITY_TOKEN_LENGTH);
+
+/** A 256-bit key as this app writes it: base64, with exactly one spelling
+ * for each key, so keys can be compared as strings. */
+export const Base64KeySchema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/);
+
+/** Where the file is that people who share an item keep its check-offs in,
+ * and how to open it. */
+export const CheckoffFileSchema = z.object({
+  eventId: EventIdSchema.toLowerCase(),
+  viewToken: CapabilityTokenSchema,
+  editToken: CapabilityTokenSchema,
+  eventKey: Base64KeySchema,
+});
+export type CheckoffFile = z.infer<typeof CheckoffFileSchema>;
+
 /**
  * The plaintext shape of an event, as it exists only on the client after
  * decryption. This is what gets encrypted into an EncryptedEnvelope before
@@ -335,6 +361,9 @@ export const EventContentSchema = z
       )
       .optional(),
     history: z.array(HistoryEraSchema).max(MAX_HISTORY_ERAS).optional(),
+    /** Once the item is shared. Encrypted with the rest, so the server can't
+     * tell which items belong to a file. */
+    checkoffFile: CheckoffFileSchema.optional(),
   })
   .refine(
     // Only meaningful when an end exists; an open-ended event cannot end
@@ -395,22 +424,6 @@ export const KeyringEnvelopeSchema = EncryptedEnvelopeSchema.extend({
 
 /** Most events that one batch read can ask for. */
 export const BATCH_READ_LIMIT = 500;
-
-/** The id the server gives an event. */
-export const EventIdSchema = z.guid();
-
-/** Longest capability token the server accepts. Its own are 43 characters. */
-export const MAX_CAPABILITY_TOKEN_LENGTH = 128;
-
-/** A capability token. It travels in a header, so only base64url is allowed. */
-export const CapabilityTokenSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]+$/)
-  .max(MAX_CAPABILITY_TOKEN_LENGTH);
-
-/** A 256-bit key as this app writes it: base64, with exactly one spelling
- * for each key, so keys can be compared as strings. */
-export const Base64KeySchema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/);
 
 /** What gives access to one event, as it arrives in an invitation or an
  * event code. Fields this version doesn't know are ignored: newer versions

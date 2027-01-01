@@ -27,7 +27,7 @@ function checked(...what: [DecryptedEvent, string?][]): DoneLookup {
     const { eventId, occurrence } = checkable(event, start ? at(start) : undefined);
     applyChanges(file, [{ id: `d.${i}`, item: eventId, occurrence, person: "me", by: "me", state: "done", time: i, count: 0, device: "d" }]);
   });
-  return doneLookup({ file, older: [] }, () => {});
+  return doneLookup({ file, older: [], shared: new Map() }, () => {});
 }
 const list = (events: DecryptedEvent[], done = checked(), { now = NOW, from = FROM as Date | null } = {}) =>
   todaysList(events, localDay(now), now, from, done);

@@ -714,6 +714,23 @@ export function applyLogOf(file: StateFile, from: StateFile, late: boolean): num
   return missing.length;
 }
 
+/**
+ * The server's version, unless this device has seen a newer one: then its
+ * own, with the changes that only the server's has. `restored` says that the
+ * result has something that the server's hasn't. At least one is there.
+ */
+export function newestOf(stored: StateFile | undefined, mine: StateFile | undefined): { file: StateFile; restored: boolean } {
+  if (!stored || !mine) return { file: (stored ?? mine)!, restored: !stored };
+  if (mine.revision > stored.revision) {
+    applyLogOf(mine, stored, true);
+    return { file: mine, restored: true };
+  }
+  // Another device may have saved on top of the older version since, and
+  // then the count says nothing. But a change stays in the log until it is
+  // folded, so one that is in neither was lost.
+  return { file: stored, restored: applyLogOf(stored, mine, false) > 0 };
+}
+
 /** The year of a moment, for `setHistory`. */
 function yearOf(time: number): number | null {
   const year = new Date(time).getUTCFullYear();
@@ -753,6 +770,106 @@ function foldBesides(file: StateFile, keep: number, moved?: Moved): void {
     file.log.delete(id);
     if (file.latest.get(place.key) === entry) file.latest.delete(place.key);
   });
+}
+
+// --- One item --------------------------------------------------------------
+
+/** What an item and a person are called in another file. */
+export interface Names {
+  item: string;
+  person: string;
+  device: (name: string) => string;
+}
+
+/** A change, as the other file holds it. The same each time, so that it
+ * still counts once if it gets there twice. */
+export function renamed(change: Change, { item, person, device: nameOf }: Names): Change {
+  const device = nameOf(change.device);
+  const known = parseId(change.id, change.device);
+  const id = known ? changeId(device, known, known.tab) : nameOf(change.id);
+  return { ...change, id, item, person, by: person, device };
+}
+
+/** The fingerprints that an item without a repeat, or a list with these
+ * entries, can have, with what each is of. */
+function printsOf(file: StateFile, item: string, entries: readonly string[]): Map<string, string> {
+  const places = ["", ...entries].map((occurrence) => [placeIn(file, item, occurrence, ME), occurrence] as const);
+  return new Map(places.flatMap(([{ key, series }, occurrence]) => (series ? [] : [[key, occurrence]])));
+}
+const isOwn = (series: Series, item: string) => series.item === item && series.person === ME;
+
+/**
+ * What private files have about one item, as a file with other names.
+ * `sources` has the oldest first. `entries` are those of a list: a
+ * fingerprint alone doesn't tell what it is of.
+ */
+export function takeItem(
+  sources: readonly StateFile[],
+  item: string,
+  entries: readonly string[],
+  names: Names,
+  salt: string
+): StateFile {
+  const taken = emptyFile(salt);
+  for (const source of sources) {
+    const prints = printsOf(source, item, entries);
+    for (const row of source.rows.values()) {
+      if (!isOwn(row, item)) continue;
+      const into = rowIn(taken, seriesOf(names.item, row.track, names.person));
+      for (const [year, codes] of row.years) codes.forEach((code, day) => code !== 0 && (yearIn(into, year)[day] = code));
+      for (const [at, code] of row.times) into.times.set(at, code);
+    }
+    for (const { year, codes } of source.once) {
+      for (const [print, code] of codes) {
+        const occurrence = prints.get(print);
+        if (occurrence !== undefined) setHistory(taken, placeIn(taken, names.item, occurrence, names.person), code, year);
+      }
+    }
+    taken.clock = Math.max(taken.clock, source.clock);
+    taken.foldedUntil = Math.max(taken.foldedUntil, source.foldedUntil);
+    for (const { place, ...entry } of source.log.values()) {
+      const { series, at, key } = place;
+      const occurrence = series ? (isOwn(series, item) ? occurrenceAt(series.track, at) : undefined) : prints.get(key);
+      if (occurrence === undefined) continue;
+      put(taken, entryFor(taken, renamed({ ...entry, item, occurrence, person: ME }, names)));
+    }
+  }
+  return taken;
+}
+
+/** Whether a private file had anything about an item. It no longer does. */
+export function dropItem(file: StateFile, item: string, entries: readonly string[]): boolean {
+  const prints = printsOf(file, item, entries);
+  let had = false;
+  for (const [key, row] of file.rows) if (isOwn(row, item)) had = file.rows.delete(key) || had;
+  for (const { codes } of file.once) for (const print of prints.keys()) had = codes.delete(print) || had;
+  for (const [id, { place }] of file.log) {
+    if (place.series ? !isOwn(place.series, item) : !prints.has(place.key)) continue;
+    file.latest.delete(place.key);
+    had = file.log.delete(id) || had;
+  }
+  return had;
+}
+
+/** Adds all that `from` has. Both need the same salt. Where their histories
+ * differ, the stronger state stays, as with a change that comes late. */
+export function mergeFile(file: StateFile, from: StateFile): void {
+  const add = (place: Place, code: number, year: number | null) => {
+    const current = historyCode(file, place);
+    if (code === 0 || (current !== 0 && !(code === CODES.done || (code === CODES.dismissed && current !== CODES.done)))) return;
+    setHistory(file, place, code, year);
+  };
+  for (const row of from.rows.values()) {
+    for (const [year, codes] of row.years) {
+      const first = dayOf(`${String(year).padStart(4, "0")}-01-01`);
+      codes.forEach((code, day) => add({ key: "", series: row, at: first + day }, code, null));
+    }
+    for (const [at, code] of row.times) add({ key: "", series: row, at }, code, null);
+  }
+  for (const { year, codes } of from.once) for (const [key, code] of codes) add({ key, series: null, at: 0 }, code, year);
+  file.clock = Math.max(file.clock, from.clock);
+  file.foldedUntil = Math.max(file.foldedUntil, from.foldedUntil);
+  for (const entry of from.log.values()) apply(file, { ...entry });
 }
 
 // --- Making room -----------------------------------------------------------

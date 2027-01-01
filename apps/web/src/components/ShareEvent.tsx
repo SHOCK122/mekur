@@ -7,6 +7,7 @@ import type { TagDefinition } from "../lib/itemDetails.js";
 import { findEntry } from "../lib/keyring.js";
 import { underShared } from "../lib/nesting.js";
 import { nextStart } from "../lib/recurrence.js";
+import { shareCheckoffs } from "../lib/stateFileSync.js";
 import { unsharedNames } from "../lib/tags.js";
 import { itemName } from "./NestingFields.js";
 import type { Session } from "../lib/session.js";
@@ -23,6 +24,8 @@ interface ShareEventProps {
   onShareTags?: (names: string[]) => Promise<boolean>;
   onMakeTagsPrivate?: () => Promise<boolean>;
   saveError?: string | null;
+  /** The item itself changed, so that what is checked off can be shared. */
+  onShared?: () => void;
   onClose: () => void;
 }
 
@@ -38,6 +41,7 @@ export function ShareEvent({
   onShareTags = no,
   onMakeTagsPrivate = no,
   saveError = null,
+  onShared,
   onClose,
 }: ShareEventProps) {
   const [tag, setTag] = useState("");
@@ -95,6 +99,7 @@ export function ShareEvent({
       const start = hasStart(event) ? nextStart(event, new Date()) : null;
       // After the checks: this uses up a one-time code.
       const target = await resolveTag(session, tag);
+      await shareCheckoffs(session, [event.id, ...along.map(({ id }) => id)], target.viaCode ? null : target.publicKey);
       // View access only: an invitee who should edit can be given an edit
       // capability later, but over-granting can't be taken back.
       await sendInvite(
@@ -110,6 +115,7 @@ export function ShareEvent({
           : `Invitation sent to ${target.displayName}.`
       );
       setTag("");
+      onShared?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the invitation");
     } finally {
@@ -122,7 +128,9 @@ export function ShareEvent({
     setBusy(true);
     setError(null);
     try {
+      await shareCheckoffs(session, [event.id], null);
       setShareCode(await createShareCode(session, event.id));
+      onShared?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create a code");
     } finally {
@@ -153,6 +161,9 @@ export function ShareEvent({
             ))}
           </datalist>
         )}
+        <p className="field-hint">
+          Everyone who has this item can also see what was checked off in it, now and before they joined.
+        </p>
         {under.items.length > 0 && (
           <div className="share-under">
             {tooMany ? (

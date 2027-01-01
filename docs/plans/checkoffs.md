@@ -67,11 +67,20 @@ file
 ```
 
 A group file (#151) has one section for each item, encrypted separately, and
-each section has this shape. In place of the item's id it has a tag that only
-holders of the item can make. It also has:
+each section has this shape, with "i" in place of the item's id. The file
+itself knows a section by a tag that only holders of the item can make:
 
 ```
-  people[]             random id for this section
+group file
+  v
+  closed               nothing may be added: someone may have joined by code
+  sections             by tag, each an encrypted text
+```
+
+People and devices have other names in each section, made from the account's
+key, so that all of someone's devices find the same ones. A section also has:
+
+```
   names                names and contact details, encrypted with a key that
                        people who join by code don't get
   nesting              shared sub-items, in order
@@ -159,10 +168,22 @@ what the last one held if there is room. So an interrupted save can't leave
 one that disagrees.
 
 Group files fill up sooner, because each section is padded and encrypted by
-itself. In the same test, 10 items shared by 5 people took about 54 KB after
-a year, and 30 items shared by 4 people did not fit. So when a group file
-passes 64 KB, newly shared items start another file for the same people, and
-the oldest history moves on as above.
+itself. Measured with the real code after five years (#151), with a fifth of
+the items daily, two fifths weekly and the rest once:
+
+| | Least it could take | Sections of 1, 2, 4, 8 KB | In steps of 512 bytes |
+|---|---|---|---|
+| 12 items, 2 people | 1 KB | 26 KB | 19 KB |
+| 30 items, 4 people | 4 KB | 83 KB | 63 KB |
+| 10 items, 12 people | 2 KB | 70 KB | 43 KB |
+| 80 items, 4 people | 11 KB | 221 KB | 167 KB |
+
+So sections go up in steps of 512 bytes. They grow a little more often that
+way, but in the test that was mostly because time passed. Once a file passes
+64 KB, newly shared items start another one for the same person. When one
+would pass 96 KB, its biggest items move to a file of their own. One item
+that is too big by itself isn't saved, and the app says so. That takes
+thousands of ticks in one list.
 
 ## Saving
 
@@ -245,10 +266,30 @@ see that someone pressed it, but not why, or for which item.
 
 ## Group files
 
-**Which file.** Items shared by name with the same people use the same file.
+**Which file.** What someone shares by name goes in one file for each
+person they invite. The keyring says which, by that person's public key. An
+item that is shared with Ada and later with Sam stays in the file for Ada,
+and Sam joins it. Choosing by the exact group instead would start a new file
+for nearly every item, as people are invited one at a time, and then the
+server could count the items. Two people who each share things with the other
+have two files, because neither can know of the other's.
+
 Anything shared by code gets its own, because nobody knows who will use the
-code. An item keeps its file for good. When someone else joins, they join
-that file.
+code. That file is closed: nothing else is ever added.
+
+**Moving to another file** happens when an item gets a code while its file
+has other items, and when a file is too big:
+
+1. The item's section is saved in a new file.
+2. In the old file, a note takes its place that says where it went. That is
+   saved only if the old file is still the version that was copied, so
+   nothing can be lost in between.
+3. The item's content names the new file. Only then is the code made.
+
+After step 2, whoever reads the old file follows the note, also a device that
+was offline, and the next person who can edit the item does step 3. Before
+step 2, nothing points to the new file, so it does no harm. The tests cut this
+off at every request.
 
 **Finding it.** The item's encrypted content holds the file's id, tokens and
 key. Everyone who has the item can therefore open it, also someone who was
@@ -262,13 +303,14 @@ Comparing two versions of a file could still show which section changed. So:
 
 - every save encrypts again **every section the app can open**, changed or
   not
-- sections are padded to 1, 2, 4, 8 KB and so on
+- sections are padded to a multiple of 512 bytes, and never get smaller
 
 What someone in the group can still see about sections they can't open:
 
 - how many there are, their tags, which stay the same, and when one is added
-  or removed
-- when a section grows to the next size
+  or moves to another file
+- when a section grows by 512 bytes
+- whether the file is closed, so that someone may have joined by code
 - which sections are encrypted again together, and so belong to items that
   one person has. If they also share an item with that person, its log may
   tell them who that is.
@@ -314,7 +356,13 @@ see when each of them did something.
 **Shared or private?** When an item becomes shared, its section is first
 written to the group file and then removed from the private one. If that is
 interrupted, both hold the same changes, and applying them twice changes
-nothing.
+nothing. Each save first looks for such leftovers in the private file. So it
+also finds what a device saved there that didn't know yet.
+
+**Items shared before #151** get a file when someone who can edit them shares
+them again. Checking them off doesn't do it: nothing says that they are
+shared, as neither the server nor the keyring ever kept that. People who were
+invited could only view them, so they can't do it either.
 
 ## Rules on top
 

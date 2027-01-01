@@ -69,7 +69,7 @@ const timelineName = (title: string) =>
   within(screen.getByRole("region", { name: "Timeline" })).getByRole("button", { name: new RegExp(title) });
 const saved = async () => {
   const { file } = await syncCheckoffs(session);
-  return (await listEvents(session)).events.filter((e) => isDone({ file, older: [] }, e)).map((e) => e.title);
+  return (await listEvents(session)).events.filter((e) => isDone({ file, older: [], shared: new Map() }, e)).map((e) => e.title);
 };
 
 describe("checking off in the list", () => {
