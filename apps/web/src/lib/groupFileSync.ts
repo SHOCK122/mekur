@@ -402,11 +402,8 @@ export async function syncShared(
     const { item, state } = one;
     const names = namesIn(session, item.id);
     if (privateFile) {
-      const left = takeItem([privateFile], item.id, item.entries, names, state.salt);
-      if (left.rows.size > 0 || left.once.length > 0 || left.log.size > 0) {
-        mergeFile(state, left);
-        one.changed = true;
-      }
+      const left = takeItem([privateFile], item.id, item.entries, names, state.salt, state.foldedUntil);
+      if (mergeFile(state, left)) one.changed = true;
     }
     const changes = waiting.filter((change) => change.item === item.id);
     if (changes.length === 0) continue;

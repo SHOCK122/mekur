@@ -383,7 +383,9 @@ also finds what a device saved there that didn't know yet.
 
 **Dismissals** stay in the private file, also of shared items, until #154:
 people are told first that others will see them. So a shared item can have
-something in both files. Undoing a dismissal is saved in both.
+something in both files. Undoing a dismissal is saved in both, and stays in
+the private one until it is folded. Otherwise another device, whose copy still
+has the dismissal, would put it back.
 
 **Items shared before #151** get a file when someone who can edit them shares
 them again. Checking them off doesn't do it: nothing says that they are

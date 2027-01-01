@@ -798,11 +798,15 @@ function printsOf(file: StateFile, item: string, entries: readonly string[]): Ma
 }
 const isOwn = (series: Series, item: string) => series.item === item && series.person === ME;
 
-/** What someone dismissed is only for them (until #154), so it stays in their
- * private file when the item is shared. */
-function isDismissedAt(file: StateFile, place: Place): boolean {
-  const latest = file.latest.get(place.key);
-  return latest ? latest.state === "dismissed" : historyCode(file, place) === CODES.dismissed;
+/**
+ * What someone dismissed is only for them (until #154), so it stays in their
+ * private file when the item is shared. What undid it stays too, until it is
+ * in the history: another device's copy may still have the dismissal, and
+ * would take it for a change that was lost.
+ */
+function staysPrivate(file: StateFile): (place: Place) => boolean {
+  const logged = new Set([...file.log.values()].filter((entry) => entry.state === "dismissed").map(({ place }) => place.key));
+  return (place) => logged.has(place.key) || [CODES.dismissed, NOT_DONE_ANY_MORE].includes(historyCode(file, place));
 }
 /** All places of an item that has a repeat that the history of a row has. */
 function* placesOf(row: Row): Generator<[Place, number]> {
@@ -813,36 +817,49 @@ function* placesOf(row: Row): Generator<[Place, number]> {
   }
   for (const [time, code] of row.times) yield [at(time), code];
 }
-/** Whether someone dismissed an occurrence, by their private file. */
-export const isDismissedIn = (file: StateFile, item: string, occurrence: string): boolean =>
-  isDismissedAt(file, placeIn(file, item, occurrence, ME));
+/** Whether a change to this occurrence of a shared item also belongs in the
+ * private file. */
+export const isPrivatePlace = (file: StateFile, item: string, occurrence: string): boolean =>
+  staysPrivate(file)(placeIn(file, item, occurrence, ME));
+
+/** When someone last changed this, if that is still in the log. */
+export function lastChange(file: StateFile, item: string, occurrence: string, person: string): Stamp | null {
+  return file.latest.get(placeIn(file, item, occurrence, person).key) ?? null;
+}
 
 /**
  * What private files have about one item, as a file with other names.
  * `sources` has the oldest first. `entries` are those of a list: a
  * fingerprint alone doesn't tell what it is of. Without what is dismissed.
+ * `since` is until when the other file has all changes in its history. What
+ * stays here as well (see staysPrivate) was taken before then.
  */
 export function takeItem(
   sources: readonly StateFile[],
   item: string,
   entries: readonly string[],
   names: Names,
-  salt: string
+  salt: string,
+  since = -1
 ): StateFile {
   const taken = emptyFile(salt);
   for (const source of sources) {
     const prints = printsOf(source, item, entries);
+    const stays = staysPrivate(source);
+    const isDismissed = (place: Place) =>
+      (source.latest.get(place.key)?.state ?? stateOfCode(historyCode(source, place))) === "dismissed";
+    const skips = (place: Place) => isDismissed(place) || (since >= 0 && stays(place));
     for (const row of source.rows.values()) {
       if (!isOwn(row, item)) continue;
       const series = seriesOf(names.item, row.track, names.person);
       for (const [place, code] of placesOf(row)) {
-        if (code !== CODES.dismissed && !isDismissedAt(source, place)) setHistory(taken, { key: "", series, at: place.at }, code, null);
+        if (code !== CODES.dismissed && !skips(place)) setHistory(taken, { key: "", series, at: place.at }, code, null);
       }
     }
     for (const { year, codes } of source.once) {
       for (const [print, code] of codes) {
         const occurrence = prints.get(print);
-        if (occurrence === undefined || code === CODES.dismissed || isDismissedAt(source, { key: print, series: null, at: 0 })) continue;
+        if (occurrence === undefined || code === CODES.dismissed || skips({ key: print, series: null, at: 0 })) continue;
         setHistory(taken, placeIn(taken, names.item, occurrence, names.person), code, year);
       }
     }
@@ -851,7 +868,8 @@ export function takeItem(
     for (const { place, ...entry } of source.log.values()) {
       const { series, at, key } = place;
       const occurrence = series ? (isOwn(series, item) ? occurrenceAt(series.track, at) : undefined) : prints.get(key);
-      if (occurrence === undefined || entry.state === "dismissed" || isDismissedAt(source, place)) continue;
+      if (occurrence === undefined || entry.state === "dismissed" || isDismissed(place)) continue;
+      if (entry.time <= since && stays(place)) continue;
       put(taken, entryFor(taken, renamed({ ...entry, item, occurrence, person: ME }, names)));
     }
   }
@@ -867,7 +885,8 @@ export function dropItem(file: StateFile, item: string, entries: readonly string
   const history = [...file.rows.values()].filter((row) => isOwn(row, item)).flatMap((row) => [...placesOf(row)].map(([place]) => place));
   const once = [...prints.keys()].map((key): Place => ({ key, series: null, at: 0 })).filter((place) => historyCode(file, place) !== 0);
   const going = new Map([...logged, ...history, ...once].map((place) => [place.key, place]));
-  for (const [key, place] of going) if (isDismissedAt(file, place)) going.delete(key);
+  const stays = staysPrivate(file);
+  for (const [key, place] of going) if (stays(place)) going.delete(key);
   for (const place of going.values()) {
     setHistory(file, place, 0, null);
     file.latest.delete(place.key);
@@ -876,13 +895,17 @@ export function dropItem(file: StateFile, item: string, entries: readonly string
   return going.size > 0;
 }
 
-/** Adds all that `from` has. Both need the same salt. Where their histories
- * differ, the stronger state stays, as with a change that comes late. */
-export function mergeFile(file: StateFile, from: StateFile): void {
+/** Adds all that `from` has, and returns whether there was anything new. Both
+ * need the same salt. Where their histories differ, the stronger state stays,
+ * as with a change that comes late. */
+export function mergeFile(file: StateFile, from: StateFile): boolean {
+  let isNew = false;
   const add = (place: Place, code: number, year: number | null) => {
     const current = historyCode(file, place);
     if (code === 0 || (current !== 0 && !(code === CODES.done || (code === CODES.dismissed && current !== CODES.done)))) return;
+    if (code === current) return;
     setHistory(file, place, code, year);
+    isNew = true;
   };
   for (const row of from.rows.values()) {
     for (const [year, codes] of row.years) {
@@ -894,7 +917,11 @@ export function mergeFile(file: StateFile, from: StateFile): void {
   for (const { year, codes } of from.once) for (const [key, code] of codes) add({ key, series: null, at: 0 }, code, year);
   file.clock = Math.max(file.clock, from.clock);
   file.foldedUntil = Math.max(file.foldedUntil, from.foldedUntil);
-  for (const entry of from.log.values()) apply(file, { ...entry });
+  for (const entry of from.log.values()) {
+    isNew ||= !file.log.has(entry.id);
+    apply(file, { ...entry });
+  }
+  return isNew;
 }
 
 // --- Making room -----------------------------------------------------------

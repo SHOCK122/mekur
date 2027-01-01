@@ -70,6 +70,8 @@ async function device(session: Session) {
     shows: (item: string, occurrence = "") => on(() => isChecked(known(), { eventId: item, occurrence })),
     /** What its private file says. */
     private: (item: string, occurrence = "") => on(() => stateIn(known().file, item, occurrence)),
+    /** "dismissed" or "none". */
+    dismissed: async (item: string, occurrence = "") => ((await me.private(item, occurrence)) === "dismissed" ? "dismissed" : "none"),
     share: (ids: string[], person: string | null) => on(() => sync.shareCheckoffs(session, ids, person)),
     forget: () => on(() => localStorage.setItem("x", "x")).then(() => (storage = { "schedule-app:session": JSON.stringify(session) })),
     storage: () => storage,
@@ -352,6 +354,23 @@ describe("a code for an item whose file holds others", () => {
 });
 
 describe("dismissing", () => {
+  it("doesn't come back from another device once it was undone", async () => {
+    for (const state of ["none", "done"] as const) {
+      const [a, b] = [await device(ada), await device(ada)];
+      await a.share([PLANTS], "sam-key");
+      await a.open();
+      await a.check(PLANTS, DAY1, "dismissed");
+      await a.sync();
+      await b.open();
+      expect(await b.private(PLANTS, DAY1)).toBe("dismissed");
+      await b.check(PLANTS, DAY1, state);
+      await b.sync();
+      await a.open();
+      await b.open();
+      for (const one of [a, b]) expect([await one.dismissed(PLANTS, DAY1), await one.shows(PLANTS, DAY1)]).toEqual(["none", state === "done"]);
+    }
+  });
+
   const sections = () => {
     const at = fileOf(PLANTS);
     const section = openSection(readGroup(contentsOf(at)), at.eventId, keys[PLANTS]!, Date.now());
@@ -359,6 +378,25 @@ describe("dismissing", () => {
     return JSON.stringify([[...section.state.log.values()].map((e) => e.state), [...section.state.rows.values()].map((r) => [...r.years.values()].map((y) => y.includes(2)))]);
   };
   const DAY3 = dayKey("2026-01-03", "09:00");
+
+  it("isn't done again once the item has had many changes since", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-08-01T12:00:00Z") });
+    const a = await device(ada);
+    await a.share([PLANTS], "sam-key");
+    await a.open();
+    for (const state of ["dismissed", "done", "none"] as const) {
+      vi.advanceTimersByTime(1000);
+      await a.check(PLANTS, DAY1, state);
+      await a.sync();
+    }
+    // More than stay in the log of one item.
+    for (let i = 1; i <= 205; i++) {
+      vi.advanceTimersByTime(1000);
+      await a.check(PLANTS, dayKey(new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), "09:00"));
+    }
+    for (let i = 0; i < 2; i++) await a.sync();
+    expect([await a.shows(PLANTS, DAY1), await a.shows(PLANTS, DAY2)]).toEqual([false, true]);
+  }, 20_000);
 
   it("stays private when the item is shared, before and after", async () => {
     const now = new Date("2026-01-04T12:00:00Z").getTime();
@@ -388,10 +426,77 @@ describe("dismissing", () => {
     for (const [day, state] of [[DAY1, "none"], [DAY3, "done"]] as const) {
       await a.check(PLANTS, day, state);
       await a.sync();
-      expect([await a.waiting(), await a.private(PLANTS, day), await a.shows(PLANTS, day)]).toEqual([0, "none", state === "done"]);
+      expect([await a.waiting(), await a.dismissed(PLANTS, day), await a.shows(PLANTS, day)]).toEqual([0, "none", state === "done"]);
     }
     expect(sections()).not.toMatch(/dismissed|true/);
   });
+});
+
+describe("any order of changes, with two people on two devices each", () => {
+  const ITEMS = [PLANTS, PARTY];
+  const STATES: CheckState[] = ["done", "none", "dismissed"];
+
+  /** The last change of each person counts, wherever it was made. But of a
+   * shared item, "done" stays when it is dismissed after. */
+  async function history(seed: number): Promise<string[]> {
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-10T12:00:00Z") });
+    servers.ada.elsewhere((c) => ({ ...c }));
+    const devices = [await device(ada), await device(ada)];
+    const expected = new Map<string, CheckState>();
+    const wasDone = new Map<string, boolean>();
+    let shared = false;
+    const steps: string[] = [];
+    for (let step = 0; step < 45; step++) {
+      vi.setSystemTime(Date.now() + 1000 + random(36) * 3_600_000);
+      if (step === 12) {
+        await devices[0]!.share(ITEMS, "sam-key");
+        give(...ITEMS);
+        devices.push(await device(sam), await device(sam));
+        shared = true;
+        steps.push("share");
+        continue;
+      }
+      if (step === 30 && random(2)) {
+        await devices[0]!.refresh();
+        await devices[0]!.share([PLANTS], null);
+        steps.push("code");
+        continue;
+      }
+      const at = random(devices.length);
+      if (random(3) === 0) {
+        await devices[at]!.open();
+        steps.push(`${at} opens`);
+        continue;
+      }
+      const item = ITEMS[random(2)]!;
+      const occurrence = item === PLANTS ? [DAY1, DAY2][random(2)]! : "";
+      const state = STATES[random(3)]!;
+      await devices[at]!.check(item, occurrence, state);
+      const key = [at > 1 ? "sam" : "ada", item, occurrence].join(" ");
+      expected.set(key, state);
+      if (state !== "dismissed") wasDone.set(key, state === "done");
+      steps.push(`${at} ${item.slice(-1)} ${occurrence.slice(8, 10)} ${state}`);
+    }
+    expect(shared).toBe(true);
+    for (let round = 0; round < 3; round++) for (const one of devices) await one.open();
+    const wrong: string[] = [];
+    for (const [i, one] of devices.entries()) {
+      if ((await one.waiting()) > 0) wrong.push(`${i} waits`);
+      for (const [key, state] of expected) {
+        const [person, item, occurrence] = key.split(" ") as [string, string, string];
+        if (person !== (i > 1 ? "sam" : "ada")) continue;
+        const shown = (await one.shows(item, occurrence)) ? "done" : await one.dismissed(item, occurrence);
+        const isRight = shown === state || (state === "dismissed" && shown === "done" && wasDone.get(key));
+        if (!isRight) wrong.push(`${i} ${key}: ${shown}, not ${state}`);
+      }
+    }
+    return wrong.length > 0 ? [...wrong, ...steps] : [];
+  }
+
+  it.each(Array.from({ length: 30 }, (_, i) => i + 1))("the last one counts (%i)", async (seed) => {
+    expect(await history(seed * 7919)).toEqual([]);
+  }, 20_000);
 });
 
 /** Runs `action` again and again, each time cut off at the next request:

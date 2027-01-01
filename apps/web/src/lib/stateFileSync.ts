@@ -13,6 +13,7 @@ import {
   type SharedState,
   type SharedStates,
 } from "./groupFileSync.js";
+import { ITEM } from "./groupFile.js";
 import { ApiError } from "./http.js";
 import { createItem, readItem, removeItem, saveItem, type Stored } from "./itemStore.js";
 import { checkoffPointerIn, knownKeyring, loadKeyring, setCheckoffPointer, type ItemAccess } from "./keyring.js";
@@ -25,7 +26,8 @@ import {
   emptyFile,
   fileSize,
   fold,
-  isDismissedIn,
+  isPrivatePlace,
+  lastChange,
   makeRoom,
   MAX_FILE_BYTES,
   ME,
@@ -282,7 +284,7 @@ async function trySync(
   const isPrivate = (change: Change, file: StateFile | null) =>
     !isShared(change) ||
     change.state === "dismissed" ||
-    (file !== null && isDismissedIn(file, change.item, change.occurrence)) ||
+    (file !== null && isPrivatePlace(file, change.item, change.occurrence)) ||
     waitingChanges(session).some((c) => c.state === "dismissed" && c.item === change.item && c.occurrence === change.occurrence);
   const own = (file: StateFile | null) => waitingChanges(session).filter((change) => isPrivate(change, file));
   const sync = (privateFile: StateFile | null) =>
@@ -336,10 +338,16 @@ async function trySync(
     return result({ file, restored }, shared);
   }
 
-  applyChanges(file, waiting);
-  // What is no longer dismissed.
-  dropShared();
+  // A dismissal from before something that only the group file knows of.
+  const isOver = ({ item, occurrence, state, time, count }: Change) => {
+    const group = state === "dismissed" ? shared.states.get(item) : undefined;
+    const last = group && lastChange(group.file, ITEM, occurrence, group.person);
+    return last ? last.time > time || (last.time === time && last.count > count) : false;
+  };
+  applyChanges(file, waiting.filter((change) => !isOver(change)));
   fold(file);
+  // What is in the history now and no longer dismissed.
+  dropShared();
   const archives = await moveHistory(session, file);
   file.revision += 1;
   const contents = writeFile(file);
