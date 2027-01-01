@@ -1,5 +1,8 @@
-import type { DecryptedEvent } from "./events.js";
+import type { DoneLookup } from "./checkoffs.js";
+import type { DecryptedEvent, ScheduledEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
+import { MAX_MISSED, missedBefore } from "./missed.js";
+import { countedApart } from "./occurrenceKeys.js";
 import { expandOccurrences } from "./recurrence.js";
 
 /** One local day: `start` is in it, `end` is the start of the next one. */
@@ -61,6 +64,11 @@ export interface TaskRow extends RowBase {
   start: Date;
   end: Date | null;
   continuous: boolean;
+  /** From an earlier day, and not done since. */
+  carried?: boolean;
+  /** How many weren't done, this one included. Absent for one. More than
+   * MAX_MISSED means at least that many. */
+  count?: number;
 }
 
 /** What is on in `day`, in time order. Says nothing about drawing it. */
@@ -73,7 +81,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
     const add = (recurrenceId: Date, start: Date, end: Date | null) =>
       rows.push({
         kind: "task",
-        key: event.recurrence ? `${event.id} ${recurrenceId.getTime()}` : event.id,
+        key: taskKey(event, recurrenceId),
         eventId: event.id,
         recurrenceId,
         title: event.title,
@@ -91,12 +99,127 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
     const start = new Date(event.startTime);
     if (event.continuous && !event.endTime && !event.recurrence && start < day.start) add(start, start, null);
   }
-  return rows.sort(
-    (a, b) =>
-      a.start.getTime() - b.start.getTime() ||
-      (a.end ?? a.start).getTime() - (b.end ?? b.start).getTime() ||
-      (a.key < b.key ? -1 : 1)
-  );
+  return rows.sort(inTimeOrder);
+}
+
+const inTimeOrder = (a: TaskRow, b: TaskRow) =>
+  a.start.getTime() - b.start.getTime() ||
+  (a.end ?? a.start).getTime() - (b.end ?? b.start).getTime() ||
+  (a.key < b.key ? -1 : 1);
+
+/** The key of an item's row, or of one of its occurrences. */
+export const taskKey = (event: Pick<DecryptedEvent, "id" | "recurrence">, recurrenceId?: Date) =>
+  event.recurrence && recurrenceId ? `${event.id} ${recurrenceId.getTime()}` : event.id;
+
+export interface TodaysList {
+  tasks: TaskRow[];
+  goals: GoalRow[];
+  done: DoneRow[];
+  /** Whether something that is on today is done. */
+  doneToday: boolean;
+  /** How many events from earlier days, with a start and an end, aren't
+   * done. They aren't in `tasks`. */
+  pastEvents: number;
+}
+
+/**
+ * The list for `day`: what is on, what wasn't done on earlier days, the goals
+ * and what is done.
+ *
+ * What repeats is never there twice for having been missed: today's copy says
+ * how often. If there is none today, the last one stays. What started before
+ * `carryFrom` isn't carried along, and nothing is while that isn't known.
+ * Nor is what this person can't check off: it would never leave.
+ */
+export function todaysList(
+  events: DecryptedEvent[],
+  day: Day,
+  now: Date,
+  carryFrom: Date | null,
+  isDone: DoneLookup
+): TodaysList {
+  const onToday = new Map<string, TaskRow[]>();
+  for (const row of taskRows(events, day)) onToday.set(row.eventId, [...(onToday.get(row.eventId) ?? []), row]);
+  const tasks: TaskRow[] = [];
+  const doneOccurrences: TaskRow[] = [];
+  let doneToday = false;
+  let pastEvents = 0;
+
+  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number) => {
+    if (event.endTime) pastEvents++;
+    else {
+      tasks.push({
+        kind: "task",
+        key: taskKey(event, recurrenceId),
+        ...rowBase(event),
+        recurrenceId,
+        start,
+        end: null,
+        continuous: false,
+        carried: true,
+        ...(count > 1 && { count }),
+      });
+    }
+  };
+
+  for (const event of events) {
+    if (!hasStart(event)) continue;
+    const rows = onToday.get(event.id) ?? [];
+    const done = rows.filter((row) => isDone(event, row.recurrenceId));
+    doneToday ||= done.length > 0;
+    let open = rows.filter((row) => !done.includes(row));
+    const parts = event.recurrence && countedApart(event);
+    if (parts) doneOccurrences.push(...done);
+    if (event.canEdit && parts && parts.withinDay) {
+      open = upToNow(open, done, now);
+    } else if (event.canEdit && parts && carryFrom) {
+      let missedHere = false;
+      for (const [time, { latest, count }] of missedBefore(event, day.start, carryFrom, isDone)) {
+        const sameTime = (row: TaskRow) => parts.timeOf(row.recurrenceId) === time;
+        // One check clears them all.
+        if (done.some(sameTime)) continue;
+        const copy = open.find(sameTime);
+        if (copy) open = open.map((row) => (row === copy ? { ...row, count: count + 1 } : row));
+        // An event that has several times is one event.
+        else if (!event.endTime || !missedHere) {
+          carry(event, latest.recurrenceId, latest.start, count);
+          missedHere = true;
+        }
+      }
+    } else if (event.canEdit && carryFrom && !event.recurrence && rows.length === 0 && !isDone(event)) {
+      const start = new Date(event.startTime);
+      if (start >= carryFrom && start < day.start) carry(event, start, start, 1);
+    }
+    tasks.push(...open);
+  }
+
+  return {
+    tasks: tasks.sort(inTimeOrder),
+    goals: goalRows(events.filter((e) => !isDone(e))),
+    // Of what repeats, only today's: the rest is on the timeline.
+    done: doneRows(
+      events.filter((e) => isDone(e)),
+      doneOccurrences
+    ),
+    doneToday,
+    pastEvents,
+  };
+}
+
+/** Of what repeats by the hour or minute, those up to now are one row too,
+ * counted since the last that was done today. */
+function upToNow(open: TaskRow[], done: TaskRow[], now: Date): TaskRow[] {
+  const lastDone = Math.max(0, ...done.map((row) => row.start.getTime()));
+  const past = open.filter((row) => row.start <= now && row.start.getTime() > lastDone);
+  const later = open.filter((row) => row.start > now);
+  const latest = past.at(-1);
+  return latest ? [{ ...latest, ...(past.length > 1 && { count: past.length }) }, ...later] : later;
+}
+
+/** A count in words, for screen readers, and as it is drawn. */
+export function countText(count: number): { short: string; words: string } {
+  const most = count > MAX_MISSED;
+  return { short: `×${most ? `${MAX_MISSED}+` : count}`, words: `${most ? `more than ${MAX_MISSED}` : count} not done` };
 }
 
 /** What has no start, in the order it was added. */

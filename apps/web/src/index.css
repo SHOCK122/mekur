@@ -1298,6 +1298,17 @@ button[aria-disabled="true"]:not(.header-link) {
   overflow-wrap: anywhere;
 }
 
+.task-list-count {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.task-list-past {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
 /* On a phone the title needs the room more: a start and an end go on two
    lines. */
 @container (max-width: 30rem) {
