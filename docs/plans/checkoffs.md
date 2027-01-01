@@ -73,7 +73,7 @@ itself knows a section by a tag that only holders of the item can make:
 ```
 group file
   v
-  closed               nothing may be added: someone may have joined by code
+  closed               made for a code, so nothing is added. Only a hint
   sections             by tag, each an encrypted text
 ```
 
@@ -171,15 +171,27 @@ Group files fill up sooner, because each section is padded and encrypted by
 itself. Measured with the real code after five years (#151), with a fifth of
 the items daily, two fifths weekly and the rest once:
 
-| | Least it could take | Sections of 1, 2, 4, 8 KB | In steps of 512 bytes |
+| | Least it could take | Sections of 1, 2, 4, 8 KB | 1 KB, then steps of 512 bytes |
 |---|---|---|---|
-| 12 items, 2 people | 1 KB | 26 KB | 19 KB |
-| 30 items, 4 people | 4 KB | 83 KB | 63 KB |
-| 10 items, 12 people | 2 KB | 70 KB | 43 KB |
-| 80 items, 4 people | 11 KB | 221 KB | 167 KB |
+| 12 items, 2 people | 1 KB | 26 KB | 22 KB |
+| 30 items, 4 people | 4 KB | 83 KB | 69 KB |
+| 10 items, 12 people | 2 KB | 70 KB | 45 KB |
+| 80 items, 4 people | 11 KB | 221 KB | 183 KB |
 
-So sections go up in steps of 512 bytes. They grow a little more often that
-way, but in the test that was mostly because time passed. Once a file passes
+How often others could see a section grow in those five years, and on which
+day first, for an item that 4 people share:
+
+| | 1, 2, 4, 8 KB | Steps of 512 bytes | 1 KB, then steps of 512 bytes |
+|---|---|---|---|
+| Once | never | never | never |
+| Weekly, a fifth done | 1 time, day 959 | 3 times, day 147 | 2 times, day 959 |
+| Weekly, all done | 1 time, day 623 | 3 times, day 28 | 2 times, day 623 |
+| Daily, a tenth done | 1 time, day 548 | 3 times, day 29 | 2 times, day 548 |
+| Daily, all done | 2 times, day 153 | 4 times, day 4 | 3 times, day 153 |
+
+So a section takes 1 KB at least, and then goes up in steps of 512 bytes.
+Starting at 512 bytes would soon tell a busy item from a quiet one. Once a
+file passes
 64 KB, newly shared items start another one for the same person. When one
 would pass 96 KB, its biggest items move to a file of their own. One item
 that is too big by itself isn't saved, and the app says so. That takes
@@ -275,10 +287,14 @@ server could count the items. Two people who each share things with the other
 have two files, because neither can know of the other's.
 
 Anything shared by code gets its own, because nobody knows who will use the
-code. That file is closed: nothing else is ever added.
+code. Nothing else is ever added to it. What makes sure of that is the
+keyring, which never names such a file for a person. The file itself says
+that it is closed, but whoever uses the code could change that. So a file that
+was made for a person is never used for a code, even if it holds only that
+item.
 
-**Moving to another file** happens when an item gets a code while its file
-has other items, and when a file is too big:
+**Moving to another file** happens when an item gets a code while it is in a
+file for a person, and when a file is too big:
 
 1. The item's section is saved in a new file.
 2. In the old file, a note takes its place that says where it went. That is
@@ -303,13 +319,14 @@ Comparing two versions of a file could still show which section changed. So:
 
 - every save encrypts again **every section the app can open**, changed or
   not
-- sections are padded to a multiple of 512 bytes, and never get smaller
+- sections are padded to 1 KB, 1.5 KB, 2 KB and so on, and never get smaller
 
 What someone in the group can still see about sections they can't open:
 
 - how many there are, their tags, which stay the same, and when one is added
   or moves to another file
-- when a section grows by 512 bytes
+- when a section grows by 512 bytes, which over the years hints at how much
+  an item is used
 - whether the file is closed, so that someone may have joined by code
 - which sections are encrypted again together, and so belong to items that
   one person has. If they also share an item with that person, its log may
@@ -363,6 +380,10 @@ written to the group file and then removed from the private one. If that is
 interrupted, both hold the same changes, and applying them twice changes
 nothing. Each save first looks for such leftovers in the private file. So it
 also finds what a device saved there that didn't know yet.
+
+**Dismissals** stay in the private file, also of shared items, until #154:
+people are told first that others will see them. So a shared item can have
+something in both files. Undoing a dismissal is saved in both.
 
 **Items shared before #151** get a file when someone who can edit them shares
 them again. Checking them off doesn't do it: nothing says that they are

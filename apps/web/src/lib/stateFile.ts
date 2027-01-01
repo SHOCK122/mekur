@@ -798,10 +798,29 @@ function printsOf(file: StateFile, item: string, entries: readonly string[]): Ma
 }
 const isOwn = (series: Series, item: string) => series.item === item && series.person === ME;
 
+/** What someone dismissed is only for them (until #154), so it stays in their
+ * private file when the item is shared. */
+function isDismissedAt(file: StateFile, place: Place): boolean {
+  const latest = file.latest.get(place.key);
+  return latest ? latest.state === "dismissed" : historyCode(file, place) === CODES.dismissed;
+}
+/** All places of an item that has a repeat that the history of a row has. */
+function* placesOf(row: Row): Generator<[Place, number]> {
+  const at = (at: number): Place => ({ key: JSON.stringify([row.item, occurrenceAt(row.track, at), row.person]), series: row, at });
+  for (const [year, codes] of row.years) {
+    const first = dayOf(`${String(year).padStart(4, "0")}-01-01`);
+    for (let day = 0; day < codes.length; day++) if (codes[day] !== 0) yield [at(first + day), codes[day]!];
+  }
+  for (const [time, code] of row.times) yield [at(time), code];
+}
+/** Whether someone dismissed an occurrence, by their private file. */
+export const isDismissedIn = (file: StateFile, item: string, occurrence: string): boolean =>
+  isDismissedAt(file, placeIn(file, item, occurrence, ME));
+
 /**
  * What private files have about one item, as a file with other names.
  * `sources` has the oldest first. `entries` are those of a list: a
- * fingerprint alone doesn't tell what it is of.
+ * fingerprint alone doesn't tell what it is of. Without what is dismissed.
  */
 export function takeItem(
   sources: readonly StateFile[],
@@ -815,14 +834,16 @@ export function takeItem(
     const prints = printsOf(source, item, entries);
     for (const row of source.rows.values()) {
       if (!isOwn(row, item)) continue;
-      const into = rowIn(taken, seriesOf(names.item, row.track, names.person));
-      for (const [year, codes] of row.years) codes.forEach((code, day) => code !== 0 && (yearIn(into, year)[day] = code));
-      for (const [at, code] of row.times) into.times.set(at, code);
+      const series = seriesOf(names.item, row.track, names.person);
+      for (const [place, code] of placesOf(row)) {
+        if (code !== CODES.dismissed && !isDismissedAt(source, place)) setHistory(taken, { key: "", series, at: place.at }, code, null);
+      }
     }
     for (const { year, codes } of source.once) {
       for (const [print, code] of codes) {
         const occurrence = prints.get(print);
-        if (occurrence !== undefined) setHistory(taken, placeIn(taken, names.item, occurrence, names.person), code, year);
+        if (occurrence === undefined || code === CODES.dismissed || isDismissedAt(source, { key: print, series: null, at: 0 })) continue;
+        setHistory(taken, placeIn(taken, names.item, occurrence, names.person), code, year);
       }
     }
     taken.clock = Math.max(taken.clock, source.clock);
@@ -830,25 +851,29 @@ export function takeItem(
     for (const { place, ...entry } of source.log.values()) {
       const { series, at, key } = place;
       const occurrence = series ? (isOwn(series, item) ? occurrenceAt(series.track, at) : undefined) : prints.get(key);
-      if (occurrence === undefined) continue;
+      if (occurrence === undefined || entry.state === "dismissed" || isDismissedAt(source, place)) continue;
       put(taken, entryFor(taken, renamed({ ...entry, item, occurrence, person: ME }, names)));
     }
   }
   return taken;
 }
 
-/** Whether a private file had anything about an item. It no longer does. */
+/** Whether a private file had anything about an item that takeItem takes. It
+ * no longer does. */
 export function dropItem(file: StateFile, item: string, entries: readonly string[]): boolean {
   const prints = printsOf(file, item, entries);
-  let had = false;
-  for (const [key, row] of file.rows) if (isOwn(row, item)) had = file.rows.delete(key) || had;
-  for (const { codes } of file.once) for (const print of prints.keys()) had = codes.delete(print) || had;
-  for (const [id, { place }] of file.log) {
-    if (place.series ? !isOwn(place.series, item) : !prints.has(place.key)) continue;
+  const isOf = ({ series, key }: Place) => (series ? isOwn(series, item) : prints.has(key));
+  const logged = [...file.log.values()].map(({ place }) => place).filter(isOf);
+  const history = [...file.rows.values()].filter((row) => isOwn(row, item)).flatMap((row) => [...placesOf(row)].map(([place]) => place));
+  const once = [...prints.keys()].map((key): Place => ({ key, series: null, at: 0 })).filter((place) => historyCode(file, place) !== 0);
+  const going = new Map([...logged, ...history, ...once].map((place) => [place.key, place]));
+  for (const [key, place] of going) if (isDismissedAt(file, place)) going.delete(key);
+  for (const place of going.values()) {
+    setHistory(file, place, 0, null);
     file.latest.delete(place.key);
-    had = file.log.delete(id) || had;
   }
-  return had;
+  for (const [id, { place }] of file.log) if (going.has(place.key)) file.log.delete(id);
+  return going.size > 0;
 }
 
 /** Adds all that `from` has. Both need the same salt. Where their histories

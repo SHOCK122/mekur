@@ -16,7 +16,7 @@ import {
   type Section,
 } from "./groupFile.js";
 import { believable, createItem, removeItem, savedTime, saveItem } from "./itemStore.js";
-import { groupFileFor, isEntryFor, knownKeyring, loadKeyring, setGroupFile, type KeyringEntry } from "./keyring.js";
+import { groupFileFor, isEntryFor, isGroupFile, knownKeyring, loadKeyring, setGroupFile, type KeyringEntry } from "./keyring.js";
 import { loadSession, type Session } from "./session.js";
 import {
   applyChanges,
@@ -523,13 +523,11 @@ export async function prepareToShare(
   }
   for (const file of new Set([...shared.opened.values()].map((one) => one.in))) {
     const moving = inFile(shared, file);
-    if (file.group.sections.size > moving.length) {
-      if (!(await moveItems(session, shared, file, moving))) return false;
-    } else if (!file.group.closed) {
-      file.group.closed = true;
-      const saved = await saveFile(session, shared, file);
-      if (saved === null || saved === TOO_BIG) return false;
-    }
+    // A file that was made for a person never becomes one for a code, even
+    // if it has nothing else in it: more could be added for that person. That
+    // it is closed doesn't show this, as anyone in it could have written that.
+    const isApart = file.group.closed && file.group.sections.size === moving.length && !isGroupFile({ entries }, file.at);
+    if (!isApart && !(await moveItems(session, shared, file, moving))) return false;
   }
   // Whoever gets the code must not find the file that it was in.
   for (const { item, in: file } of shared.opened.values()) {
@@ -540,41 +538,64 @@ export async function prepareToShare(
   return true;
 }
 
+interface ToAdd extends NewSection {
+  id: string;
+  state: StateFile;
+}
+
+/** The first of these that fit in a file of `size` bytes: at least one. */
+function fitting(sections: readonly ToAdd[], size: number): ToAdd[] {
+  let count = 0;
+  for (const section of sections) {
+    size += groupSize(writeGroup(emptyGroup(), "", [section]));
+    if (count > 0 && size > FULL_BYTES) break;
+    count++;
+  }
+  return sections.slice(0, count);
+}
+
 async function addToFile(
   session: Session,
-  sections: { id: string; itemKey: string; state: StateFile }[],
+  sections: readonly ToAdd[],
   person: string | null,
   all: readonly Event[]
 ): Promise<boolean> {
-  let to: CheckoffFile | null = null;
-  if (person !== null) {
-    const known = groupFileFor(await loadKeyring(session), person);
+  let left = sections;
+  /** Once they are in a file. False when another device gave one of them
+   * another file, which may not be fit for a code. */
+  const added = async (these: readonly ToAdd[], to: CheckoffFile) => {
+    left = left.slice(these.length);
+    const used = await setCheckoffFile(session, these.map(({ id }) => id), to);
+    return used.every(({ eventId }) => eventId === to.eventId);
+  };
+
+  let full: string | undefined;
+  const known = person === null ? null : groupFileFor(await loadKeyring(session), person);
+  if (known) {
+    full = known.eventId;
     // With what this person has in it already, to encrypt that again too.
-    const held = known ? (await sharedItems(session, all)).filter((item) => item.file.eventId === known.eventId) : [];
+    const held = (await sharedItems(session, all)).filter((item) => item.file.eventId === known.eventId);
     const shared = await open(session, held);
-    if (known && !shared.files.has(known.eventId)) {
-      const file = (await loadFiles(session, [known])).get(known.eventId);
-      if (file) shared.files.set(known.eventId, file);
-    }
-    const file = known && shared.files.get(known.eventId);
-    if (file && !file.restored && !file.group.closed && groupSize(writeGroup(file.group, known.eventId, [])) < FULL_BYTES) {
+    const file = shared.files.get(known.eventId) ?? (await loadFiles(session, [known])).get(known.eventId);
+    const size = file ? groupSize(writeGroup(file.group, known.eventId, [])) : 0;
+    if (file && !file.restored && !file.group.closed && size < FULL_BYTES) {
+      const these = fitting(left, size);
       // From an earlier try, which was interrupted.
-      for (const section of sections) {
-        const there = openSection(file.group, known.eventId, section.itemKey, file.savedAt);
-        if (there.kind !== "here") continue;
-        mergeFile(there.state, section.state);
-        section.state = there.state;
+      for (const { itemKey, state } of these) {
+        const there = openSection(file.group, known.eventId, itemKey, file.savedAt);
+        if (there.kind === "here") mergeFile(state, there.state);
       }
-      const saved = await saveFile(session, shared, file, sections);
-      if (saved === null) return false;
-      if (saved !== TOO_BIG) to = known;
+      const saved = await saveFile(session, shared, file, these);
+      if (saved === null || (saved !== TOO_BIG && !(await added(these, known)))) return false;
     }
-    to ??= await startFile(session, person, sections, known?.eventId);
-  } else to = await createFile(session, sections, true);
-  if (!to) return false;
-  const used = await setCheckoffFile(session, sections.map(({ id }) => id), to);
-  // Another device may have given one a file that isn't fit for a code.
-  return used.every(({ eventId }) => eventId === to!.eventId);
+  }
+  while (left.length > 0) {
+    const these = fitting(left, 0);
+    const to = person === null ? await createFile(session, these, true) : await startFile(session, person, these, full);
+    if (!to || !(await added(these, to))) return false;
+    full = to.eventId;
+  }
+  return true;
 }
 
 /** Starts a file for what is shared with this person from now on. */

@@ -25,6 +25,7 @@ import {
   emptyFile,
   fileSize,
   fold,
+  isDismissedIn,
   makeRoom,
   MAX_FILE_BYTES,
   ME,
@@ -197,7 +198,7 @@ export function knownSharedStates(session: Session, events: readonly DecryptedEv
 export function applyToShared(session: Session, states: SharedStates, changes: readonly Change[]): void {
   for (const change of changes) {
     const state: SharedState | undefined = states.get(change.item);
-    if (state) applyChanges(state.file, [renamed(change, namesIn(session, change.item))]);
+    if (state && change.state !== "dismissed") applyChanges(state.file, [renamed(change, namesIn(session, change.item))]);
   }
 }
 
@@ -276,9 +277,20 @@ async function trySync(
     for (const { id } of changes) localStorage.removeItem(waitingKey(userId, id));
   };
   const isShared = (change: Change) => items.some((item) => item.id === change.item);
-  const own = () => waitingChanges(session).filter((change) => !isShared(change));
+  // Dismissing is private, also for shared items (see takeItem). Undoing that
+  // concerns both files, and waits until both are saved.
+  const isPrivate = (change: Change, file: StateFile | null) =>
+    !isShared(change) ||
+    change.state === "dismissed" ||
+    (file !== null && isDismissedIn(file, change.item, change.occurrence)) ||
+    waitingChanges(session).some((c) => c.state === "dismissed" && c.item === change.item && c.occurrence === change.occurrence);
+  const own = (file: StateFile | null) => waitingChanges(session).filter((change) => isPrivate(change, file));
   const sync = (privateFile: StateFile | null) =>
-    syncShared(session, items, { waiting: waitingChanges(session).filter(isShared), privateFile, saved: done });
+    syncShared(session, items, {
+      waiting: waitingChanges(session).filter((change) => isShared(change) && change.state !== "dismissed"),
+      privateFile,
+      saved: (changes) => done(changes.filter((change) => !isPrivate(change, privateFile))),
+    });
   /** `others` are changes to shared items that are still waiting. */
   const result = ({ file, restored }: Pick<Checkoffs, "file" | "restored">, shared: SharedResult) => ({
     file,
@@ -290,7 +302,7 @@ async function trySync(
   });
 
   // Nobody gets a private file for what they share.
-  if (items.length > 0 && own().length === 0 && !checkoffPointerIn(await knownKeyring(session))) {
+  if (items.length > 0 && own(null).length === 0 && !checkoffPointerIn(await knownKeyring(session))) {
     const shared = await sync(null);
     return shared && result({ file: emptyFile(), restored: false }, shared);
   }
@@ -315,15 +327,18 @@ async function trySync(
   // First, so that what moves to a group file is there before it goes here.
   const shared = await sync(file);
   if (!shared) return null;
-  const moved = items.filter(({ id, entries }) => shared.states.has(id) && dropItem(file, id, entries)).length > 0;
+  const waiting = own(file).filter((change) => change.state === "dismissed" || !shared.unsaved.has(change.item));
+  const dropShared = () => items.filter(({ id, entries }) => shared.states.has(id) && dropItem(file, id, entries)).length > 0;
+  const moved = dropShared();
 
-  const waiting = own();
   if (waiting.length === 0 && !restored && !moved) {
     keepCopy(userId, { eventId: item.eventId, savedAt: stored.savedAt, contents: stored.contents });
     return result({ file, restored }, shared);
   }
 
   applyChanges(file, waiting);
+  // What is no longer dismissed.
+  dropShared();
   fold(file);
   const archives = await moveHistory(session, file);
   file.revision += 1;
@@ -395,8 +410,10 @@ export async function shareCheckoffs(session: Session, ids: readonly string[], p
   await syncCheckoffs(session, [...others, ...now]).catch(() => {});
 }
 
-/** All private files, the oldest first. None if they can't be read: what is
- * in them is then only missing for others until the next save. */
+/** All private files, the oldest first. If the newest can't be read, what is
+ * in it goes along with the next save that can (see syncShared). What is in an
+ * older one that can't be read is lost to the shared item, as it is to this
+ * person. */
 async function privateFiles(session: Session): Promise<StateFile[]> {
   const item = checkoffPointerIn(await knownKeyring(session));
   const stored = item && (await readItem(session, item));

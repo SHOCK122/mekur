@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fromBase64, generateSymmetricKey } from "@schedule-app/crypto";
 import {
-  CELL_BYTES, emptyGroup, ITEM, newSection, openSection, readGroup, sectionKeys, writeGroup, 
+  CELL_BYTES, emptyGroup, ITEM, LEAST_BYTES, newSection, openSection, readGroup, sectionKeys, writeGroup, 
 } from "../src/lib/groupFile.js";
 import type { CheckoffFile } from "@schedule-app/shared";
 import { applyChanges, stateIn, type StateFile } from "../src/lib/stateFile.js";
@@ -79,7 +79,7 @@ describe("a group file", () => {
     const second = writeGroup(again({ ...first, later: 1 }), FILE, [{ itemKey: plants, state: newSection(plants) }]) as typeof first;
     expect(second.sections[theirs!]).toBe(first.sections[theirs!]);
     expect(second.sections[mine!]!.length).toBe(first.sections[mine!]!.length);
-    expect(fromBase64(first.sections[mine!]!).length).toBeGreaterThan(CELL_BYTES);
+    expect(fromBase64(first.sections[mine!]!).length).toBeGreaterThan(LEAST_BYTES);
     expect(second).toMatchObject({ later: 1 });
   });
 
@@ -92,7 +92,7 @@ describe("a group file", () => {
     const long = checked(Array.from({ length: 90 }, (_, i) => `entry ${i}`));
     const full = again(writeGroup(emptyGroup(), FILE, [{ itemKey: plants, state: long }]));
     const left = again(writeGroup(full, FILE, [{ itemKey: plants, movedTo: to }]));
-    expect([...left.sections.values()].map((part) => fromBase64(part).length)).toEqual([CELL_BYTES]);
+    expect([...left.sections.values()].map((part) => fromBase64(part).length)).toEqual([LEAST_BYTES]);
     // Its name in the other file has nothing to do with this one.
     expect(sectionKeys(OTHER, plants).tag).not.toBe(sectionKeys(FILE, plants).tag);
     expect(sectionKeys(OTHER, plants).key).not.toBe(sectionKeys(FILE, plants).key);

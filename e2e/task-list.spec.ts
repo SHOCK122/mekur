@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, timelineItem, username } from "./helpers.js";
 
 /** Noon, so that nothing here is near midnight. */
 async function atNoon(page: Page) {
@@ -99,6 +99,7 @@ test("the list is beside the timeline when there is room, and above it otherwise
   ] as const) {
     await page.setViewportSize({ width, height: 844 });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     await row(page, "Task 0").focus();
     const at = `${width}px, ${text}% text`;
     const m = await page.evaluate(() => {

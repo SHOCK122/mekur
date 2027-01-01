@@ -13,7 +13,8 @@ import { emptyFile, NewerFileError, readFile, saltFrom, writeFile, type StateFil
 
 export interface GroupFile {
   raw: Record<string, unknown>;
-  /** Nothing else may be added: someone can have joined by code. */
+  /** It was made for items that got a code, or that had to move, and nothing
+   * is added to it. Only a hint: whoever has the file can change this. */
   closed: boolean;
   /** By tag. */
   sections: Map<string, string>;
@@ -31,6 +32,9 @@ export type Section =
 const FORMAT = 1;
 /** A section takes a multiple of this. */
 export const CELL_BYTES = 512;
+/** And at least this. Otherwise one that is used daily would grow within a
+ * few days, and a quiet one after a month. */
+export const LEAST_BYTES = 1024;
 /** Once a file is this big, newly shared items start another one. */
 export const FULL_BYTES = 64 * 1024;
 const TAG_BYTES = 9;
@@ -101,7 +105,7 @@ export function writeGroup(
   const written = new Map(group.sections);
   for (const { itemKey, state, movedTo } of sections) {
     const { tag, key } = sectionKeys(fileId, itemKey);
-    written.set(tag, encryptPart(movedTo ? { movedTo } : writeFile(state ?? newSection(itemKey)), key, CELL_BYTES, movedTo ? 0 : sizeOf(written.get(tag))));
+    written.set(tag, encryptPart(movedTo ? { movedTo } : writeFile(state ?? newSection(itemKey)), key, CELL_BYTES, Math.max(LEAST_BYTES, movedTo ? 0 : sizeOf(written.get(tag)))));
   }
   // By tag, so that their order doesn't say which is the newest.
   const sorted = [...written].sort(([a], [b]) => (a < b ? -1 : 1));

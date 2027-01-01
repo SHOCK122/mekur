@@ -482,6 +482,10 @@ export function groupFileFor(keyring: Pick<Keyring, "entries">, person: string):
   return CheckoffFileSchema.safeParse(groupsIn(keyring.entries)[person]).data ?? null;
 }
 
+/** Whether new items can go in this file. */
+export const isGroupFile = ({ entries }: Pick<Keyring, "entries">, { eventId }: CheckoffFile): boolean =>
+  Object.keys(groupsIn(entries)).some((person) => groupFileFor({ entries }, person)?.eventId === eventId);
+
 /** As with setCheckoffPointer, one from another device counts, unless it is
  * the one that `gone` names: it is full, or no longer usable. */
 export async function setGroupFile(

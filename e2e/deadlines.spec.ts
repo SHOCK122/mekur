@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, signIn, timelineItem, username, withHorizontalLayout } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, signIn, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const goal = (page: Page, title: string) =>
@@ -143,6 +143,7 @@ test("deadlines fit every layout, a phone, large text and forced colours", async
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     for (const layout of ["horizontal:forward", "horizontal:reverse", "vertical:forward", "vertical:reverse"]) {
       await page.locator(".timeline-controls-panel select").first().selectOption(layout);
       const at = `${width}px, ${text}% text, forced colours ${colors}, ${layout}`;

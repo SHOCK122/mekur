@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, timelineItem, username } from "./helpers.js";
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const goals = (page: Page) => list(page).getByRole("list", { name: "Goals" });
@@ -72,6 +72,7 @@ test("goals fit a phone, large text and forced colours", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const box = form(page).getByRole("checkbox", { name: /^No time/ });
     await box.check();

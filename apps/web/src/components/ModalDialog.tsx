@@ -6,7 +6,8 @@ interface ModalDialogProps {
   describedBy?: string;
   /** What gets focus on opening. Without it, the first control does. */
   initialFocus?: React.RefObject<HTMLElement | null>;
-  /** The browser closed the dialog, on Escape. The owner stops rendering it. */
+  /** Escape was pressed, or the browser closed the dialog by itself. The
+   * owner stops rendering it. */
   onClose: () => void;
   /** Escape was pressed. With this, the dialog stays until the owner stops
    * rendering it, so that it can animate away first. */
@@ -66,13 +67,13 @@ export function ModalDialog({
       aria-label={label}
       aria-describedby={describedBy}
       onClose={onClose}
-      onCancel={
-        onEscape &&
-        ((e) => {
-          e.preventDefault();
-          onEscape();
-        })
-      }
+      // Left to itself, the browser closes the dialog first and says so a few
+      // ms later. Another one opened in between would be closed by that.
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        (onEscape ?? onClose)();
+      }}
       onPointerDown={(e) => {
         pressBeganOnBackdrop.current = e.target === e.currentTarget;
       }}

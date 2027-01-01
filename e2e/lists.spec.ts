@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, signIn, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, signIn, username } from "./helpers.js";
 
 const lists = (page: Page) => page.getByRole("region", { name: "Lists" });
 const texts = (page: Page) => page.getByRole("dialog").locator(".list-entry-text");
@@ -42,6 +42,7 @@ test("a list: make, fill, tick, order, clear and share it, by keyboard", async (
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const check = async (what: string, box: string) => {
       const found = await page.evaluate((selector) => {

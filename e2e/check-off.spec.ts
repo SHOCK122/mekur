@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { PASSWORD, expectAccessible, expectSignedIn, register, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, PASSWORD, register, timelineItem, username } from "./helpers.js";
 
 /** Noon, so that nothing here is near midnight. */
 async function atNoon(page: Page) {
@@ -93,6 +93,7 @@ test("done things fit a phone, large text and forced colours", async ({ page }) 
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     await box(page, "Dentist").scrollIntoViewIfNeeded();
     const m = await page.evaluate(() => {
@@ -187,6 +188,7 @@ test("what wasn't done stays on the list, and one check clears a count", async (
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(wide, `the page scrolls sideways at ${at}`).toBeLessThanOrEqual(0);

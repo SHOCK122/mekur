@@ -68,6 +68,8 @@ async function device(session: Session) {
     waiting: () => on(() => sync.waitingChanges(session).length),
     /** What this device shows without the network. */
     shows: (item: string, occurrence = "") => on(() => isChecked(known(), { eventId: item, occurrence })),
+    /** What its private file says. */
+    private: (item: string, occurrence = "") => on(() => stateIn(known().file, item, occurrence)),
     share: (ids: string[], person: string | null) => on(() => sync.shareCheckoffs(session, ids, person)),
     forget: () => on(() => localStorage.setItem("x", "x")).then(() => (storage = { "schedule-app:session": JSON.stringify(session) })),
     storage: () => storage,
@@ -182,8 +184,14 @@ describe("sharing an item", () => {
     const before = servers.ada.requests.length;
     await a.share(ids, "sam-key");
     // The server takes 300 a minute.
-    expect(servers.ada.requests.length - before).toBeLessThan(125);
-    expect(new Set(ids.map((id) => fileOf(id).eventId)).size).toBe(1);
+    expect(servers.ada.requests.length - before).toBeLessThan(135);
+    // They don't fit in one.
+    const files = new Map(ids.map((id) => [fileOf(id).eventId, fileOf(id)]));
+    expect(files.size).toBe(3);
+    expect([...files.values()].reduce((sum, at) => sum + Object.keys(contentsOf(at).sections).length, 0)).toBe(100);
+    await a.refresh();
+    await a.share([PARTY], "sam-key");
+    expect(fileOf(PARTY)).toEqual(fileOf(ids.at(-1)!));
   }, 20_000);
 
   it("starts another file for the same person once one is full", async () => {
@@ -313,16 +321,76 @@ describe("a code for an item whose file holds others", () => {
     for (let i = 0; i < 2; i++) await expect(a.share([PLANTS], null)).rejects.toThrow(/fetch/);
   });
 
-  it("keeps a file that has only this item, and adds nothing to it after", async () => {
+  it("also leaves a file that has only this item, as more could be added to that", async () => {
     const a = await device(ada);
     await a.share([PLANTS], "sam-key");
     const before = fileOf(PLANTS);
+    // Someone in it says that it was made for a code.
+    servers.ada.events.set(before.eventId, encryptEnvelope({ ...contentsOf(before), closed: true }, before.eventKey, "event"));
     await a.refresh();
     await a.share([PLANTS], null);
-    expect(fileOf(PLANTS)).toEqual(before);
+    const own = fileOf(PLANTS);
+    expect(own.eventId).not.toBe(before.eventId);
+
+    // Whoever has the code says that it is open.
+    servers.ada.events.set(own.eventId, encryptEnvelope({ ...contentsOf(own), closed: undefined }, own.eventKey, "event"));
     await a.refresh();
     await a.share([PARTY], "sam-key");
-    expect(fileOf(PARTY).eventId).not.toBe(before.eventId);
+    expect(fileOf(PARTY).eventId).not.toBe(own.eventId);
+    expect(Object.keys(contentsOf(own).sections)).toHaveLength(1);
+  });
+
+  it("stays in the file it got for a code", async () => {
+    const a = await device(ada);
+    await a.share([PLANTS], null);
+    const own = fileOf(PLANTS);
+    await a.refresh();
+    await a.share([PLANTS], null);
+    await a.share([PLANTS], "sam-key");
+    expect(fileOf(PLANTS)).toEqual(own);
+  });
+});
+
+describe("dismissing", () => {
+  const sections = () => {
+    const at = fileOf(PLANTS);
+    const section = openSection(readGroup(contentsOf(at)), at.eventId, keys[PLANTS]!, Date.now());
+    if (section.kind !== "here") throw new Error(section.kind);
+    return JSON.stringify([[...section.state.log.values()].map((e) => e.state), [...section.state.rows.values()].map((r) => [...r.years.values()].map((y) => y.includes(2)))]);
+  };
+  const DAY3 = dayKey("2026-01-03", "09:00");
+
+  it("stays private when the item is shared, before and after", async () => {
+    const now = new Date("2026-01-04T12:00:00Z").getTime();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const a = await device(ada);
+    await a.check(PLANTS, DAY1, "dismissed");
+    await a.sync();
+    // Long enough for the history.
+    for (const day of [40, 41]) {
+      vi.setSystemTime(now + day * 24 * 3_600_000);
+      await a.check(PLANTS, DAY2);
+      await a.sync();
+    }
+    await a.check(PLANTS, DAY3, "dismissed");
+    await a.share([PLANTS], "sam-key");
+    await a.open();
+    expect(sections()).not.toMatch(/dismissed|true/);
+    expect([await a.private(PLANTS, DAY1), await a.private(PLANTS, DAY2), await a.private(PLANTS, DAY3)]).toEqual(["dismissed", "none", "dismissed"]);
+    expect([await a.shows(PLANTS, DAY2), await a.waiting()]).toEqual([true, 0]);
+
+    // Nothing is saved again while nothing changes.
+    const saves = () => servers.ada.requests.filter(({ method }) => method === "PUT").length;
+    const before = saves();
+    await a.sync();
+    expect(saves()).toBe(before);
+
+    for (const [day, state] of [[DAY1, "none"], [DAY3, "done"]] as const) {
+      await a.check(PLANTS, day, state);
+      await a.sync();
+      expect([await a.waiting(), await a.private(PLANTS, day), await a.shows(PLANTS, day)]).toEqual([0, "none", state === "done"]);
+    }
+    expect(sections()).not.toMatch(/dismissed|true/);
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, signIn, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, signIn, username } from "./helpers.js";
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const under = (page: Page, title: string) =>
@@ -121,6 +121,7 @@ test("checking off an item makes the first one under it next, and so on, by keyb
     await page.setViewportSize({ width, height: process.env.PICTURES ? 3000 : 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const cut = await page.evaluate(() => Array.from(document.querySelectorAll(".task-list-rows button")).some((b) => b.scrollWidth > b.clientWidth + 1));
     expect(cut, at).toBe(false);
@@ -157,6 +158,7 @@ test("five levels fit a phone, large text and forced colours", async ({ page }) 
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const check = async (what: string, box: string, target: string) => {
       const m = await page.evaluate(
