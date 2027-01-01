@@ -75,6 +75,8 @@ export interface LabelTexts {
   monthAndYear(ms: number): string;
   date(ms: number): string;
   fullDate(ms: number): string;
+  weekday(ms: number): string;
+  dayOfMonth(ms: number): string;
 }
 
 /** Texts in the browser's locale, or in `locale` for tests. The calendar is
@@ -93,7 +95,16 @@ export function labelTexts(timeZone: string, locale?: string): LabelTexts {
     monthAndYear: format({ month: "short", year: "numeric" }),
     date: format({ weekday: "short", day: "numeric", month: "short", year: "numeric" }),
     fullDate: format({ weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+    weekday: format({ weekday: "short" }),
+    dayOfMonth: format({ day: "numeric" }),
   };
+}
+
+/** The same, but every line says what time it is there, also those at the
+ * start of a day, month or year. */
+export function timesOnly(texts: LabelTexts): LabelTexts {
+  const { time } = texts;
+  return { ...texts, day: time, dayAndMonth: time, month: time, year: time };
 }
 
 /** The kinds of text a line can have. */
@@ -127,6 +138,11 @@ export function longestTexts(texts: LabelTexts, measure: (text: string) => numbe
 /** Space between a line and its label, and around every label. */
 export const LABEL_SPACE_PX = 4;
 
+/** The width that holds any label beside a vertical timeline. */
+export function stripWidth(texts: LabelTexts, width: (text: string) => number): number {
+  return Math.max(...Object.values(longestTexts(texts, width))) + 2 * LABEL_SPACE_PX;
+}
+
 export interface PlacedLabel {
   ms: number;
   level: GridLevelId;
@@ -158,7 +174,8 @@ export function placeLabels(
   /** A text's length along the timeline, in px. */
   measure: (text: string) => number,
   longest: Record<LineText, number>,
-  pinSize: number
+  /** Null when something else says which day it is. */
+  pinSize: number | null
 ): PlacedLabels {
   const { lengthPx, direction } = view;
   const day = levels.find((l) => l.level.id === "day");
@@ -186,8 +203,9 @@ export function placeLabels(
   };
 
   const saysDay =
-    dayStrength >= READABLE_TEXT / 2 &&
-    candidates.some((c) => !c.clock && c.labels.some((l) => l.start >= 0 && l.end <= lengthPx));
+    pinSize === null ||
+    (dayStrength >= READABLE_TEXT / 2 &&
+      candidates.some((c) => !c.clock && c.labels.some((l) => l.start >= 0 && l.end <= lengthPx)));
   if (!saysDay) place({ start: LABEL_SPACE_PX, end: LABEL_SPACE_PX + pinSize });
 
   const labels = candidates.flatMap((c) =>
