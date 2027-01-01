@@ -254,6 +254,14 @@ events need thousands of px of stack space at readable line-height.
   what you found, what fits mekur's principles and what doesn't. Then try to
   improve on it. This covers how data is stored, synced, encrypted or
   shared, and major interface patterns, not small fixes.
+  For storage, syncing, encryption and major screens, do this before that
+  search: (a) write down the floor, the least it could need (storage,
+  requests, waiting, taps), leaving out what is already known; (b) measure
+  the obvious solution with five years of realistic use against it; (c) get a
+  second design from a fresh agent that is given the problem, constraints
+  and floor, but not your design, and is asked to borrow from another field;
+  (d) compare, combine, and try once more if the gap is still large. Stop
+  when closing it adds more complexity than it is worth.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
