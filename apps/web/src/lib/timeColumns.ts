@@ -96,3 +96,32 @@ export function valuesAround(unit: DateUnit, ms: number, timeZone: string, neigh
 function isStartOf(date: Temporal.PlainDate, ms: number, timeZone: string): boolean {
   return Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone).toPlainDate().equals(date);
 }
+
+// ---------------------------------------------------------------------------
+// Moving the timeline with them
+// ---------------------------------------------------------------------------
+
+export type TimeColumnId = "time" | DateUnit;
+
+/** How far dragging a column moves the timeline in a second, at most. */
+export const MAX_DRAG_PER_SECOND_MS = 7 * DAY_MS;
+/** The same for the year column. */
+export const MAX_YEAR_DRAG_PER_SECOND_MS = 49 * DAY_MS;
+/** A pause between two movements counts for this much at most, or one after
+ * a pause could make up for it. */
+const LONGEST_PAUSE_MS = 100;
+
+/** How far to move for a drag of `byMs` that took `elapsedMs`. What is over
+ * the limit is dropped, so that nothing goes on after the drag. */
+export function limitedDrag(column: TimeColumnId, byMs: number, elapsedMs: number): number {
+  const perSecond = column === "year" ? MAX_YEAR_DRAG_PER_SECOND_MS : MAX_DRAG_PER_SECOND_MS;
+  const limit = (perSecond * Math.min(Math.max(0, elapsedMs), LONGEST_PAUSE_MS)) / 1000;
+  return Math.min(limit, Math.max(-limit, byMs));
+}
+
+/** The same local time some days, months or years later. In a shorter month
+ * that is its last day. */
+export function unitsLater(unit: DateUnit, ms: number, by: number, timeZone: string): number {
+  const at = Temporal.Instant.fromEpochMilliseconds(Math.floor(ms)).toZonedDateTimeISO(timeZone);
+  return at.add({ [`${unit}s`]: by }).epochMilliseconds;
+}

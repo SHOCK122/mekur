@@ -25,11 +25,13 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Never the servers of another run, such as an agent's in another worktree:
+  // when that ends, it stops them, and every test here would fail.
   webServer: [
     {
       command: "npx tsx e2e/start-api.ts",
       url: "http://127.0.0.1:3100/health",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 60_000,
       stdout: "pipe",
     },
@@ -37,7 +39,7 @@ export default defineConfig({
       command: `npm run dev --workspace=@schedule-app/web -- --port ${WEB_PORT} --strictPort`,
       url: `http://127.0.0.1:${WEB_PORT}`,
       env: { API_PROXY_TARGET: "http://127.0.0.1:3100" },
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 60_000,
       // Vite removes its lock file when it is stopped, but not when it is
       // killed, which is Playwright's default. In the dev container, a lock

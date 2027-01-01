@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
@@ -132,6 +132,33 @@ describe("tags on an item", () => {
 
 describe("managing tags", () => {
   const openManager = () => fireEvent.click(screen.getByRole("button", { name: "Manage tags" }));
+
+  it("says who sees tags, and what changing one does where it is shared", async () => {
+    await open("Swim");
+    await show();
+    openManager();
+    const only = "Only you see these, unless you share an item’s tags.";
+    expect(manager().getByText(only)).toBeInTheDocument();
+    cleanup();
+
+    await createEvent(session, { title: "Trip", tags: ["work"] });
+    await show();
+    openManager();
+    expect(manager().getByText(`${only} Renaming or deleting one here doesn’t change it where it is shared.`)).toBeInTheDocument();
+    // And that is so.
+    fireEvent.click(manager().getByRole("button", { name: "Delete work" }));
+    fireEvent.click(manager().getByRole("button", { name: /^Delete( tag)?$/ }));
+    await waitFor(() => expect(manager().getByRole("status")).toHaveTextContent("Tag “work” deleted."));
+    const { events } = await listEvents(session);
+    expect(events.find((e) => e.title === "Trip")!.tags).toEqual(["work"]);
+    expect(events.find((e) => e.title === "Swim")!.privateDetails?.tags ?? []).toEqual([]);
+
+    fireEvent.click(manager().getByRole("button", { name: "Close" }));
+    fireEvent.click(row("Trip"));
+    const panel = within(screen.getByRole("dialog", { name: "Edit Trip" }));
+    unfold(panel);
+    expect(panel.getByRole("group", { name: "Only you see your tags, unless you share them." })).toBeInTheDocument();
+  });
 
   it("renames one everywhere at once", async () => {
     await open("Swim", "Run");
