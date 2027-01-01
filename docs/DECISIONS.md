@@ -4,6 +4,17 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-31: A second design only when there is much to gain
+
+**Decision:** The four design steps stay (see the entry below), with one
+change: a fresh agent is asked for a second design only when step 2 shows a
+large gap between the obvious solution and the floor.
+
+**Reason:** In the first trial, the log in the check-off file (#253), the
+floor and the measurement cost little and showed where the room went. The
+fresh agent was worth it there, because the gap was large. When a design is
+already close to the floor, it has little to add, and it costs the most.
+
 ## 2026-12-31: Substantial designs start from the least they could need
 
 **Decision:** For storage, syncing, encryption and major screens, four steps
