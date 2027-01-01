@@ -951,6 +951,11 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - Tab goes through the names that were in view when it came in, then
         out. Every step brings more into view, so it would never end.
       - Only names in view and three beyond each end are in the page.
+- [x] **Vertical by default** (#123): later is further down and events stack
+      from the left. A layout that is chosen is remembered on that device
+      (`lib/timelineLayout.ts`), also after signing out, and never sent. On
+      a phone, swiping the timeline moves through time, and swiping the
+      times beside it scrolls the page.
 - [x] **Moments** (#52). Start with no end is a **moment** by default,
       items stored before this included (`docs/DECISIONS.md`, 2026-12-19):
       drawn as a solid line in its own lane at its start, with no edges to

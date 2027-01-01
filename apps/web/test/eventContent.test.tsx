@@ -7,6 +7,7 @@ import { loadEventCache, saveEventCache } from "../src/lib/eventCache.js";
 import { expandOccurrences } from "../src/lib/recurrence.js";
 import { rankAtEnd } from "../src/lib/fractionalRank.js";
 import { applyTimelineChange } from "../src/lib/timelineInteraction.js";
+import { LAYOUT_KEY } from "../src/lib/timelineLayout.js";
 import { Timeline } from "../src/components/Timeline.js";
 import { EventEditPanel } from "../src/components/EventEditPanel.js";
 import { ShareEvent } from "../src/components/ShareEvent.js";
@@ -115,9 +116,18 @@ describe("showing what was read", () => {
     return content ? [{ label, event: { ...content, id: label, canEdit: true } }] : [];
   });
 
-  it("draws every variant on the timeline", () => {
+  const layouts = {
+    vertical: null,
+    horizontal: JSON.stringify({ axis: "horizontal", direction: "forward", base: "bottom" }),
+  };
+  it.each(Object.entries(layouts))("draws every variant on a %s timeline", (_, layout) => {
+    if (layout) localStorage.setItem(LAYOUT_KEY, layout);
     render(<Timeline events={events.map((e) => e.event)} onEditEvent={() => {}} onChangeEvent={async () => true} />);
-    expect(screen.getAllByText("Team meeting").length).toBeGreaterThan(0);
+    const drawn = (selector: string) => document.querySelectorAll(selector).length;
+    expect(drawn(".event-series")).toBe(events.length);
+    // Of names that don't fit beside a vertical one, only the near ones are
+    // in the page.
+    if (layout) expect(drawn(".event-modal-label")).toBe(events.length);
   }, 30_000);
 
   it("computes with every variant", () => {

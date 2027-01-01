@@ -2,7 +2,6 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef
 import {
   TIME_SCALES,
   DEFAULT_SCALE_INDEX,
-  DEFAULT_ORIENTATION,
   validBases,
   timeFraction,
   rectFor,
@@ -34,6 +33,7 @@ import { TimelineLabels } from "./TimelineLabels.js";
 import { TimelineNames, lineAt } from "./TimelineNames.js";
 import { placeNames, type NamePlacement } from "../lib/timelineNames.js";
 import { inTimeOrder, rolodexRows, wheelSteps, type RolodexEntry, type WheelSum } from "../lib/rolodex.js";
+import { loadLayout, saveLayout } from "../lib/timelineLayout.js";
 import { motionAllowed } from "../lib/motion.js";
 import { useRolodex } from "../hooks/useRolodex.js";
 import { useZoom } from "../hooks/useZoom.js";
@@ -321,7 +321,11 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
   /** The press on an empty spot, until its click: a click unless it moved
    * too far. */
   const pressRef = useRef<{ pointerType: string; moved: boolean } | null>(null);
-  const [orientation, setOrientation] = useState<Orientation>(DEFAULT_ORIENTATION);
+  const [orientation, setOrientation] = useState(loadLayout);
+  const chooseLayout = (layout: Orientation) => {
+    setOrientation(layout);
+    saveLayout(layout);
+  };
   const { spanSeconds, targetSeconds, zoomBy, zoomSmoothlyBy } = useZoom(
     TIME_SCALES[DEFAULT_SCALE_INDEX]!.seconds
   );
@@ -1780,14 +1784,14 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                 Orientation["axis"],
                 Orientation["direction"],
               ];
-              setOrientation((current) => ({
+              chooseLayout({
                 axis,
                 direction,
                 // Keep the base valid: it must stay perpendicular to time.
-                base: validBases(axis).includes(current.base)
-                  ? current.base
+                base: validBases(axis).includes(orientation.base)
+                  ? orientation.base
                   : validBases(axis)[0]!,
-              }));
+              });
             }}
           >
             <option value="horizontal:forward">Horizontal, past &rarr; future</option>
@@ -1802,10 +1806,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
           <select
             value={orientation.base}
             onChange={(e) =>
-              setOrientation((current) => ({
-                ...current,
-                base: e.target.value as Orientation["base"],
-              }))
+              chooseLayout({ ...orientation, base: e.target.value as Orientation["base"] })
             }
           >
             {validBases(orientation.axis).map((base) => (

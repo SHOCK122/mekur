@@ -102,9 +102,9 @@ export interface Orientation {
 }
 
 export const DEFAULT_ORIENTATION: Orientation = {
-  axis: "horizontal",
+  axis: "vertical",
   direction: "forward",
-  base: "bottom",
+  base: "left",
 };
 
 /** Base edges that make sense for each axis: the base must be

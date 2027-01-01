@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectSignedIn, register, timelineItem, username, withHorizontalLayout } from "./helpers.js";
 
 const LAYOUTS = ["horizontal:forward", "horizontal:reverse", "vertical:forward", "vertical:reverse"];
 const dialog = (page: Page) => page.getByRole("dialog", { name: "New event" });
@@ -81,6 +81,7 @@ test("clicking an empty spot adds an event there, in every layout", async ({ pag
 });
 
 test("the keyboard adds an event in the middle of the view", async ({ page }) => {
+  await withHorizontalLayout(page);
   const user = username("keyadd");
   await register(page, user, "Keys");
   await expectSignedIn(page, user);
@@ -106,8 +107,10 @@ test("the keyboard adds an event in the middle of the view", async ({ page }) =>
 test.describe("by touch", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("a tap adds an event, and a swipe pans or scrolls the page", async ({ page }) => {
-    const user = username("tapadd");
+  for (const layout of ["horizontal:forward", "vertical:forward"]) test(`a tap adds an event, and a swipe pans or scrolls the page (${layout})`, async ({ page }) => {
+    const across = layout.startsWith("horizontal");
+    if (across) await withHorizontalLayout(page);
+    const user = username(across ? "tapadd" : "tapdown");
     await register(page, user, "Tap");
     await expectSignedIn(page, user);
     await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
@@ -129,20 +132,32 @@ test.describe("by touch", () => {
       });
     };
 
-    const { x, y } = await spot(page, "horizontal:forward", 0.5);
-    await swipe(x, y, -120, 0);
+    const now = page.getByTestId("present-indicator");
+    const panned = async () => {
+      const box = (await now.boundingBox())!;
+      const view = (await page.locator(".timeline-viewport").boundingBox())!;
+      return across ? box.x - view.x : box.y - view.y;
+    };
+    const { x, y } = await spot(page, layout, 0.5);
+    const [start, scrolled] = [await panned(), await page.evaluate(() => scrollY)];
+    await swipe(x, y, across ? -120 : 0, across ? 0 : -120);
     await expect(dialog(page)).toBeHidden();
+    expect(start - (await panned())).toBeGreaterThan(80);
+    expect(await page.evaluate(() => scrollY)).toBe(scrolled);
     await page.getByRole("button", { name: "Now" }).tap();
     const before = await page.evaluate(() => scrollY);
-    const again = await spot(page, "horizontal:forward", 0.5);
-    await swipe(again.x, again.y, 0, -150);
+    // With time down, the page scrolls from the times beside the timeline.
+    const again = await spot(page, layout, 0.5);
+    const times = (await page.locator(".timeline-labels").boundingBox())!;
+    if (!across) expect(times.width).toBeGreaterThanOrEqual(44);
+    await swipe(across ? again.x : times.x + times.width / 2, again.y, 0, -150);
     await expect(dialog(page)).toBeHidden();
     expect(await page.evaluate(() => scrollY)).not.toBe(before);
 
-    const tap = await spot(page, "horizontal:forward", 0.7);
+    const tap = await spot(page, layout, 0.7);
     await page.touchscreen.tap(tap.x, tap.y);
     await expect(dialog(page)).toBeVisible();
-    expect(await minutesOff(page, "horizontal:forward", 0.7)).toBeLessThan(15);
+    expect(await minutesOff(page, layout, 0.7)).toBeLessThan(15);
     // Both fields show the date and the time in full, also at 200% text.
     const cut = await dialog(page).locator("input[type=datetime-local]").evaluateAll((fields) =>
       fields.filter((field) => field.scrollWidth > field.clientWidth + 1).length
