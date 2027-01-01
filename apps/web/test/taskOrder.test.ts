@@ -124,9 +124,9 @@ describe("the order of the list", () => {
 
   it("has what is due soon whatever day it is on, and only once", () => {
     const talk = (more: object) => item("talk", { startTime: at("2027-03-08T09:00"), endTime: at("2027-03-08T10:00"), ...more });
-    expect(listOf([talk({})])).toMatchObject({ tasks: [], pastEvents: 1 });
-    expect(listOf([talk({ deadline: "2027-03-11" })])).toMatchObject({ tasks: [{ title: "talk", carried: true }], pastEvents: 0 });
-    expect(listOf([talk({ deadline: "2027-03-12" })])).toMatchObject({ tasks: [], pastEvents: 1 });
+    expect(listOf([talk({})])).toMatchObject({ tasks: [], past: [{ title: "talk" }] });
+    expect(listOf([talk({ deadline: "2027-03-11" })])).toMatchObject({ tasks: [{ title: "talk", carried: true }], past: [] });
+    expect(listOf([talk({ deadline: "2027-03-12" })])).toMatchObject({ tasks: [], past: [{ title: "talk" }] });
     // Also while it isn't known since when things are carried along.
     expect(order([item("next", { startTime: at("2027-03-15T09:00"), deadline: "2027-03-10" })], { from: null })).toEqual(["next", ""]);
   });

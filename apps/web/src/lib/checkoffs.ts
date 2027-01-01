@@ -2,7 +2,7 @@ import type { DecryptedEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { occurrenceKey } from "./occurrenceKeys.js";
 import type { List } from "./lists.js";
-import { archivesFor, stateIn, type Archive, type StateFile } from "./stateFile.js";
+import { archivesFor, stateIn, type Archive, type CheckState, type StateFile } from "./stateFile.js";
 
 /**
  * What is done. Everything that shows or changes this asks here, and never
@@ -49,30 +49,43 @@ export function isDone({ file, older }: Checkoffs, item: Item, start?: Date): bo
   return isChecked({ file, older }, checkable(item, start));
 }
 
-export function isChecked({ file, older }: Checkoffs, { eventId, occurrence }: Checkable): boolean {
-  return stateIn(file, itemKey(eventId), occurrence, undefined, older) === "done";
-}
+export const isChecked = (checkoffs: Checkoffs, what: Checkable): boolean => stateOf(checkoffs, what) === "done";
+
+/** Dismissed is for what should no longer be asked about, without being done.
+ * Only for oneself. */
+export const stateOf = ({ file, older }: Checkoffs, { eventId, occurrence }: Checkable): CheckState =>
+  stateIn(file, itemKey(eventId), occurrence, undefined, older);
 
 export type DoneLookup = (item: Item, start?: Date) => boolean;
+
+export interface Lookups {
+  isDone: DoneLookup;
+  /** Done or dismissed. */
+  isSettled: DoneLookup;
+}
 
 /** `isDone` for drawing: it remembers its answers, since the timeline asks for
  * all it shows on every frame. `need` hears of older files that would have to
  * be read for one. */
-export function doneLookup(checkoffs: Checkoffs, need: (archives: Archive[]) => void): DoneLookup {
-  const answers = new WeakMap<Item, Map<number, boolean>>();
-  return (item, start) => {
-    if (item.recurrence && !start) return false;
+export function lookups(checkoffs: Checkoffs, need: (archives: Archive[]) => void): Lookups {
+  const answers = new WeakMap<Item, Map<number, CheckState>>();
+  const stateAt = (item: Item, start?: Date): CheckState => {
+    if (item.recurrence && !start) return "none";
     let known = answers.get(item);
     if (!known) answers.set(item, (known = new Map()));
     const at = item.recurrence ? start!.getTime() : 0;
-    let done = known.get(at);
-    if (done === undefined) {
+    let state = known.get(at);
+    if (state === undefined) {
       const what = checkable(item, start);
-      known.set(at, (done = isChecked(checkoffs, what)));
+      known.set(at, (state = stateOf(checkoffs, what)));
       const archives = checkoffs.file.archives.length > 0 ? archivesFor(checkoffs.file, what.occurrence) : [];
       if (archives.length > 0) need(archives);
     }
-    return done;
+    return state;
+  };
+  return {
+    isDone: (item, start) => stateAt(item, start) === "done",
+    isSettled: (item, start) => stateAt(item, start) !== "none",
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
-import { doneLookup, checkable, type DoneLookup } from "../src/lib/checkoffs.js";
+import { lookups, checkable, type DoneLookup, type Lookups } from "../src/lib/checkoffs.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import { expandOccurrences } from "../src/lib/recurrence.js";
 import { withHistory } from "../src/lib/mergeChanges.js";
@@ -22,12 +22,15 @@ const item = (start: string | undefined, more: Partial<DecryptedEvent> = {}): De
   ...more,
 });
 function checked(...what: [DecryptedEvent, string?][]): DoneLookup {
+  return settled("done", ...what).isDone;
+}
+function settled(state: "done" | "dismissed", ...what: [DecryptedEvent, string?][]): Lookups {
   const file = emptyFile();
   what.forEach(([event, start], i) => {
     const { eventId, occurrence } = checkable(event, start ? at(start) : undefined);
-    applyChanges(file, [{ id: `d.${i}`, item: eventId, occurrence, person: "me", by: "me", state: "done", time: i, count: 0, device: "d" }]);
+    applyChanges(file, [{ id: `d.${i}`, item: eventId, occurrence, person: "me", by: "me", state, time: i, count: 0, device: "d" }]);
   });
-  return doneLookup({ file, older: [] }, () => {});
+  return lookups({ file, older: [] }, () => {});
 }
 const list = (events: DecryptedEvent[], done = checked(), { now = NOW, from = FROM as Date | null } = {}) =>
   todaysList(events, localDay(now), now, from, done);
@@ -58,15 +61,15 @@ describe("what happens once", () => {
     expect(text(list([item("2027-03-07T09:00", { canEdit: false })]))).toEqual([]);
   });
 
-  it("with an end it is only counted, and not while it is going on", () => {
+  it("with an end it is one of the past events, and not while it is going on", () => {
     const event = (id: string, start: string, end: string) => item(start, { id, endTime: at(end).toISOString() });
     const events = [
       event("a", "2027-03-07T09:00", "2027-03-07T10:00"),
       event("b", "2027-03-08T09:00", "2027-03-08T10:00"),
       event("c", "2027-03-09T09:00", "2027-03-11T10:00"),
     ];
-    expect(list(events)).toMatchObject({ pastEvents: 2, tasks: [{ eventId: "c" }] });
-    expect(list(events, checked([events[0]!])).pastEvents).toBe(1);
+    expect(list(events)).toMatchObject({ past: [{ eventId: "b" }, { eventId: "a" }], tasks: [{ eventId: "c" }] });
+    expect(list(events, checked([events[0]!])).past).toHaveLength(1);
   });
 
   it("something continuous is there once, as before", () => {
@@ -130,9 +133,12 @@ describe("what repeats", () => {
 
   it("events with an end are one of the past events, unless one is on today", () => {
     const meeting = item("2027-03-01T08:00", { endTime: at("2027-03-01T09:00").toISOString(), recurrence: daily });
-    expect(list([meeting])).toMatchObject({ pastEvents: 0, tasks: [{ count: 10 }] });
+    expect(list([meeting])).toMatchObject({ past: [], tasks: [{ count: 10 }] });
     const weekly = { ...meeting, recurrence: { freq: "WEEKLY" as const, interval: 1, tzid, byDay: ["MO" as const], extraTimes: ["15:00"] } };
-    expect(list([weekly])).toMatchObject({ pastEvents: 1, tasks: [] });
+    expect(list([weekly])).toMatchObject({
+      past: [{ count: 4, start: at("2027-03-08T15:00"), also: [at("2027-03-08T08:00")] }],
+      tasks: [],
+    });
   });
 
   it("someone who can't check it off gets no count", () => {
@@ -189,5 +195,38 @@ describe("what repeats", () => {
       const [row] = list([event], done).tasks;
       expect(row ? (row.count ?? 1) : 0, `${JSON.stringify(event.recurrence)} ${doneAt}`).toBe(expected);
     }
+  });
+});
+
+describe("what was dismissed", () => {
+  const list2 = (events: DecryptedEvent[], { isDone, isSettled }: Lookups, now = NOW) => todaysList(events, localDay(now), now, FROM, isDone, isSettled);
+  it("is no longer asked about, and isn't done", () => {
+    const post = item("2027-03-08T09:00");
+    expect(text(list2([post], settled("dismissed")))).toEqual(["03-08 09:00 Breakfast (carried)"]);
+    expect(list2([post], settled("dismissed", [post]))).toMatchObject({ tasks: [], past: [], done: [] });
+    const party = item("2027-03-08T09:00", { endTime: at("2027-03-08T10:00").toISOString() });
+    expect(list2([party], settled("dismissed", [party]))).toMatchObject({ tasks: [], past: [], done: [] });
+  });
+
+  it("clears what came before it, and later ones still show", () => {
+    const weekly = item("2027-02-15T08:00", { recurrence: { freq: "WEEKLY", interval: 1, tzid } });
+    const gone = settled("dismissed", [weekly, "2027-03-08T08:00"]);
+    expect(text(list2([weekly], gone))).toEqual([]);
+    expect(text(list2([weekly], gone, at("2027-03-15T12:00")))).toEqual(["03-15 08:00 Breakfast"]);
+    expect(text(list2([weekly], gone, at("2027-03-16T12:00")))).toEqual(["03-15 08:00 Breakfast (carried)"]);
+  });
+
+  it("doesn't hide what is on today", () => {
+    const today = item("2027-03-10T08:00");
+    expect(text(list2([today], settled("dismissed", [today])))).toEqual(["03-10 08:00 Breakfast"]);
+  });
+
+  it("past events that can only be viewed are asked about, but not tasks", () => {
+    const event = { endTime: at("2027-03-08T10:00").toISOString(), canEdit: false };
+    expect(list([item("2027-03-08T09:00", event)])).toMatchObject({ past: [{ mayCheck: false }], tasks: [] });
+    const weekly = item("2027-03-01T09:00", { endTime: at("2027-03-01T10:00").toISOString(), canEdit: false, recurrence: { freq: "WEEKLY", interval: 1, tzid } });
+    expect(list([weekly])).toMatchObject({ past: [{ count: 2 }], tasks: [] });
+    const everyDay = { ...weekly, recurrence: daily };
+    expect(text(list([everyDay]))).toEqual(["03-10 09:00 Breakfast"]);
   });
 });

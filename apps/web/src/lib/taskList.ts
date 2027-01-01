@@ -2,7 +2,7 @@ import type { DoneLookup } from "./checkoffs.js";
 import { howNear, isSoon, type Near } from "./deadline.js";
 import type { DecryptedEvent, ScheduledEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
-import { MAX_MISSED, missedBefore } from "./missed.js";
+import { MAX_MISSED, missedBefore, type Missed } from "./missed.js";
 import { countedApart } from "./occurrenceKeys.js";
 import { expandOccurrences } from "./recurrence.js";
 
@@ -76,6 +76,9 @@ export interface TaskRow extends RowBase {
   /** How many weren't done, this one included. Absent for one. More than
    * MAX_MISSED means at least that many. */
   count?: number;
+  /** Of one of several times a day, the other times that weren't done: one
+   * check clears them too. */
+  also?: Date[];
 }
 
 /** What is on in `day`, in time order. Says nothing about drawing it. */
@@ -121,9 +124,9 @@ export interface TodaysList {
   done: DoneRow[];
   /** Whether something that is on today is done. */
   doneToday: boolean;
-  /** How many events from earlier days, with a start and an end, aren't
-   * done. They aren't in `tasks`. */
-  pastEvents: number;
+  /** Events from earlier days, with a start and an end, of which it isn't
+   * known whether they happened. The latest first. They aren't in `tasks`. */
+  past: TaskRow[];
 }
 
 /**
@@ -133,40 +136,38 @@ export interface TodaysList {
  * What repeats is never there twice for having been missed: today's copy says
  * how often. If there is none today, the last one stays. What started before
  * `carryFrom` isn't carried along, and nothing is while that isn't known.
- * Nor is what this person can't check off: it would never leave.
+ * Nor are tasks that this person can't check off. Past events are: those can
+ * be dismissed.
  */
 export function todaysList(
   events: DecryptedEvent[],
   day: Day,
   now: Date,
   carryFrom: Date | null,
-  isDone: DoneLookup
+  isDone: DoneLookup,
+  isSettled: DoneLookup = isDone
 ): TodaysList {
   const onToday = new Map<string, TaskRow[]>();
   for (const row of taskRows(events, day)) onToday.set(row.eventId, [...(onToday.get(row.eventId) ?? []), row]);
   const tasks: TaskRow[] = [];
   const doneOccurrences: TaskRow[] = [];
   let doneToday = false;
-  let pastEvents = 0;
+  const past: TaskRow[] = [];
   const nearOf = ({ deadline, recurrence }: DecryptedEvent) =>
     deadline === undefined || recurrence ? undefined : howNear(deadline, day.start, now);
 
-  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number, listed = !event.endTime) => {
-    if (!listed) pastEvents++;
-    else {
-      tasks.push({
-        kind: "task",
-        key: taskKey(event, recurrenceId),
-        ...rowBase(event),
-        recurrenceId,
-        start,
-        end: null,
-        continuous: false,
-        carried: true,
-        ...(count > 1 && { count }),
-      });
-    }
-  };
+  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number, to = event.endTime ? past : tasks) =>
+    to.push({
+      kind: "task",
+      key: taskKey(event, recurrenceId),
+      ...rowBase(event),
+      recurrenceId,
+      start,
+      end: null,
+      continuous: false,
+      carried: true,
+      ...(count > 1 && { count }),
+    });
 
   for (const event of events) {
     if (!hasStart(event)) continue;
@@ -178,24 +179,27 @@ export function todaysList(
     if (parts) doneOccurrences.push(...done);
     if (event.canEdit && parts && parts.withinDay) {
       open = upToNow(open, done, now);
-    } else if (event.canEdit && parts && carryFrom) {
-      let missedHere = false;
-      for (const [time, { latest, count }] of missedBefore(event, day.start, carryFrom, isDone)) {
+    } else if ((event.canEdit || event.endTime) && parts && carryFrom) {
+      const left: Missed[] = [];
+      for (const [time, { latest, count }] of missedBefore(event, day.start, carryFrom, isSettled)) {
         const sameTime = (row: TaskRow) => parts.timeOf(row.recurrenceId) === time;
         // One check clears them all.
         if (done.some(sameTime)) continue;
         const copy = open.find(sameTime);
-        if (copy) open = open.map((row) => (row === copy ? { ...row, count: count + 1 } : row));
-        // An event that has several times is one event.
-        else if (!event.endTime || !missedHere) {
-          carry(event, latest.recurrenceId, latest.start, count);
-          missedHere = true;
-        }
+        if (copy) open = open.map((row) => (row === copy && event.canEdit ? { ...row, count: count + 1 } : row));
+        else if (!event.endTime) carry(event, latest.recurrenceId, latest.start, count);
+        else left.push({ latest, count });
       }
-    } else if (event.canEdit && !event.recurrence && rows.length === 0 && !isDone(event)) {
+      // An event that has several times is one event.
+      if (left.length > 0) {
+        const [last, ...others] = left.sort((a, b) => b.latest.start.getTime() - a.latest.start.getTime());
+        carry(event, last!.latest.recurrenceId, last!.latest.start, left.reduce((sum, { count }) => sum + count, 0));
+        if (others.length > 0) past.at(-1)!.also = others.map(({ latest }) => latest.recurrenceId);
+      }
+    } else if ((event.canEdit || event.endTime) && !event.recurrence && rows.length === 0 && !isSettled(event)) {
       const start = new Date(event.startTime);
       // What is due soon is listed whatever day it is on.
-      if (isSoon(nearOf(event))) carry(event, start, start, 1, true);
+      if (event.canEdit && isSoon(nearOf(event))) carry(event, start, start, 1, tasks);
       else if (carryFrom && start >= carryFrom && start < day.start) carry(event, start, start, 1);
     }
     tasks.push(...open);
@@ -215,7 +219,7 @@ export function todaysList(
       doneOccurrences
     ),
     doneToday,
-    pastEvents,
+    past: past.sort((a, b) => inTimeOrder(b, a)),
   };
 }
 
