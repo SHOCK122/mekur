@@ -295,7 +295,7 @@ function writeRow({ raw, item, track, person, years, times }: Row): Fields {
 function isEmptyRow({ raw, years, times }: Row): boolean {
   if (times.size > 0 || [...years.values()].some((codes) => codes.some((code) => code !== 0))) return false;
   return Object.entries(raw).every(([field, value]) =>
-    isField(field) ? Object.entries(value as Fields).every(([year, text]) => isYearOfDays(year, text)) : ["item", "track", "person", "times"].includes(field)
+    isField(field) ? Object.entries((value ?? {}) as Fields).every(([year, text]) => isYearOfDays(year, text)) : ["item", "track", "person", "times"].includes(field)
   );
 }
 
