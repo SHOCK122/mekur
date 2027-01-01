@@ -24,6 +24,7 @@ import {
   withoutOverride,
   withoutSkippedOccurrence,
 } from "../lib/recurrence.js";
+import { hasExtraTimes, movingStart, timesPerDay } from "../lib/seriesTimes.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface EventEditPanelProps {
@@ -172,6 +173,15 @@ export function EventEditPanel({
   };
   const typedStart = startDate?.toISOString();
   const startsAt = typedStart && onChosenDay({ startTime: typedStart }).startTime;
+  /** The whole series, when a new start is typed for one with several times
+   * of day: that moves only the start's time, or all of them to another day,
+   * and another time may have to become the start. */
+  const withNewStart = (times: { startTime: string; endTime?: string }) =>
+    start !== initialStart && timed && recurrence?.extraTimes && hasExtraTimes(timed)
+      ? movingStart(timed, times, recurrence)
+      : null;
+  const newTimes = startsAt ? withNewStart({ startTime: startsAt }) : null;
+  const meetsOther = timed && newTimes !== null && timesPerDay({ ...timed, ...newTimes }) < timesPerDay(timed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Drives both the opening and closing animation; closing waits for it to
@@ -194,9 +204,15 @@ export function EventEditPanel({
     closeTimer.current = setTimeout(onClose, ANIMATION_MS);
   }
 
+  /** Whether what was opened stays one thing to check off: not when this
+   * makes it repeat, or no longer. */
+  const canCheck =
+    mayCheckOff(event, occurrence) === true &&
+    (onlyThisOne || (!noTime && recurrence !== undefined) === Boolean(opened.recurrence));
+
   /** Saves whether it is done, which isn't part of the event, and closes. */
   function finish() {
-    const failure = chosenDone !== null && chosenDone !== done && !repeats ? onDone(chosenDone) : null;
+    const failure = chosenDone !== null && chosenDone !== done && canCheck ? onDone(chosenDone) : null;
     if (failure) setError(failure);
     else requestClose();
   }
@@ -241,14 +257,18 @@ export function EventEditPanel({
       : { startTime: undefined, endTime: typedEndTime };
     // Skips and moves follow a moved start, and a repeat that gains its
     // time zone, where the rule allows it.
-    const repeatChanged = JSON.stringify(recurrence) !== JSON.stringify(opened.recurrence);
-    const exceptions =
-      timed && startTime && (start !== initialStart || repeatChanged)
+    const series = startTime ? withNewStart({ startTime, endTime }) : null;
+    const nextRecurrence = series ? series.recurrence : recurrence;
+    const repeatChanged = JSON.stringify(nextRecurrence) !== JSON.stringify(opened.recurrence);
+    const { startTime: seriesStart = startTime, endTime: seriesEnd = endTime, recurrence: _rule, ...carried } = series ?? {};
+    const exceptions: Pick<EventContent, "skippedOccurrences" | "occurrenceOverrides"> = series
+      ? carried
+      : timed && startTime && (start !== initialStart || repeatChanged)
         ? exceptionsFollowingStart(timed, startTime, recurrence)
         : {};
     const skips = exceptions.skippedOccurrences ?? event.skippedOccurrences;
     const invalid =
-      validateTimes(startTime, endTime) ?? (startTime ? validateRepeat(startTime, recurrence, skips) : null);
+      validateTimes(startTime, endTime) ?? (seriesStart ? validateRepeat(seriesStart, nextRecurrence, skips) : null);
     if (invalid) {
       setError(invalid);
       return;
@@ -260,8 +280,10 @@ export function EventEditPanel({
     // one-off.
     const changes = changedApartFromTimes();
     if (start !== initialStart) {
-      changes.startTime = startTime;
-      if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
+      changes.startTime = seriesStart;
+      if (series) {
+        if (seriesEnd !== opened.endTime) changes.endTime = seriesEnd;
+      } else if (end !== initialEnd || (startTime !== typedStartTime && endTime)) changes.endTime = endTime;
     } else if (end !== initialEnd) {
       // If new days move the start, that wasn't typed here. Saving moves the
       // times that are stored by then (see mergeChanges).
@@ -270,7 +292,7 @@ export function EventEditPanel({
     Object.assign(changes, exceptions);
     const runsOn = !endTime && continuous;
     if (runsOn !== Boolean(opened.continuous)) changes.continuous = runsOn ? true : undefined;
-    if (repeatChanged) changes.recurrence = recurrence;
+    if (repeatChanged) changes.recurrence = nextRecurrence;
     await saveChanges(changes);
   }
 
@@ -405,7 +427,7 @@ export function EventEditPanel({
             </fieldset>
           )}
 
-          {readOnly && mayCheckOff(event) !== null && (
+          {readOnly && mayCheckOff(event, occurrence) !== null && (
             <p className="field-hint">
               {done && "Done. "}
               {VIEW_ONLY}
@@ -483,6 +505,12 @@ export function EventEditPanel({
                   Starts
                   <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
                 </label>
+                {/* There before it has anything to say, so that it is announced. */}
+                {timed && hasExtraTimes(timed) && (
+                  <div role="status" className="field-hint">
+                    {meetsOther && <p>It already repeats at this time. The two become one.</p>}
+                  </div>
+                )}
 
                 <label>
                   Ends <span className="field-hint">(optional)</span>
@@ -514,11 +542,12 @@ export function EventEditPanel({
               Mark as important
             </label>
 
-            {/* Of something that repeats, each occurrence is done (#134). */}
-            {!readOnly && !onlyThisOne && (noTime || !recurrence) && (
+            {canCheck && (
               <label className="checkbox-label no-time">
                 <input type="checkbox" checked={chosenDone ?? done} onChange={(e) => setChosenDone(e.target.checked)} />
-                Done
+                {opened.recurrence && occurrenceTimes
+                  ? `Done on ${formatDate.format(new Date(occurrenceTimes.current.startTime))}`
+                  : "Done"}
               </label>
             )}
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { createEvent, listEvents } from "../src/lib/events.js";
-import { clearKeyringCache, mutateKeyring } from "../src/lib/keyring.js";
+import { carryingFrom, clearKeyringCache, mutateKeyring } from "../src/lib/keyring.js";
 import { saveSession, type Session } from "../src/lib/session.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
@@ -61,6 +61,8 @@ describe("tags on an item", () => {
 
   it("are changed in the panel without saving the event again", async () => {
     await open("Swim");
+    // Saved the first time an account is opened, which would be counted.
+    await carryingFrom(session, new Date());
     await show();
     fireEvent.click(row("Swim"));
     const panel = within(screen.getByRole("dialog", { name: "Edit Swim" }));

@@ -110,7 +110,7 @@ function invite(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const entries = async () => (await loadKeyring(session)).entries;
+const entries = async () => (await loadKeyring(session)).entries.filter((entry) => entry.eventId !== "carry");
 
 beforeEach(() => {
   localStorage.clear();

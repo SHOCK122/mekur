@@ -242,6 +242,26 @@ describe("names that don't all fit", () => {
     expect(middle).toHaveAttribute("aria-current", "true");
   });
 
+  it("change the time of day of the one that has focus, and keep focus on it", async () => {
+    const time = (minutes: number) => at(minutes).slice(11, 16);
+    const start = `${at(-400).slice(0, 16)}:00.000Z`;
+    const often = { recurrence: { freq: "DAILY", interval: 1, tzid: "UTC", extraTimes: [time(0), time(400)] } };
+    const { user, onChangeEvent } = await setup([...many(), { ...event("z", 0, undefined, often), startTime: start }]);
+    const ones = () => screen.getAllByRole("button", { name: "Event z" });
+    const own = ones().find((one) => Math.abs(Number(one.dataset.start) - Date.now()) < 2 * MINUTE)!;
+    expect(ones().indexOf(own)).toBeGreaterThan(0);
+    own.focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(own).toHaveFocus();
+    expect(own).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(onChangeEvent).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    const [, changes] = onChangeEvent.mock.calls[0]!;
+    // Only the one in the middle moved.
+    expect(changes.recurrence.extraTimes).toContain(time(400));
+    expect(changes.recurrence.extraTimes).not.toContain(time(0));
+    expect(changes.startTime ?? start).toBe(start);
+  });
+
   it("keep what is in progress apart, at the edge", async () => {
     await setup([...many(), event("x", -3000, 3000)]);
     expect((name("x").parentElement as HTMLElement).style.transform).toBe("translateY(0px)");
