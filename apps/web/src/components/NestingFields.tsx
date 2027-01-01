@@ -11,8 +11,9 @@ interface NestingFieldsProps {
   over: ReadonlySet<string>;
   /** Saves at once. Resolves to whether it was saved. */
   onChange: (change: NestingChange) => Promise<boolean>;
-  /** Makes a goal under this one, at once. Resolves to whether it was. */
-  onAdd: (title: string) => Promise<boolean>;
+  /** Makes a goal under this one, at once. Resolves to whether it can be seen
+   * in the list, or null if it wasn't made. */
+  onAdd: (title: string) => Promise<"shown" | "hidden" | null>;
 }
 
 /** Puts an item under another, takes it out, and moves it among the others
@@ -68,12 +69,12 @@ export function NestingFields({ event, events, over, onChange, onAdd }: NestingF
     if (!name) return setSaid("Type a title first.");
     setSaid("");
     setBusy(true);
-    const saved = await onAdd(name);
+    const added = await onAdd(name);
     setBusy(false);
-    if (!saved) return;
+    if (!added) return;
     // What was typed meanwhile stays.
     setTitle((now) => (now.trim() === name ? "" : now));
-    setSaid(`“${name}” added.`);
+    setSaid(added === "hidden" ? `“${name}” added, but hidden by its tags.` : `“${name}” added.`);
   }
 
   const move = (by: -1 | 1) => {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NewEventForm } from "../src/components/NewEventForm.js";
 import { Timeline } from "../src/components/Timeline.js";
@@ -162,6 +162,26 @@ describe("the form for a time picked on the timeline", () => {
     expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ title: "Bedtime", startTime: picked.toISOString(), rank: "m" }));
     expect(onPickedClose).toHaveBeenCalledTimes(1);
     expect(titles()).toEqual(["", ""]);
+  });
+
+  it.each([
+    ["the title", "Event title", "Lunch"],
+    ["the start", "Start time", "2027-03-02T12:00"],
+  ])("stays open with %s that was changed while the item was being saved", async (_, field, value) => {
+    let finish!: (saved: boolean) => void;
+    const { show, user, onCreate, onPickedClose } = setup(vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve))));
+    show(picked);
+    await user.keyboard("Breakfast{Enter}");
+    const changed = within(inDialog()).getByLabelText<HTMLInputElement>(field);
+    fireEvent.change(changed, { target: { value } });
+    finish(true);
+    expect(await within(inDialog()).findByText("“Breakfast” added. What you typed since is still here.")).toBeInTheDocument();
+    expect(changed.value).toContain(value);
+    expect(onPickedClose).not.toHaveBeenCalled();
+    onCreate.mockResolvedValue(true);
+    await user.type(within(inDialog()).getByLabelText("Event title"), "!{Enter}");
+    await waitFor(() => expect(onPickedClose).toHaveBeenCalledTimes(1));
+    expect(onCreate).toHaveBeenCalledTimes(2);
   });
 
   it("saves nothing on Cancel, and keeps the text but not the picked time", async () => {

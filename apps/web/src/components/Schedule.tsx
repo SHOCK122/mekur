@@ -226,10 +226,12 @@ export function Schedule({ session, data }: ScheduleProps) {
     return saved;
   }
 
-  async function addUnder(parent: string, title: string): Promise<boolean> {
+  async function addUnder(parent: string, title: string): Promise<"shown" | "hidden" | null> {
     const added = await data.create({ title, rank: nextRank() }, undefined, parent);
-    if (added) fold([parent], false);
-    return added !== null;
+    if (!added) return null;
+    fold([parent], false);
+    // It has no tags yet.
+    return isHidden([], hidden, allTags) ? "hidden" : "shown";
   }
 
   function parentName(event: DecryptedEvent): string | null {

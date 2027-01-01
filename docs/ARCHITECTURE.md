@@ -111,7 +111,9 @@ username or a one-time friend code; usernames are therefore not secret.)
 **Blocking is client-side.** The server cannot filter on someone's behalf
 without knowing who contacts whom. Sender identity travels inside the
 encrypted invite; the recipient's client filters. The server never learns
-a block list.
+a block list. What a blocked person sent is hidden at once, and deleted when
+the block can no longer be undone: at the next action, or when the app opens
+again.
 
 **Votes become per-event pseudonyms** (when group scheduling returns --
 roadmap Phase 10). A voter is identified by a pseudonym derived from their

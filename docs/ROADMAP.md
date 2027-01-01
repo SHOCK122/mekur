@@ -782,6 +782,11 @@ worth of dead code and fixes what the model switch broke.
 - [x] **Invitations say what they are for (#109):** the title and the start,
       inside the encryption, and in the names of the buttons. Older ones, and
       ones by one-time code, still say "an event".
+- [x] **Bug (#218): what was typed while an item was being saved was lost.**
+      Only what was for that item is reset now. The dialog from the timeline
+      stays open if something was typed meanwhile.
+- [x] **A block can be undone (#161):** right after it, with what they sent,
+      and later from a list of blocked people. Blocks stay on the device.
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was
