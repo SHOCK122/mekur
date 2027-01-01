@@ -217,6 +217,17 @@ describe("EventEditPanel", () => {
     expect(await screen.findByRole("button", { name: "Save" })).toHaveFocus();
   });
 
+  it("focuses the title on opening, and never takes focus back from another field", async () => {
+    render(<EventEditPanel {...handlers()} event={makeEvent()} />);
+    expect(screen.getByLabelText(/title/i)).toHaveFocus();
+
+    // Regression (#75): the title took focus 180ms after opening.
+    const ends = screen.getByLabelText(/ends/i);
+    ends.focus();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(ends).toHaveFocus();
+  });
+
   it("animates outward from the event that was clicked", () => {
     render(
       <EventEditPanel
