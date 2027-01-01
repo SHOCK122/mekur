@@ -587,6 +587,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         <TagManager
           tags={data.tags}
           counts={tagCounts}
+          someShared={events.some((e) => (e.tags?.length ?? 0) > 0)}
           onAdd={data.addTag}
           onRename={data.renameTag}
           onDelete={async (id) => {

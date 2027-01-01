@@ -31,7 +31,7 @@ export function TagPicker({ tags, value: draft, onChange, shared = [], canShare 
   return (
     <FoldedPart label="Tags" summary={allNames(draftNames(value, tags), shared).join(", ") || null}>
       <fieldset className="tag-picker">
-        <legend>Only you see your tags.</legend>
+        <legend>Only you see your tags, unless you share them.</legend>
         {shared.length > 0 && (
           <p className="field-hint">
             Everyone who has this item sees its shared tags: <strong>{shared.join(", ")}</strong>.
