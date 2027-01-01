@@ -1385,6 +1385,7 @@ button[aria-disabled="true"]:not(.header-link) {
 }
 
 .task-list .task-list-row .task-list-actions button {
+  align-items: center;
   flex: none;
   min-height: max(1.75rem, 24px);
   padding: 0;
