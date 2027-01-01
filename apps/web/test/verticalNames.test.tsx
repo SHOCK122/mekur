@@ -243,9 +243,10 @@ describe("names that don't all fit", () => {
   });
 
   it("change the time of day of the one that has focus, and keep focus on it", async () => {
-    const time = (minutes: number) => at(minutes).slice(11, 16);
+    // Worked out once: a minute may pass before the end.
+    const [now, later] = [at(0).slice(11, 16), at(400).slice(11, 16)];
     const start = `${at(-400).slice(0, 16)}:00.000Z`;
-    const often = { recurrence: { freq: "DAILY", interval: 1, tzid: "UTC", extraTimes: [time(0), time(400)] } };
+    const often = { recurrence: { freq: "DAILY", interval: 1, tzid: "UTC", extraTimes: [now, later] } };
     const { user, onChangeEvent } = await setup([...many(), { ...event("z", 0, undefined, often), startTime: start }]);
     const ones = () => screen.getAllByRole("button", { name: "Event z" });
     const own = ones().find((one) => Math.abs(Number(one.dataset.start) - Date.now()) < 2 * MINUTE)!;
@@ -257,8 +258,8 @@ describe("names that don't all fit", () => {
     await waitFor(() => expect(onChangeEvent).toHaveBeenCalledTimes(1), { timeout: 3000 });
     const [, changes] = onChangeEvent.mock.calls[0]!;
     // Only the one in the middle moved.
-    expect(changes.recurrence.extraTimes).toContain(time(400));
-    expect(changes.recurrence.extraTimes).not.toContain(time(0));
+    expect(changes.recurrence.extraTimes).toContain(later);
+    expect(changes.recurrence.extraTimes).not.toContain(now);
     expect(changes.startTime ?? start).toBe(start);
   });
 
