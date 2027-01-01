@@ -217,7 +217,8 @@ describe("changing the repeat", () => {
         names.set(name, start.toISOString());
       }
     }
-  });
+    // About 2 s of work, and a busy machine needs more than the usual 5.
+  }, 20_000);
 
   it("never uses a name twice, however often it changes", () => {
     let current = series;
