@@ -2,7 +2,6 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef
 import {
   TIME_SCALES,
   DEFAULT_SCALE_INDEX,
-  DEFAULT_ORIENTATION,
   validBases,
   timeFraction,
   rectFor,
@@ -30,10 +29,13 @@ import type { DoneLookup } from "../lib/checkoffs.js";
 import { hasExtraTimes, movingOccurrence, timesPerDay } from "../lib/seriesTimes.js";
 import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
+import { TimeColumns } from "./TimeColumns.js";
 import { TimelineLabels } from "./TimelineLabels.js";
 import { TimelineNames, lineAt } from "./TimelineNames.js";
 import { placeNames, type NamePlacement } from "../lib/timelineNames.js";
 import { inTimeOrder, rolodexRows, wheelSteps, type RolodexEntry, type WheelSum } from "../lib/rolodex.js";
+import { columnsAt } from "../lib/timeColumns.js";
+import { loadLayout, saveLayout } from "../lib/timelineLayout.js";
 import { motionAllowed } from "../lib/motion.js";
 import { useRolodex } from "../hooks/useRolodex.js";
 import { useZoom } from "../hooks/useZoom.js";
@@ -148,6 +150,9 @@ interface ListPress {
 }
 
 const NO_NAMES: ListedName[] = [];
+
+/** How near the right edge a click opens the time columns. */
+const EDGE_PX = 44;
 
 type DragMode = { kind: "resize"; edge: ResizeEdge } | { kind: "move" };
 
@@ -321,7 +326,11 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
   /** The press on an empty spot, until its click: a click unless it moved
    * too far. */
   const pressRef = useRef<{ pointerType: string; moved: boolean } | null>(null);
-  const [orientation, setOrientation] = useState<Orientation>(DEFAULT_ORIENTATION);
+  const [orientation, setOrientation] = useState(loadLayout);
+  const chooseLayout = (layout: Orientation) => {
+    setOrientation(layout);
+    saveLayout(layout);
+  };
   const { spanSeconds, targetSeconds, zoomBy, zoomSmoothlyBy } = useZoom(
     TIME_SCALES[DEFAULT_SCALE_INDEX]!.seconds
   );
@@ -560,6 +569,19 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     [viewStart, viewEnd, timeAxisPx, orientation.direction, fontPx]
   );
   const grid = useMemo(() => gridLines(gridView), [gridView]);
+
+  const columnsId = useId();
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [nearEdge, setNearEdge] = useState(false);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const framePointerRef = useRef("");
+  /** Whether a mouse is where a click opens the time columns. A finger can't
+   * be shown that beforehand, so for that there is only the button. */
+  const opensColumns = (e: React.MouseEvent, pointerType: string): boolean => {
+    if (!vertical || columnsOpen || pointerType !== "mouse" || !frameRef.current) return false;
+    const { right } = frameRef.current.getBoundingClientRect();
+    return e.clientX >= right - EDGE_PX && e.clientX < right;
+  };
 
   const nameHeight = NAME_HEIGHT_REM * fontPx;
   const inUse = drag?.eventId ?? focusedName;
@@ -963,6 +985,10 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     pressRef.current = null;
     const canvas = canvasRef.current;
     if (!press || press.moved || !canvas) return;
+    if (opensColumns(e, press.pointerType)) {
+      setColumnsOpen(true);
+      return;
+    }
     const box = canvas.getBoundingClientRect();
     const at = timeAtPoint(
       e.clientX - box.left,
@@ -1780,14 +1806,14 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                 Orientation["axis"],
                 Orientation["direction"],
               ];
-              setOrientation((current) => ({
+              chooseLayout({
                 axis,
                 direction,
                 // Keep the base valid: it must stay perpendicular to time.
-                base: validBases(axis).includes(current.base)
-                  ? current.base
+                base: validBases(axis).includes(orientation.base)
+                  ? orientation.base
                   : validBases(axis)[0]!,
-              }));
+              });
             }}
           >
             <option value="horizontal:forward">Horizontal, past &rarr; future</option>
@@ -1802,10 +1828,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
           <select
             value={orientation.base}
             onChange={(e) =>
-              setOrientation((current) => ({
-                ...current,
-                base: e.target.value as Orientation["base"],
-              }))
+              chooseLayout({ ...orientation, base: e.target.value as Orientation["base"] })
             }
           >
             {validBases(orientation.axis).map((base) => (
@@ -1864,8 +1887,25 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         </div>
       )}
 
-      <div className={`timeline-frame frame-base-${orientation.base}`}>
-        <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
+      <div
+        ref={frameRef}
+        className={`timeline-frame frame-base-${orientation.base}`}
+        onPointerDownCapture={(e) => (framePointerRef.current = e.pointerType)}
+        onPointerMove={(e) => {
+          if (e.buttons === 0) setNearEdge(opensColumns(e, e.pointerType));
+        }}
+        onPointerLeave={() => setNearEdge(false)}
+        onClick={(e) => {
+          // On the events' side, handleClick decides.
+          const beside = e.target === e.currentTarget || (e.target as Element).classList.contains("time-edge");
+          if (beside && opensColumns(e, framePointerRef.current)) setColumnsOpen(true);
+        }}
+      >
+        {vertical && columnsOpen ? (
+          <TimeColumns id={columnsId} columns={columnsAt(msPerPx)} levels={grid} view={gridView} />
+        ) : (
+          <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
+        )}
         <div
           className="timeline-stack"
           ref={stackRef}
@@ -2143,6 +2183,25 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
           />
         )}
         </div>
+        {vertical && (
+          <div className="time-edge">
+            <button
+              type="button"
+              className={`time-handle${columnsOpen || nearEdge ? " time-handle-full" : ""}`}
+              aria-label="Time columns"
+              aria-expanded={columnsOpen}
+              aria-controls={columnsOpen ? columnsId : undefined}
+              onClick={() => {
+                setColumnsOpen(!columnsOpen);
+                setNearEdge(false);
+              }}
+            >
+              <svg viewBox="0 0 8 12" aria-hidden="true">
+                <path d={columnsOpen ? "M1 0L7 6L1 12Z" : "M7 0L1 6L7 12Z"} />
+              </svg>
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

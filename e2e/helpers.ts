@@ -27,6 +27,17 @@ export async function expectAccessible(page: Page, what: string) {
   expect(summary, `axe violations on ${what}`).toEqual([]);
 }
 
+/** For tests of the timeline with time across: as if that had been chosen on
+ * this device before. Call it before the page is opened. */
+export async function withHorizontalLayout(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "schedule-app:timeline-layout",
+      JSON.stringify({ axis: "horizontal", direction: "forward", base: "bottom" })
+    );
+  });
+}
+
 export async function register(page: Page, user: string, displayName: string) {
   await page.goto("/");
   await page.getByRole("button", { name: "Need an account? Register" }).click();

@@ -6,6 +6,7 @@ import { NewEventForm } from "../src/components/NewEventForm.js";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import { expandOccurrences } from "../src/lib/recurrence.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 /** Repeats without a time zone, as they used to be saved, on a device in
  * New York (see localTime.test.ts). */
@@ -44,6 +45,8 @@ function on(event: DecryptedEvent, date: string) {
 }
 
 describe("on the timeline", () => {
+  withHorizontalLayout();
+
   const setUp = () => {
     const onChange = vi.fn().mockResolvedValue(true);
     render(<Timeline events={[pills]} onEditEvent={() => {}} onChangeEvent={onChange} />);

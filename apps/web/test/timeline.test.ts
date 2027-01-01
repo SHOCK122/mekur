@@ -28,6 +28,8 @@ import {
 
 const viewport: Viewport = { width: 1000, height: 400, laneSize: 24 };
 
+const HORIZONTAL: Orientation = { axis: "horizontal", direction: "forward", base: "bottom" };
+
 describe("time scales", () => {
   it("is strictly ascending, so zooming is monotonic", () => {
     for (let i = 1; i < TIME_SCALES.length; i++) {
@@ -71,6 +73,7 @@ describe("orientation validity", () => {
     expect(validBases("horizontal")).toEqual(["bottom", "top"]);
     expect(validBases("vertical")).toEqual(["left", "right"]);
     expect(isValidOrientation(DEFAULT_ORIENTATION)).toBe(true);
+    expect(isValidOrientation(HORIZONTAL)).toBe(true);
     expect(isValidOrientation({ axis: "horizontal", direction: "forward", base: "left" })).toBe(false);
   });
 });
@@ -93,8 +96,8 @@ describe("timeFraction", () => {
   });
 });
 
-describe("rectFor: horizontal, base bottom (the default)", () => {
-  const orientation = DEFAULT_ORIENTATION;
+describe("rectFor: horizontal, base bottom", () => {
+  const orientation = HORIZONTAL;
 
   it("places time along x and stacks upward from the bottom", () => {
     const lane0 = rectFor(0.25, 0.5, 0, orientation, viewport);
@@ -118,8 +121,8 @@ describe("rectFor: the other orientations", () => {
   });
 
   it("reversed horizontal puts the future on the left", () => {
-    const forward: Orientation = DEFAULT_ORIENTATION;
-    const reverse: Orientation = { ...DEFAULT_ORIENTATION, direction: "reverse" };
+    const forward: Orientation = HORIZONTAL;
+    const reverse: Orientation = { ...HORIZONTAL, direction: "reverse" };
     const early = rectFor(0, 0.25, 0, forward, viewport);
     const earlyReversed = rectFor(0, 0.25, 0, reverse, viewport);
     // The same early span sits at the left when forward, the right when
@@ -363,8 +366,8 @@ describe("laneSizeFor", () => {
 
 describe("fillToBase", () => {
   it("extends the fill from its lane to the base, on the base's side", () => {
-    expect(fillToBase(0, DEFAULT_ORIENTATION, 24)).toEqual({ side: "bottom", px: 0 });
-    expect(fillToBase(3, DEFAULT_ORIENTATION, 24)).toEqual({ side: "bottom", px: 72 });
+    expect(fillToBase(0, HORIZONTAL, 24)).toEqual({ side: "bottom", px: 0 });
+    expect(fillToBase(3, HORIZONTAL, 24)).toEqual({ side: "bottom", px: 72 });
     const left: Orientation = { axis: "vertical", direction: "forward", base: "left" };
     expect(fillToBase(3, left, 24)).toEqual({ side: "left", px: 72 });
   });

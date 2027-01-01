@@ -6,6 +6,7 @@ import { EventEditPanel } from "../src/components/EventEditPanel.js";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import { mergeChanges } from "../src/lib/mergeChanges.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 /** One item at several times a day, on the timeline and in the panel. */
 const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -55,6 +56,8 @@ const label = () => screen.getByRole("button", { name: "Teeth" });
 const announced = () => screen.getByTestId("timeline-announcer").textContent;
 
 describe("dragging one of an item's times", () => {
+  withHorizontalLayout();
+
   it("leaves the others, and the preview shows what the drop gives", async () => {
     const onChange = show();
     expect(lefts()).toEqual([450, 1275]);
@@ -97,6 +100,8 @@ describe("dragging one of an item's times", () => {
 const history = (at: string, name: string) => [{ id: 0, unit: "day", from: Date.UTC(2027, 5, 7) / 86_400_000, times: [{ at, name }] }];
 
 describe("the arrow keys, with several times a day", () => {
+  withHorizontalLayout();
+
   it("keep to the time they started on, also past another and after saving", async () => {
     const onChange = show({ ...teeth, recurrence: { ...teeth.recurrence!, extraTimes: ["08:00"] } });
     label().focus();
@@ -117,6 +122,8 @@ describe("the arrow keys, with several times a day", () => {
 });
 
 describe("the arrow keys, after several presses past another time", () => {
+  withHorizontalLayout();
+
   it("still have the same one after saving", async () => {
     const onChange = show({ ...teeth, recurrence: { ...teeth.recurrence!, extraTimes: ["07:40"] } });
     label().focus();

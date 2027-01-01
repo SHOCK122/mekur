@@ -7,6 +7,7 @@ import { NewEventForm } from "../src/components/NewEventForm.js";
 import { Timeline } from "../src/components/Timeline.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import { mergeChanges } from "../src/lib/mergeChanges.js";
+import { withHorizontalLayout } from "./horizontalLayout.js";
 
 /** Choosing the days of a weekly repeat. 2027-01-04 is a Monday. */
 const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -287,24 +288,28 @@ describe("editing the days", () => {
   });
 });
 
-it("moving a series with the keyboard says which days it is on now", () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-05T12:00") });
-  try {
-    const event = {
-      id: "e1",
-      title: "Gym",
-      startTime: local("2027-01-05T23:50"),
-      canEdit: true,
-      recurrence: { freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], tzid },
-    } as DecryptedEvent;
-    render(<Timeline events={[event]} onEditEvent={() => {}} onChangeEvent={vi.fn()} />);
-    const label = screen.getByRole("button", { name: /^Gym/ });
-    label.focus();
-    fireEvent.keyDown(label, { key: "ArrowRight" });
-    expect(screen.getByTestId("timeline-announcer")).toHaveTextContent("Repeats every Wednesday and Friday.");
-    fireEvent.keyDown(label, { key: "ArrowRight" });
-    expect(screen.getByTestId("timeline-announcer")).not.toHaveTextContent("Repeats");
-  } finally {
-    vi.useRealTimers();
-  }
+describe("on the timeline", () => {
+  withHorizontalLayout();
+
+  it("moving a series with the keyboard says which days it is on now", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-05T12:00") });
+    try {
+      const event = {
+        id: "e1",
+        title: "Gym",
+        startTime: local("2027-01-05T23:50"),
+        canEdit: true,
+        recurrence: { freq: "WEEKLY", interval: 1, byDay: ["TU", "TH"], tzid },
+      } as DecryptedEvent;
+      render(<Timeline events={[event]} onEditEvent={() => {}} onChangeEvent={vi.fn()} />);
+      const label = screen.getByRole("button", { name: /^Gym/ });
+      label.focus();
+      fireEvent.keyDown(label, { key: "ArrowRight" });
+      expect(screen.getByTestId("timeline-announcer")).toHaveTextContent("Repeats every Wednesday and Friday.");
+      fireEvent.keyDown(label, { key: "ArrowRight" });
+      expect(screen.getByTestId("timeline-announcer")).not.toHaveTextContent("Repeats");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
