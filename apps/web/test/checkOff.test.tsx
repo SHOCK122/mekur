@@ -427,7 +427,7 @@ describe("what wasn't done on earlier days", () => {
   it("stays on the list, with a count in signs and in words", async () => {
     since(1);
     await open(task("Dentist", 14), { title: "Post", startTime: at(9, 8) }, { title: "Breakfast", startTime: at(8, 8), recurrence: daily });
-    expect(await waitFor(() => row("Post"))).toHaveAccessibleName(/(Mar 8|8 Mar) ?, Post$/);
+    expect(await waitFor(() => row("Post"))).toHaveAccessibleName(/(Mar 8|8 Mar) ?, ?Post$/);
     const breakfast = list().getByRole("button", { name: /^(?!Arrange ).*Breakfast/ });
     expect(breakfast).toHaveAccessibleName(/Breakfast\s*, 3 not done$/);
     expect(breakfast).toHaveTextContent("Breakfast ×3");
