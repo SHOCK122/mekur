@@ -128,9 +128,9 @@ export function editedTimes(
   if (event.recurrence) {
     const now = new Date();
     const moved = { ...event, ...times, recurrence: withoutThem };
-    moved.history = historyFollowing(event, moved, now);
-    const goesOn = (moved.history?.at(-1)?.id ?? 0) === (event.history?.at(-1)?.id ?? 0);
-    history = goesOn ? startingAgain(moved, { ...moved, recurrence: next }, now) : moved.history;
+    history = historyFollowing(event, moved, now);
+    const goesOn = (history?.at(-1)?.id ?? 0) === (event.history?.at(-1)?.id ?? 0);
+    if (goesOn) history = startingAgain({ ...moved, history }, { ...moved, recurrence: next }, now);
   }
   return {
     ...times,

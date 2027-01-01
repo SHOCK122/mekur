@@ -514,7 +514,7 @@ describe("what wasn't done on earlier days", () => {
     fireEvent.change(form.getByLabelText("Event title"), { target: { value: "Vitamins" } });
     fireEvent.change(form.getByLabelText("Start time"), { target: { value: "2027-03-05T08:00" } });
     fireEvent.click(form.getByRole("button", { name: /repeat/i }));
-    fireEvent.click(form.getByRole("button", { name: /^Add/ }));
+    fireEvent.click(form.getByRole("button", { name: "Add event" }));
     await waitFor(() => expect(row("Vitamins")).toBeInTheDocument());
     expect(row("Vitamins")).not.toHaveTextContent("×");
   });
