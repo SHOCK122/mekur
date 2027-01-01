@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { createEvent } from "../src/lib/events.js";
-import { changeNesting, clearKeyringCache } from "../src/lib/keyring.js";
+import { carryingFrom, changeNesting, clearKeyringCache } from "../src/lib/keyring.js";
 import { saveSession, type Session } from "../src/lib/session.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
@@ -64,8 +64,47 @@ describe("nesting", () => {
     expect(under("Wake")).toEqual(["Eat"]);
   });
 
+  it("checks off one occurrence under another, and undoing it unfolds the way to its row", async () => {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    noon.setDate(noon.getDate() - 3);
+    const daily = { startTime: noon.toISOString(), recurrence: { freq: "DAILY" as const, interval: 1 } };
+    for (const title of ["Morning", "Stretch", "Shower"]) ids[title] = (await createEvent(session, { title, ...daily })).id;
+    await put("Stretch", "Morning");
+    await put("Shower", "Morning");
+    await show();
+    expect(under("Morning")).toEqual(["Stretch", "Shower"]);
+    const list = within(screen.getByRole("region", { name: /^Today/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: "Done: Stretch" }));
+    expect(under("Morning")).toEqual(["Shower"]);
+    fireEvent.click(list.getByRole("button", { name: "1 under Morning" }));
+    expect(under("Morning")).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "Undo: Stretch" }));
+    expect(under("Morning")).toEqual(["Stretch", "Shower"]);
+    expect(document.activeElement).toHaveTextContent(/Stretch.*under Morning/);
+  });
+
+  it("offers what is left from an earlier day as a place for others, and not what is over", async () => {
+    const at = (days: number, hour: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + days);
+      date.setHours(hour, 0, 0, 0);
+      return date.toISOString();
+    };
+    server.elsewhere((c) => ({ ...c, entries: [...c.entries, { itemKind: "carry", eventId: "carry", from: at(-5, 0) }] }));
+    await createEvent(session, { title: "Call the bank", startTime: at(-1, 9) });
+    await createEvent(session, { title: "Dinner", startTime: at(-1, 19), endTime: at(-1, 20) });
+    await show();
+    await screen.findByRole("button", { name: /^(?!Arrange ).*Call the bank/ });
+    const options = within(arrange("Teeth").getByLabelText("Put under")).getAllByRole("option").map((o) => o.textContent);
+    expect(options.some((o) => o!.includes("Call the bank"))).toBe(true);
+    expect(options.some((o) => o!.includes("Dinner"))).toBe(false);
+  });
+
   it("makes new goals under an item, one after another, with their place in one save", async () => {
     await put("Teeth", "Wake");
+    // Saved the first time an account is opened, which would be counted.
+    await carryingFrom(session, new Date());
     await show();
     const dialog = arrange("Wake");
     const field = dialog.getByLabelText("New goal under this");

@@ -39,6 +39,10 @@ export default defineConfig({
       env: { API_PROXY_TARGET: "http://127.0.0.1:3100" },
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
+      // Vite removes its lock file when it is stopped, but not when it is
+      // killed, which is Playwright's default. In the dev container, a lock
+      // left behind makes the next run refuse to start.
+      gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
     },
   ],
 });
