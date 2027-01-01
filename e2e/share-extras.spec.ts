@@ -84,7 +84,9 @@ test("sharing an item with its tag and what is under it, by keyboard", async ({ 
   await invitations.getByRole("button", { name: "Accept" }).press("Enter");
   const inside = (title: string) =>
     list(other).getByRole("list", { name: `Under ${title}` }).locator(":scope > li > .task-list-row .task-list-title");
+  await list(other).getByRole("button", { name: "2 under Camping trip" }).press("Enter");
   await expect(inside("Camping trip")).toHaveText(["Pack"]);
+  await list(other).getByRole("button", { name: "1 under Pack" }).press("Enter");
   await expect(inside("Pack")).toHaveText(["Tent"]);
   await expect(other.getByText("Holiday")).toHaveCount(0);
   await expectAccessible(other, "what came along");

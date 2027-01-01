@@ -30,6 +30,8 @@ interface RowBase {
   /** How near that is. Absent for what is done, and for what repeats. */
   near?: Near;
   important?: boolean;
+  /** What it is under is done, and it is the first of what is left there. */
+  next?: boolean;
   /** Whether this person can check it off. */
   mayCheck: boolean;
   /** The item it is under (nesting.ts). `direct` if its row is inside that

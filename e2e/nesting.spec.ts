@@ -47,6 +47,7 @@ test("items under others: put, order, fold and delete, by keyboard", async ({ pa
 
   const other = await (await browser.newContext()).newPage();
   await signIn(other, user);
+  await list(other).getByRole("button", { name: "3 under Wake up" }).click();
   await expect(under(other, "Wake up")).toHaveText(["Breakfast", "Brush teeth"]);
   await other.context().close();
 
@@ -68,12 +69,75 @@ test("items under others: put, order, fold and delete, by keyboard", async ({ pa
   await page.reload();
   await expect(list(page).getByRole("listitem")).toHaveCount(1);
   await list(page).getByRole("button", { name: "3 under Wake up" }).press("Enter");
+  await list(page).getByRole("button", { name: "1 under Breakfast" }).press("Enter");
   await expect(list(page).getByRole("listitem")).toHaveCount(4);
 
   await list(page).getByRole("button", { name: "Wake up", exact: true }).press("Enter");
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).press("Enter");
   await expect(page.getByText("“Wake up” was removed. The 2 items under it are now on their own.")).toBeVisible();
   await expect(under(page, "Breakfast")).toHaveText(["Toast"]);
+});
+
+test("checking off an item makes the first one under it next, and so on, by keyboard", async ({ page }) => {
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  await page.clock.install({ time: noon });
+  const user = username("nestnext");
+  await register(page, user, "Next");
+  await expectSignedIn(page, user);
+  const form = page.getByRole("form", { name: "New event" });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const today = `${noon.getFullYear()}-${pad(noon.getMonth() + 1)}-${pad(noon.getDate())}`;
+  for (const [title, hour] of [["Wake up", "07"], ["Brush teeth", "08"], ["Breakfast", "09"], ["Work", "06"]]) {
+    await form.getByLabel("Event title").fill(title!);
+    await form.getByLabel("Start time").fill(`${today}T${hour}:00`);
+    await form.getByRole("button", { name: /repeat/i }).click();
+    await form.getByRole("button", { name: "Add event" }).click();
+    await expect(form.getByLabel("Event title")).toHaveValue("");
+  }
+  const put = async (title: string) => {
+    await list(page).getByRole("button", { name: `Arrange ${title}`, exact: true }).press("Enter");
+    const dialog = page.getByRole("dialog", { name: `Arrange ${title}` });
+    await dialog.getByRole("combobox").selectOption({ label: "Wake up" });
+    await dialog.getByRole("button", { name: "Put under" }).press("Enter");
+    await expect(dialog.getByRole("status")).toHaveText("Now under Wake up.");
+    await page.keyboard.press("Escape");
+  };
+  await put("Brush teeth");
+  await put("Breakfast");
+  await page.reload();
+  const titles = () => list(page).locator(".task-list-title").allTextContents();
+  await expect.poll(titles).toEqual(["Work", "Wake up"]);
+
+  await list(page).getByRole("checkbox", { name: "Done: Wake up" }).press("Space");
+  await expect.poll(titles).toEqual(["Next: Brush teeth", "Work", "Breakfast"]);
+  await expect(list(page).getByRole("status").first()).toContainText("“Wake up” is done. Next: Brush teeth.");
+  for (const [width, text, colors] of [
+    [1280, 100, "none"],
+    [390, 100, "none"],
+    [390, 200, "none"],
+    [390, 200, "active"],
+  ] as const) {
+    await page.setViewportSize({ width, height: process.env.PICTURES ? 3000 : 844 });
+    await page.emulateMedia({ forcedColors: colors });
+    await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    const at = `${width}px, ${text}% text, forced colours ${colors}`;
+    const cut = await page.evaluate(() => Array.from(document.querySelectorAll(".task-list-rows button")).some((b) => b.scrollWidth > b.clientWidth + 1));
+    expect(cut, at).toBe(false);
+    await expectAccessible(page, at);
+    if (process.env.PICTURES) {
+      await page.addStyleTag({ content: ":root{font-family:'Liberation Sans'!important}" });
+      await list(page).screenshot({ path: `${process.env.PICTURES}/next-${width}-${text}-${colors}.png` });
+    }
+  }
+  await list(page).getByRole("checkbox", { name: "Done: Brush teeth" }).press("Space");
+  await expect.poll(titles).toEqual(["Next: Breakfast", "Work"]);
+  await expect(list(page).getByRole("checkbox", { name: "Done: Breakfast" })).toBeFocused();
+
+  // Tomorrow starts over.
+  await page.clock.setFixedTime(new Date(noon.getTime() + 86_400_000));
+  await expect.poll(async () => (await titles()).filter((title) => title.startsWith("Next"))).toEqual([]);
+  await expect(list(page).getByRole("button", { name: "2 under Wake up" })).toBeVisible();
 });
 
 test("five levels fit a phone, large text and forced colours", async ({ page }) => {

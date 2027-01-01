@@ -43,7 +43,8 @@ planner in one, private without making a fuss about it. See
   you like. Only you see them, unless you share an item's tags with everyone
   who has it. Show or hide each in one tap.
 - **Items under other items** — "Brush teeth" under "Wake up", in your own
-  order, folded or not. An invitation can bring them along.
+  order. Check off "Wake up" and "Brush teeth" is next. An invitation can
+  bring them along.
 - **Lists** — groceries, books to read, anything. Add entries one after
   another, tick them, clear what is ticked. A list can be shared like an
   event.

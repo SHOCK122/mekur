@@ -1352,6 +1352,15 @@ button[aria-disabled="true"]:not(.header-link) {
   white-space: nowrap;
 }
 
+.next-mark {
+  padding: 0 0.4em;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+
 /* More each time that it is missed, up to five. */
 .missed-2,
 .missed-3 {
