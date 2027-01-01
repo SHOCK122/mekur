@@ -1,10 +1,10 @@
+import { EVENT_CACHE_PREFIX } from "./deviceIds.js";
 import { readEventContent } from "./eventContent.js";
 import { toContent, type DecryptedEvent } from "./events.js";
 import { readDetails, readTags, type TagDefinition } from "./itemDetails.js";
 import { loadSession } from "./session.js";
 
-/** Everything under it is removed when signing out. */
-export const EVENT_CACHE_PREFIX = "schedule-app:event-cache:";
+export { EVENT_CACHE_PREFIX };
 
 function cacheKey(userId: string): string {
   return EVENT_CACHE_PREFIX + userId;

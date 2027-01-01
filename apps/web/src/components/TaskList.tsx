@@ -1,11 +1,14 @@
+import { flushSync } from "react-dom";
 import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { VIEW_ONLY } from "../lib/checkoffs.js";
+import { deadlineText } from "../lib/deadline.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
 import { rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 
 export interface TaskListHandle {
   /** Focuses the row last used, or what is nearest to it now. */
   focus: () => void;
-  /** Focuses this event's row, if it has one that can be seen. */
+  /** Focuses this event's row, if it has one, and unfolds what it is in. */
   show: (eventId: string) => boolean;
 }
 
@@ -15,13 +18,24 @@ interface TaskListProps {
   /** What is on in `day`. */
   tasks: TaskRow[];
   goals: GoalRow[];
+  /** The person's tags, in the order they are shown in. */
+  tags?: TagDefinition[];
+  /** The ids of each item's tags. */
+  tagsOf?: ReadonlyMap<string, string[]>;
   /** What was checked off. Shown on request. */
   done?: DoneRow[];
   /** Whether something that was on in `day` is among those. */
   doneToday?: boolean;
+  /** Whether something on today is hidden by its tags. */
+  hiddenToday?: boolean;
   /** Checks a row off, or undoes that. Also called when the person may not,
    * to say why. */
   onCheck?: (row: ListRow, done: boolean) => void;
+  /** The ids of items whose sub-items are folded away. */
+  folded?: ReadonlySet<string>;
+  onFold?: (eventIds: string[], away: boolean) => void;
+  /** Opens where the item is among others. */
+  onArrange?: (row: ListRow) => void;
   /** About what was just checked off. */
   children?: ReactNode;
   onOpen: (row: ListRow, origin: DOMRect) => void;
@@ -35,6 +49,11 @@ interface At {
   /** Among those that are done, or those that are not. */
   index: number;
 }
+
+const NONE: TagDefinition[] = [];
+const NOTHING: ReadonlySet<string> = new Set();
+
+const rowsIn = (rows: ListRow[]): ListRow[] => rows.flatMap((row) => [row, ...rowsIn(row.children ?? [])]);
 
 /** Where a row is now. If it is gone, the same event's first row, as when a
  * whole series moved, or else the row that took its place. */
@@ -60,10 +79,16 @@ export function TaskList({
   day,
   tasks,
   goals,
+  tags = NONE,
+  tagsOf,
   done = [],
   doneToday = false,
+  hiddenToday = false,
   onOpen,
   onCheck = () => {},
+  folded = NOTHING,
+  onFold = () => {},
+  onArrange,
   children,
 }: TaskListProps) {
   const headingId = useId();
@@ -93,10 +118,16 @@ export function TaskList({
     [day]
   );
 
-  const rows = useMemo<ListRow[]>(
-    () => [...tasks, ...goals, ...(doneOpen ? done : [])],
-    [tasks, goals, done, doneOpen]
-  );
+  // In the order of the page: what is under a row comes right after it.
+  const { rows, indexOf } = useMemo(() => {
+    const seen = (row: ListRow): ListRow[] => [
+      row,
+      ...(folded.has(row.eventId) ? [] : (row.children ?? []).flatMap(seen)),
+    ];
+    const rows = [...tasks, ...goals, ...(doneOpen ? done : [])].flatMap(seen);
+    return { rows, indexOf: new Map(rows.map((row, index) => [row, index])) };
+  }, [tasks, goals, done, doneOpen, folded]);
+  const openCount = rows.length - (doneOpen ? done.length : 0);
   const stop = current ? nearestRow(rows, current) : 0;
 
   function focusRow(index: number, options?: FocusOptions) {
@@ -107,10 +138,20 @@ export function TaskList({
   useImperativeHandle(ref, () => ({
     focus: () => focusRow(stop),
     show: (eventId) => {
-      const index = rows.findIndex((row) => row.eventId === eventId);
+      const above = (list: ListRow[]): string[] | null => {
+        for (const row of list) {
+          const inside = row.eventId === eventId ? [] : above(row.children ?? []);
+          if (inside) return row.eventId === eventId ? [] : [row.eventId, ...inside];
+        }
+        return null;
+      };
+      const path = above([...tasks, ...goals, ...(doneOpen ? done : [])]);
+      if (!path) return false;
+      // At once, so that the row is there to go to.
+      if (path.some((id) => folded.has(id))) flushSync(() => onFold(path, false));
       onCheckboxRef.current = false;
-      if (index >= 0) focusRow(index);
-      return index >= 0;
+      sectionRef.current?.querySelector<HTMLElement>(`li[data-event="${CSS.escape(eventId)}"] button`)?.focus();
+      return true;
     },
   }));
 
@@ -132,12 +173,35 @@ export function TaskList({
     focusRow(to);
   }
 
-  const draw = (row: ListRow, index: number) => (
+  const draw = (row: ListRow, level = 1) => {
+    const index = indexOf.get(row)!;
+    const inside = row.children ?? [];
+    const isFolded = folded.has(row.eventId);
+    return (
+      <li key={row.key} data-event={row.eventId}>
+        {drawRow(row, index, level)}
+        {inside.length > 0 && !isFolded && (
+          <ul role="list" aria-label={`Under ${nameOf(row)}`}>
+            {inside.map((child) => draw(child, level + 1))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
+  const drawRow = (row: ListRow, index: number, level: number) => (
     <Row
-      key={row.key}
       row={row}
-      index={row.kind === "done" ? index - tasks.length - goals.length : index}
+      level={level}
+      inside={rowsIn(row.children ?? []).length}
+      folded={folded.has(row.eventId)}
+      onFold={onFold}
+      onArrange={onArrange}
+      index={row.kind === "done" ? index - openCount : index}
       time={row.kind === "task" ? timeOf(row) : row.kind === "done" && row.start ? dateOf(row.start) : null}
+      // What is done is no longer due.
+      due={row.deadline && row.kind !== "done" ? deadlineText(row.deadline) : null}
+      tags={tags.filter((tag) => tagsOf?.get(row.eventId)?.includes(tag.id)).map((tag) => tag.name)}
       tabbable={index === stop}
       onFocus={setCurrent}
       viewOnlyId={viewOnlyId}
@@ -170,7 +234,11 @@ export function TaskList({
           Use the up and down arrow keys to move through the list.
         </p>
       )}
-      {tasks.length === 0 && <p className="task-list-empty">{doneToday ? "Nothing left today." : "Nothing on today."}</p>}
+      {tasks.length === 0 && (
+        <p className="task-list-empty">
+          {hiddenToday ? "What is on today is hidden." : doneToday ? "Nothing left today." : "Nothing on today."}
+        </p>
+      )}
       <span id={viewOnlyId} hidden>
         {VIEW_ONLY}
       </span>
@@ -180,14 +248,14 @@ export function TaskList({
               without bullets. */}
           {tasks.length > 0 && (
             <ul role="list" aria-labelledby={headingId}>
-              {tasks.map(draw)}
+              {tasks.map((row) => draw(row))}
             </ul>
           )}
           {goals.length > 0 && (
             <>
               <h3 id={goalsId}>Goals</h3>
               <ul role="list" aria-labelledby={goalsId}>
-                {goals.map((row, index) => draw(row, tasks.length + index))}
+                {goals.map((row) => draw(row))}
               </ul>
             </>
           )}
@@ -205,7 +273,7 @@ export function TaskList({
               </h3>
               {doneOpen && (
                 <ul id={doneId} role="list" aria-label="Done">
-                  {done.map((row, index) => draw(row, tasks.length + goals.length + index))}
+                  {done.map((row) => draw(row))}
                 </ul>
               )}
             </>
@@ -217,11 +285,24 @@ export function TaskList({
   );
 }
 
+const nameOf = (row: ListRow) => (row.title?.trim() ? row.title : "Untitled event");
+
 interface RowProps {
   row: ListRow;
+  /** 1 for one that is in no other. */
+  level: number;
+  /** How many rows are in it, at any level. */
+  inside: number;
+  folded: boolean;
+  onFold: NonNullable<TaskListProps["onFold"]>;
+  onArrange: TaskListProps["onArrange"];
   index: number;
   /** Null for what has none. */
   time: string | null;
+  /** By when, for what has a deadline. */
+  due: string | null;
+  /** The names of its tags. */
+  tags: string[];
   tabbable: boolean;
   viewOnlyId: string;
   onFocus: (at: At) => void;
@@ -232,12 +313,12 @@ interface RowProps {
 const occurrenceOf = (row: ListRow) => (row.kind === "task" ? row.recurrenceId.getTime() : null);
 
 const Row = memo(
-  function Row({ row, index, time, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
-    const name = row.title?.trim() ? row.title : "Untitled event";
+  function Row({ row, level, inside, folded, onFold, onArrange, index, time, due, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+    const name = nameOf(row);
     const done = row.kind === "done";
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
     return (
-      <li className={done ? "task-list-row-done" : undefined}>
+      <div className={`task-list-row${done ? " task-list-row-done" : ""}`}>
         {row.mayCheck === null ? (
           <span className="task-list-check" />
         ) : (
@@ -276,8 +357,65 @@ const Row = memo(
             </span>
           )}
           <span className="task-list-title">{name}</span>
+          {row.under && (
+            <span className={row.under.direct ? "visually-hidden" : "task-list-due"}>
+              <span className="visually-hidden">, {level > 1 && `level ${level}, `}</span>
+              under {row.under.title.trim() || "Untitled event"}
+            </span>
+          )}
+          {due !== null && (
+            <span className="task-list-due">
+              <span className="visually-hidden">, </span>
+              {due}
+            </span>
+          )}
+          {tags.length > 0 && (
+            <span className="task-list-tags">
+              <span className="visually-hidden">, {tags.length === 1 ? "tag" : "tags"}: </span>
+              {tags.map((tag, i) => (
+                <span key={i} className="tag">
+                  {tag}
+                  {i < tags.length - 1 && <span className="visually-hidden">, </span>}
+                </span>
+              ))}
+            </span>
+          )}
         </button>
-      </li>
+        {inside > 0 && (
+          <button
+            type="button"
+            className="task-list-side"
+            tabIndex={tabbable ? 0 : -1}
+            aria-expanded={!folded}
+            aria-label={`${inside} under ${name}`}
+            onFocus={focused}
+            onClick={(e) => {
+              e.currentTarget.focus();
+              onFold([row.eventId], !folded);
+            }}
+          >
+            {inside} <span aria-hidden="true">{folded ? "▸" : "▾"}</span>
+          </button>
+        )}
+        {onArrange && !done && (
+          <button
+            type="button"
+            className="task-list-side"
+            tabIndex={tabbable ? 0 : -1}
+            aria-label={`Arrange ${name}`}
+            title="Arrange"
+            onFocus={focused}
+            onClick={(e) => {
+              e.currentTarget.focus();
+              onArrange(row);
+            }}
+          >
+            <span aria-hidden="true" className="task-list-dots">
+              ⋯
+            </span>
+          </button>
+        )}
+      </div>
     );
   },
   // Rows are made anew whenever any event changes.
@@ -286,7 +424,14 @@ const Row = memo(
     a.row.title === b.row.title &&
     a.row.mayCheck === b.row.mayCheck &&
     a.index === b.index &&
+    a.level === b.level &&
+    a.inside === b.inside &&
+    a.folded === b.folded &&
+    a.row.under?.title === b.row.under?.title &&
+    a.row.under?.direct === b.row.under?.direct &&
     a.time === b.time &&
+    a.due === b.due &&
+    a.tags.join("\n") === b.tags.join("\n") &&
     a.tabbable === b.tabbable &&
     // The callbacks differ every time, but do the same for the same occurrence.
     occurrenceOf(a.row) === occurrenceOf(b.row)

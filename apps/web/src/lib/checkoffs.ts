@@ -1,4 +1,5 @@
 import type { DecryptedEvent } from "./events.js";
+import type { List } from "./lists.js";
 import { stateIn, type StateFile } from "./stateFile.js";
 
 /**
@@ -26,6 +27,12 @@ export function mayCheckOff(item: Item): boolean | null {
 
 /** For someone who can only view it. */
 export const VIEW_ONLY = "Only people who can edit this can check it off.";
+
+/** The ids of the entries of a list that this person has ticked. */
+export function tickedIn({ file, older }: Checkoffs, list: List): Set<string> {
+  const isTicked = ({ id }: { id: string }) => stateIn(file, itemKey(list.id), id, undefined, older) === "done";
+  return new Set(list.entries.filter(isTicked).map(({ id }) => id));
+}
 
 export function isDone({ file, older }: Checkoffs, item: Item): boolean {
   return !item.recurrence && stateIn(file, itemKey(item.id), undefined, undefined, older) === "done";

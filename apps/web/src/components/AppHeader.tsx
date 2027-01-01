@@ -6,11 +6,16 @@ import {
   acceptInvitation,
   dismissInvitation,
   saveConnection,
+  removeConnection,
   findConnection,
+  loadConnections,
+  type Connection,
   type Invitation,
 } from "../lib/social.js";
 import { redeemShareCode } from "../lib/events.js";
 import type { Session } from "../lib/session.js";
+import { BlockedPeople } from "./BlockedPeople.js";
+import { InvitationRow } from "./InvitationRow.js";
 import { NotificationToggle } from "./NotificationToggle.js";
 
 interface AppHeaderProps {
@@ -19,6 +24,14 @@ interface AppHeaderProps {
   /** Called after something was added to the schedule from here, so the
    * owner can reload it. */
   onEventsChanged: () => void;
+}
+
+/** A block that can be undone. */
+interface Block {
+  publicKey: string;
+  name: string;
+  /** What was known of them before. */
+  previous: Connection | null;
 }
 
 /** Who an invitation is from, as this person should see it. A saved
@@ -39,9 +52,19 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
   const [joinCode, setJoinCode] = useState("");
   /** What was just done. An object, so the same words twice still count as
    * news. */
-  const [status, setStatus] = useState<{ text: string } | null>(null);
+  const [status, setStatus] = useState<{ text: string; block?: Block } | null>(null);
+  /** The key of who was just blocked, for as long as that can be undone. What
+   * they sent is hidden, but only deleted after that. */
+  const undoableRef = useRef<string | null>(null);
+  const [showBlocked, setShowBlocked] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const [error, setError] = useState<string | null>(null);
+
+  /** Undoing is offered with the message about it, and ends with it. */
+  function clearStatus() {
+    setStatus(null);
+    undoableRef.current = null;
+  }
 
   async function refreshCode() {
     try {
@@ -52,21 +75,27 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     }
   }
 
-  async function refreshInvitations() {
+  /** Reads the inbox once more if messages that are deleted now may have kept
+   * older ones out of view. Not more often: the rest is for the next time,
+   * or it would be too many requests at once. */
+  async function refreshInvitations(again = true) {
     try {
-      const { invitations: found, unreadable } = await readInbox(session);
+      const { invitations: found, unreadable, full } = await readInbox(session, undoableRef.current);
       // Blocking is enforced here, on the device: the server can't filter
       // without learning who contacts whom.
       const blocked = found.filter(
-        (i) => findConnection(session.userId, i.senderPublicKey)?.state === "blocked"
+        (i) =>
+          i.senderPublicKey !== undoableRef.current &&
+          findConnection(session.userId, i.senderPublicKey)?.state === "blocked"
       );
       setInvitations(found.filter((i) => !blocked.includes(i)));
       // Delete what will never be shown. Hidden messages still count toward
       // the server's inbox cap, so leaving them would let a blocked sender
       // (or garbage) push real invitations out of view.
-      await Promise.allSettled(
-        [...unreadable, ...blocked.map((i) => i.messageId)].map((id) => dismissInvitation(session, id))
-      );
+      if (!again) return;
+      const gone = [...unreadable, ...blocked.map((i) => i.messageId)];
+      const results = await Promise.allSettled(gone.map((id) => dismissInvitation(session, id)));
+      if (full && results.some((r) => r.status === "fulfilled")) await refreshInvitations(false);
     } catch {
       // Inbox unavailable (offline, most likely) -- not worth an alarm.
     }
@@ -101,7 +130,7 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     if (busy) return;
     setBusy(true);
     setError(null);
-    setStatus(null);
+    clearStatus();
     try {
       await acceptInvitation(session, invitation);
       await refreshInvitations();
@@ -118,7 +147,7 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     if (busy) return;
     setBusy(true);
     setError(null);
-    setStatus(null);
+    clearStatus();
     try {
       await dismissInvitation(session, invitation.messageId);
       await refreshInvitations();
@@ -134,25 +163,54 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     if (busy || !invitation.senderPublicKey) return;
     setBusy(true);
     setError(null);
-    setStatus(null);
+    clearStatus();
     const name = senderLabel(session, invitation);
+    const previous = findConnection(session.userId, invitation.senderPublicKey);
     saveConnection(session.userId, {
       publicKey: invitation.senderPublicKey,
       displayName: invitation.from.fromDisplayName ?? "Unknown",
       username: invitation.from.fromUsername,
       state,
     });
-    // A block also discards what they sent: refreshInvitations deletes
-    // messages from blocked senders.
+    if (state === "blocked") undoableRef.current = invitation.senderPublicKey;
+    // Also deletes what someone sent who was blocked before this.
     await refreshInvitations();
     // saveConnection stays quiet when the browser's storage is full or
     // turned off, so check before saying that it worked.
     if (findConnection(session.userId, invitation.senderPublicKey)?.state === state) {
-      setStatus({ text: state === "connected" ? `${name} added to your connections.` : `${name} blocked.` });
+      setStatus(
+        state === "connected"
+          ? { text: `${name} added to your connections.` }
+          : { text: `${name} blocked.`, block: { publicKey: invitation.senderPublicKey, name, previous } }
+      );
+    } else {
+      undoableRef.current = null;
+      setError("Could not save that in this browser");
+    }
+    setBusy(false);
+  }
+
+  /** Puts back what was known of them before, and shows what they sent if it
+   * is still there. */
+  async function unblock(publicKey: string, previous: Connection | null): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    if (previous) saveConnection(session.userId, previous);
+    else removeConnection(session.userId, publicKey);
+    const worked = findConnection(session.userId, publicKey)?.state !== "blocked";
+    if (worked) {
+      if (undoableRef.current === publicKey) clearStatus();
+      await refreshInvitations();
     } else {
       setError("Could not save that in this browser");
     }
     setBusy(false);
+    return worked;
+  }
+
+  async function handleUndo({ publicKey, name, previous }: Block) {
+    if (busy) return;
+    if (await unblock(publicKey, previous)) setStatus({ text: `${name} is no longer blocked.` });
   }
 
   async function handleJoin(e: React.FormEvent) {
@@ -160,18 +218,26 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
     if (!joinCode.trim()) return;
     setBusy(true);
     setError(null);
-    setStatus(null);
+    clearStatus();
     try {
       await redeemShareCode(session, joinCode);
       setJoinCode("");
       setStatus({ text: "Event added to your schedule." });
       onEventsChanged();
+      await refreshInvitations();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not use that code");
     } finally {
       setBusy(false);
     }
   }
+
+  const connections = loadConnections(session.userId);
+  const blocked = connections
+    .filter((c) => c.state === "blocked")
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  // Someone who was just blocked still has theirs in the inbox.
+  const shown = invitations.filter((i) => !blocked.some((c) => c.publicKey === i.senderPublicKey));
 
   return (
     <header className="app-header">
@@ -191,6 +257,16 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
           onClick={() => setShowCode((v) => !v)}
         >
           Invite code
+        </button>
+        <button
+          type="button"
+          className="header-link"
+          aria-expanded={showBlocked}
+          // Short, so that these fit in one row on a phone.
+          aria-label="Blocked people"
+          onClick={() => setShowBlocked((v) => !v)}
+        >
+          Blocked
         </button>
         <button type="button" className="header-link" onClick={onLogout}>
           Sign out
@@ -213,6 +289,16 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
         </div>
       )}
 
+      {showBlocked && (
+        <BlockedPeople
+          people={blocked}
+          busy={busy}
+          onUnblock={({ publicKey }) =>
+            unblock(publicKey, status?.block?.publicKey === publicKey ? status.block.previous : null)
+          }
+        />
+      )}
+
       <form onSubmit={handleJoin} className="join-form">
         <label className="inline-label">
           Have an event code?
@@ -228,62 +314,48 @@ export function AppHeader({ session, onLogout, onEventsChanged }: AppHeaderProps
         </button>
       </form>
       {status && (
-        <p ref={statusRef} className="share-status" role="status" tabIndex={-1}>
-          {status.text}
-        </p>
+        <div className="header-status">
+          <p ref={statusRef} className="share-status" role="status" tabIndex={-1}>
+            {status.text}
+          </p>
+          {status.block && (
+            <button
+              type="button"
+              className="header-link"
+              onClick={() => handleUndo(status.block!)}
+              aria-label={`Undo blocking ${status.block.name}`}
+              aria-disabled={busy}
+            >
+              Undo
+            </button>
+          )}
+        </div>
       )}
 
-      {invitations.length > 0 && (
+      {shown.length > 0 && (
         <section className="invitations" aria-label="Invitations">
           <h2>
-            {invitations.length} invitation{invitations.length === 1 ? "" : "s"}
+            {shown.length} invitation{shown.length === 1 ? "" : "s"}
           </h2>
           <ul>
-            {invitations.map((invitation) => (
-              <li key={invitation.messageId} className="invitation">
-                {invitation.payload ? (
-                  <span>{senderLabel(session, invitation)} invited you to an event</span>
-                ) : (
-                  <span>
-                    {senderLabel(session, invitation)} invited you to something this version of the app can&rsquo;t
-                    show. Reload the page to update the app, then accept it.
-                  </span>
-                )}
-                {/* aria-disabled: a natively disabled button loses focus. */}
-                <div className="invitation-actions">
-                  {invitation.payload && (
-                    <button type="button" onClick={() => handleAccept(invitation)} aria-disabled={busy}>
-                      Accept
-                    </button>
-                  )}
-                  <button type="button" onClick={() => handleReject(invitation)} aria-disabled={busy}>
-                    Reject
-                  </button>
-                  {/* No connect or block option for an anonymous invite: the
-                      code existed so that no lasting identity was exchanged,
-                      and there is nothing stable to connect to or block. */}
-                  {!invitation.from.viaCode &&
-                    invitation.senderPublicKey &&
-                    !findConnection(session.userId, invitation.senderPublicKey) && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleConnect(invitation, "connected")}
-                        aria-disabled={busy}
-                      >
-                        Add connection
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleConnect(invitation, "blocked")}
-                        aria-disabled={busy}
-                      >
-                        Block
-                      </button>
-                    </>
-                  )}
-                </div>
-              </li>
+            {shown.map((invitation) => (
+              <InvitationRow
+                key={invitation.messageId}
+                invitation={invitation}
+                sender={senderLabel(session, invitation)}
+                // Not for an anonymous invite: the code existed so that no
+                // lasting identity was exchanged, and there is nothing stable
+                // to connect to or block.
+                canConnect={
+                  !invitation.from.viaCode &&
+                  invitation.senderPublicKey !== null &&
+                  !connections.some((c) => c.publicKey === invitation.senderPublicKey)
+                }
+                busy={busy}
+                onAccept={() => handleAccept(invitation)}
+                onReject={() => handleReject(invitation)}
+                onConnect={(state) => handleConnect(invitation, state)}
+              />
             ))}
           </ul>
         </section>

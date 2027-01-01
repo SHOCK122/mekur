@@ -1,15 +1,19 @@
 import { encryptEnvelope, decryptEnvelope } from "@schedule-app/crypto";
 import {
+  BATCH_READ_LIMIT,
   CapabilityTokenSchema,
   SharedCapabilitySchema,
   type EncryptedEnvelope,
   type EventContent,
+  type NestedItem,
   type SharedCapability,
 } from "@schedule-app/shared";
 import { readEventContent, storedContent, titleOf } from "./eventContent.js";
 import { apiFetch, ApiError } from "./http.js";
 import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails.js";
 import { isForEvent } from "./itemKind.js";
+import type { TagChange } from "./tags.js";
+import { entriesAfter, type EntryChange } from "./lists.js";
 import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
@@ -18,10 +22,13 @@ import {
   findEntry,
   isEntryFor,
   addKeyringEntry,
+  addNestedEntries,
   removeKeyringEntry,
   isPresentable,
   newEventKey,
   tagsIn,
+  checkRoom,
+  KeyringFullError,
   type KeyringEntry,
 } from "./keyring.js";
 
@@ -77,17 +84,41 @@ export async function listEvents(session: Session): Promise<EventList & { tags: 
   return { events, unreadable, tags: tagsIn(keyring) };
 }
 
+interface EventRecord {
+  id: string;
+  envelope: EncryptedEnvelope;
+  updatedAt?: string;
+}
+
+/** Reads what these give access to, each event once. The server limits how
+ * many one request can ask for. If one of several fails, all of it does: a
+ * part must not pass for the whole. */
+async function batchRead(
+  session: Session,
+  held: Pick<KeyringEntry, "eventId" | "viewToken">[]
+): Promise<EventRecord[]> {
+  const batches: (typeof held)[] = [];
+  for (let i = 0; i < held.length; i += BATCH_READ_LIMIT) batches.push(held.slice(i, i + BATCH_READ_LIMIT));
+  const answers = await Promise.all(
+    batches.map((batch) =>
+      apiFetch(session, "/events/batch-read", {
+        method: "POST",
+        body: { events: batch.map((e) => ({ eventId: e.eventId, token: e.viewToken })) },
+      })
+    )
+  );
+  // One event can have entries in two batches.
+  const records = new Map<string, EventRecord>();
+  for (const { events } of answers) for (const record of events as EventRecord[]) records.set(record.id, record);
+  return [...records.values()];
+}
+
 async function readEntries(session: Session, held: KeyringEntry[]): Promise<ReadEntries> {
   const events: DecryptedEvent[] = [];
   const unreadable: UnreadableEvent[] = [];
   const nonces = new Map<string, string>();
   const entries = held.filter(isPresentable);
-  if (entries.length === 0) return { events, unreadable, nonces };
-
-  const body = await apiFetch(session, "/events/batch-read", {
-    method: "POST",
-    body: { events: entries.map((e) => ({ eventId: e.eventId, token: e.viewToken })) },
-  });
+  const records = await batchRead(session, entries);
 
   // The server writes ids in lower case, whatever case they were sent in,
   // so an event can have more than one entry: the most useful one counts.
@@ -96,19 +127,22 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Read
     const id = entry.eventId.toLowerCase();
     byId.set(id, [...(byId.get(id) ?? []), entry]);
   }
-  for (const record of body.events as { id: string; envelope: EncryptedEnvelope; updatedAt?: string }[]) {
+  for (const record of records) {
     const matches = byId.get(record.id);
     if (!matches?.[0]) continue;
     const { updatedAt } = record;
-    const working = matches.filter((e) => opens(record.envelope, e.eventKey));
-    const entry = working.find((e) => e.editToken) ?? working[0];
+    const working = matches.flatMap((entry) => {
+      const opened = open(record.envelope, entry.eventKey);
+      return opened ? [{ entry, raw: opened.payload }] : [];
+    });
+    const best = working.find(({ entry }) => entry.editToken) ?? working[0];
     // One event that can't be read must not blank the whole calendar.
-    if (!entry) {
+    if (!best) {
       unreadable.push({ id: matches[0].eventId, updatedAt });
       continue;
     }
+    const { entry, raw } = best;
     const { eventId: id } = entry;
-    const raw = decryptEnvelope(record.envelope, entry.eventKey);
     const content = readEventContent(raw);
     nonces.set(id, record.envelope.nonce);
     if (content) {
@@ -119,7 +153,12 @@ async function readEntries(session: Session, held: KeyringEntry[]): Promise<Read
   return { events, unreadable, nonces };
 }
 
-export async function createEvent(session: Session, content: EventContent): Promise<DecryptedEvent> {
+export async function createEvent(
+  session: Session,
+  content: EventContent,
+  tags?: TagChange,
+  parent?: string
+): Promise<DecryptedEvent> {
   // A fresh per-event key, so this event can later be shared without
   // exposing anything else the account holds.
   const eventKey = newEventKey();
@@ -130,14 +169,20 @@ export async function createEvent(session: Session, content: EventContent): Prom
 
   // The tokens are returned exactly once and cannot be re-fetched, so the
   // keyring write must happen now.
-  await addKeyringEntry(session, {
-    eventId: body.event.id,
-    viewToken: body.viewToken,
-    editToken: body.editToken,
-    eventKey,
-  });
+  const { id: eventId } = body.event;
+  const { viewToken, editToken } = body;
+  try {
+    await addKeyringEntry(session, { eventId, viewToken, editToken, eventKey }, undefined, tags, parent);
+  } catch (err) {
+    // It would stay on the server with nobody able to reach it. After any
+    // other error the keyring may have been saved.
+    if (err instanceof KeyringFullError) {
+      await apiFetch(session, `/events/${eventId}`, { method: "DELETE", capability: editToken }).catch(() => {});
+    }
+    throw err;
+  }
 
-  return { ...content, id: body.event.id, canEdit: true };
+  return { ...content, id: eventId, canEdit: true };
 }
 
 async function editableEntry(session: Session, eventId: string, action: string): Promise<KeyringEntry> {
@@ -173,16 +218,38 @@ const SAVE_ATTEMPTS = 5;
  *
  * Resolves to what was changed in the stored event.
  */
-export async function updateEvent(
+export function updateEvent(
   session: Session,
   base: DecryptedEvent,
   changes: Partial<EventContent>
 ): Promise<Partial<EventContent>> {
-  const eventId = base.id;
+  return save(session, base.id, (latest) => mergeChanges(base, changes, latest));
+}
+
+/** Changes the entries of a list, as it is stored by then. Resolves to its
+ * entries after that, and to why some of the changes couldn't be made. */
+export async function changeEntries(session: Session, listId: string, changes: EntryChange[]) {
+  let result: ReturnType<typeof entriesAfter> = { entries: [], problems: [] };
+  await save(session, listId, (latest) => {
+    const before = latest.entries ?? [];
+    result = entriesAfter(before, changes);
+    return result.entries === before ? null : { entries: result.entries };
+  });
+  return result;
+}
+
+/** Saves what `changesTo` gives for the event as it is stored now. Null
+ * leaves it as it is. */
+async function save<T extends Partial<EventContent> | null>(
+  session: Session,
+  eventId: string,
+  changesTo: (latest: DecryptedEvent) => T
+): Promise<T> {
   const entry = await editableEntry(session, eventId, "edit");
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     const { event: latest, nonce } = await readEvent(session, eventId);
-    const merged = mergeChanges(base, changes, latest);
+    const merged = changesTo(latest);
+    if (merged === null) return merged;
     const content = toContent(latest, merged);
     try {
       await apiFetch(session, `/events/${eventId}`, {
@@ -277,14 +344,16 @@ async function tokenWorks(session: Session, eventId: string, token: string): Pro
   }
 }
 
-function opens(envelope: EncryptedEnvelope, eventKey: string): boolean {
+/** What is in it, or null if this key doesn't open it. */
+function open(envelope: EncryptedEnvelope, eventKey: string): { payload: unknown } | null {
   try {
-    decryptEnvelope(envelope, eventKey);
-    return true;
+    return { payload: decryptEnvelope(envelope, eventKey) };
   } catch {
-    return false;
+    return null;
   }
 }
+
+const opens = (envelope: EncryptedEnvelope, eventKey: string) => open(envelope, eventKey) !== null;
 
 const NOT_SHARED = "That isn't valid, or the event is no longer shared.";
 
@@ -316,6 +385,36 @@ export async function acceptSharedEvent(session: Session, shared: SharedCapabili
       key: (eventKey) => opens(envelope, eventKey),
     }
   );
+}
+
+/** Which of these can be read with what they hold. */
+async function readableIds(
+  session: Session,
+  held: Pick<KeyringEntry, "eventId" | "viewToken" | "eventKey">[]
+): Promise<Set<string>> {
+  const keys = new Map(held.map((e) => [e.eventId.toLowerCase(), e.eventKey]));
+  const records = await batchRead(session, held);
+  return new Set(records.filter((r) => opens(r.envelope, keys.get(r.id) ?? "")).map((r) => r.id));
+}
+
+/** The same as acceptSharedEvent, with the items that came along. Those that
+ * no longer work are left out. */
+export async function acceptSharedEvents(
+  session: Session,
+  shared: SharedCapability,
+  nested: NestedItem[]
+): Promise<void> {
+  if (nested.length === 0) return acceptSharedEvent(session, shared);
+  const keyring = await loadKeyring(session);
+  const entries = keyring.entries.filter(isPresentable);
+  const isNew = ({ eventId }: { eventId: string }) => !entries.some((e) => isEntryFor(e, eventId));
+  // First, so that it isn't added without what came along.
+  checkRoom(keyring, [shared, ...nested].filter(isNew).length);
+  await acceptSharedEvent(session, shared);
+  const held = entries.filter((e) => nested.some((item) => isEntryFor(e, item.eventId)));
+  const [usable, working] = [await readableIds(session, nested), await readableIds(session, held)];
+  const broken = new Set([...usable].filter((id) => !working.has(id)));
+  await addNestedEntries(session, shared.eventId, nested, usable, broken);
 }
 
 /** Redeems an event code. */

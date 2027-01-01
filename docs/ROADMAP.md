@@ -744,8 +744,18 @@ worth of dead code and fixes what the model switch broke.
 - [x] **Bug (#94): an ended session was reported as being offline.** A 401
       for a signed-in request now shows "Your session has ended." with a
       **Sign in again** button, whichever request finds out. The events
-      loaded before stay in view. Other server errors (429, 500) still show
-      the offline notice.
+      loaded before stay in view.
+- [x] **Bug (#182): so was a server error** (429, 500). The last synced
+      events stay, and the page says that the schedule couldn't be updated
+      just now. "You're offline" is only for when no answer came.
+- [x] **Invitations say what they are for (#109):** the title and the start,
+      inside the encryption, and in the names of the buttons. Older ones, and
+      ones by one-time code, still say "an event".
+- [x] **Bug (#218): what was typed while an item was being saved was lost.**
+      Only what was for that item is reset now. The dialog from the timeline
+      stays open if something was typed meanwhile.
+- [x] **A block can be undone (#161):** right after it, with what they sent,
+      and later from a list of blocked people. Blocks stay on the device.
 - [x] **Bug (#107): editing an event on one device undid a change made on
       another.** A save wrote back the whole event as this device last read
       it. Now the event is read again just before saving, and only what was
@@ -909,7 +919,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       kinds yet. It keeps such entries, and asks people to update for such
       invitations and codes. Needed before goals and the check-off file.
 - [x] **Private details in the keyring** (#137): each event can have tags and
-      a parent there, and there is a list of tags. Nothing shows them yet.
+      a parent there, and there is a list of tags.
       They sync, are in the offline copy, and are never shared. The list is
       an entry of its own kind, because devices from before this version
       erase anything beside the entries.
@@ -918,6 +928,23 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       event. Items can have a deadline.
 - [ ] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
+      - [x] Putting items under others, ordering them and taking them out,
+        and showing and folding that in the list (#141). The rules are in
+        `lib/nesting.ts`. At most 5 levels.
+      - It is the person's own, in the keyring, so it also works on items
+        that can only be viewed. Each change is worked out from the keyring
+        as it is stored by then, so two devices can't make a circle. One that
+        is stored anyway is opened when it is read.
+      - Nesting doesn't take something with a time out of today's list: it
+        isn't put inside a goal. If what an item is under isn't on today, it
+        is one level up, or on its own, and says what it is under.
+      - A new goal can be made under an item, from where items are arranged.
+        It gets its place in the same save that adds it to the keyring.
+      - When an item is deleted or left, those under it take its place.
+      - [x] Sending what is under an item along with an invitation (#147), at
+        most 100 items, for viewing only. Not in event codes, which would
+        become very long. Later changes to the arrangement aren't sent (#155).
+      - [ ] What checking off a parent does (#142).
 - [x] **The private check-off file** (#150, plan in
       `docs/plans/checkoffs.md`), in three parts.
       - [x] What is in it, which change wins, and how it stays small
@@ -957,7 +984,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [x] **Goals** (#131): items without a start time. "No time" is a choice when
       adding and editing, and now stays the default.
       - They are in the list after today's tasks, in the order they were
-        added, and nowhere on the timeline.
+        added, and on the timeline only if they have a deadline.
       - An end, "Continuous", a repeat, skips and moves need a start
         (`START_FIELDS`). Removing the start says which of them go with it.
       - If another device changed one of those meanwhile, removing the start is
@@ -965,11 +992,66 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         (`mergeWithoutStart`).
       - A start that is there but can't be read isn't taken for a goal: the item
         is listed as one that can't be displayed, as before.
+- [x] **Deadlines** (#132), on anything that doesn't repeat: a date, with a
+      time if there is one.
+      - Without a time it is stored as a date, so it is the same day in every
+        time zone, and due by the end of that day (`lib/deadline.ts`).
+      - Something with a deadline and no start is on the timeline at its
+        deadline, with an hourglass, also once overdue. It moves like a
+        moment. Without a time it is a minute before midnight and moves by
+        whole days.
+      - Its name is before the line, not after it, so that at the end of a
+        day it is in that day.
+      - The timeline draws it as an item that starts at its deadline
+        (`timelineItems`); what is saved is the deadline (`changesToSave`).
+      - An item that gets a repeat loses its deadline, and the form says so.
+        Deadlines on repeating items, and marks for items that also have a
+        start, are #146.
 - [ ] **Rising deadlines**: an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
       and *birthdays*; show or hide a tag in one tap.
-- [ ] **Plain lists** of anything.
+      - [x] Making, giving, renaming and deleting them (#138). They are the
+        person's own, so they also work on items that can only be viewed.
+        They are shown in the list and the panel, not on the timeline.
+      - An item and its tags, new ones included, are saved in one write of
+        the keyring. Deleting a tag takes it off every item in one write too.
+      - The defaults aren't stored until someone changes their tags
+        (`DEFAULT_TAGS` in `lib/tags.ts`). From then on the stored list is
+        all there is, so a deleted default stays gone.
+      - Names are compared without regard to capitals or spacing. If two
+        devices make the same tag, there is one.
+      - The deadline and the tags are folded away in both forms, like the
+        repeat, and say what is set (`FoldedPart.tsx`).
+      - [x] Showing and hiding them (#139), in the list and on the timeline
+        together. An item is shown while any of its tags is, and items
+        without tags have a toggle of their own. What is hidden is kept on
+        the device, as ids. Something that is saved while its tags hide it
+        is announced, with a button that shows it.
+      - When a hidden tag is deleted, items without tags are shown again:
+        the tag's items may be among them.
+      - [x] Sharing them (#147), by name, in the item's encrypted content. The
+        share dialog has it, for people who can edit the item, and can make
+        them private again. They are in the recipient's filter: as their own
+        tag if the name is the same, and otherwise as one more
+        (`withSharedTags` in `lib/tags.ts`).
+- [x] **Plain lists** of anything (#144). A list is one item that holds all
+      its entries (`entries` in `EventContent`, an owner decision), so it is
+      shared as a whole. The rules are in `lib/lists.ts`.
+      - What is ticked is with the check-offs, by the entry's id, not in the
+        item. On a shared list it is only for you until #152. Clearing ticked
+        entries, or removing one, also unticks it, so that file doesn't grow.
+      - Each action is applied to the list as it is stored by then. Changes
+        to different entries on two devices both stay. If both changed the
+        same entry, the second person is told, and what is stored stays.
+      - Changes show at once and are saved in the background, several
+        together if they come quickly. If saving fails, they stay on screen
+        with "Try again". They don't survive closing the page: there are no
+        offline writes yet (Phase 9).
+      - At most 500 entries of 200 characters, and 80 KB together.
+      - Lists have no tags, deadline or nesting in the app, and the tag
+        filter doesn't hide them. An older version shows a list as a goal,
+        without its entries, and keeps them.
 
 ## Phase 9 -- Sync efficiency & offline writes
 
@@ -987,7 +1069,11 @@ re-decrypted.
 - [ ] Offline writes: a mutation queue with conflict detection (compare
       `updatedAt`; surface conflicts rather than last-write-wins), rebuilt
       from the design in `docs/ARCHITECTURE.md`.
-- [ ] Keyring beyond 500 events: batch reads are capped at 500 per request.
+- [x] More than 500 items (#128): the app reads them in batches of at most
+      500. If one batch fails, it shows the last synced copy and says so,
+      never a part. The keyring holds at most 1 MiB encrypted: room for about 3,000
+      items, or 2,000 that each have a tag and are under another. When it is full, a save that needs more room is refused with an
+      explanation, and nothing is lost.
 - [ ] Keyring backup/export. The keyring is a single point of failure --
       lose it and every event in it is permanently unreachable. An
       encrypted export file is the cheapest real mitigation.

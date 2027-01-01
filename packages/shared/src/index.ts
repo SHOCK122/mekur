@@ -164,6 +164,13 @@ export const OccurrenceOverrideSchema = z
   });
 export type OccurrenceOverride = z.infer<typeof OccurrenceOverrideSchema>;
 
+/**
+ * When an item is due: an instant or, without a time, a date. A date is due
+ * by the end of that day, local time. It is stored as a date so that it
+ * stays the same day in every time zone.
+ */
+export const DeadlineSchema = z.union([z.iso.date(), IsoDateTimeSchema]);
+
 /** What an item can only have together with a start. */
 export const START_FIELDS = [
   "endTime",
@@ -172,6 +179,16 @@ export const START_FIELDS = [
   "skippedOccurrences",
   "occurrenceOverrides",
 ] as const;
+
+/** One entry of a list. Its id is what ticking it refers to. Fields that a
+ * version doesn't know are kept. */
+export const ListEntrySchema = z.looseObject({ id: z.string().min(1).max(64), text: z.string().min(1).max(200) });
+export type ListEntry = z.infer<typeof ListEntrySchema>;
+
+/** Longest name of a shared tag, in UTF-16 units: room for 40 characters of
+ * any kind. */
+const MAX_TAG_LENGTH = 200;
+export const MAX_SHARED_TAGS = 50;
 
 /**
  * The plaintext shape of an event, as it exists only on the client after
@@ -206,6 +223,14 @@ export const EventContentSchema = z
      * only, never position. Folding it into the sort key would reintroduce
      * ties inside each importance group. */
     important: z.boolean().optional(),
+    /** Not on items that repeat. Encrypted with the rest. */
+    deadline: DeadlineSchema.optional(),
+    /** The names of the tags that someone chose to share with everyone who
+     * has the item. All other tags stay in the keyring of whoever made them. */
+    tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).max(MAX_SHARED_TAGS).optional(),
+    /** With this, even if it is empty, the item is a list. What is ticked
+     * isn't in it: that is kept with the check-offs. */
+    entries: z.array(ListEntrySchema).max(500).optional(),
     recurrence: RecurrenceRuleSchema.optional(),
     /** Occurrences of a recurring series that have been skipped, by their
      * start time. This is the iCalendar EXDATE concept: the series rule is
@@ -242,6 +267,10 @@ export const EventContentSchema = z
       path: ["endTime"],
     }
   )
+  .refine((event) => event.deadline === undefined || event.recurrence === undefined, {
+    message: "an item that repeats can't have a deadline",
+    path: ["deadline"],
+  })
   .superRefine((event, ctx) => {
     if (event.startTime !== undefined) return;
     for (const field of START_FIELDS) {
@@ -264,14 +293,19 @@ export const SealedEnvelopeSchema = EncryptedEnvelopeSchema.extend({
 });
 export type SealedEnvelope = z.infer<typeof SealedEnvelopeSchema>;
 
+export const MAX_KEYRING_CIPHERTEXT = 1024 * 1024;
+
 /**
  * The keyring is one envelope holding every capability an account has, so
- * it outgrows the per-event ciphertext cap. 1MB of base64 comfortably fits
- * the 500-event batch-read limit with room to spare.
+ * it outgrows the per-event ciphertext cap. 1 MiB of base64 holds about
+ * 3,000 items, or 2,000 that each have a tag and are under another.
  */
 export const KeyringEnvelopeSchema = EncryptedEnvelopeSchema.extend({
-  ciphertext: z.string().min(1).max(1024 * 1024),
+  ciphertext: z.string().min(1).max(MAX_KEYRING_CIPHERTEXT),
 });
+
+/** Most events that one batch read can ask for. */
+export const BATCH_READ_LIMIT = 500;
 
 /** The id the server gives an event. */
 export const EventIdSchema = z.guid();
@@ -306,6 +340,36 @@ export type SharedCapability = z.infer<typeof SharedCapabilitySchema>;
 export const MAX_PERSON_NAME_LENGTH = 200;
 const PersonNameSchema = z.string().min(1).max(MAX_PERSON_NAME_LENGTH);
 
+/** Most items that one invitation can bring along. With this many it still
+ * fits well within what the server accepts. */
+export const MAX_NESTED_IN_INVITE = 100;
+
+/** An item that comes along because it is under the one shared. */
+export const NestedItemSchema = SharedCapabilitySchema.omit({ editToken: true }).extend({
+  /** The item it is under: the one shared, or one earlier in the list. */
+  parent: EventIdSchema.toLowerCase(),
+  /** A kind this version doesn't know can't be used. */
+  itemKind: z.undefined().optional(),
+});
+export type NestedItem = z.infer<typeof NestedItemSchema>;
+
+/** Longest title in an invitation. The event has the whole one. */
+export const MAX_INVITE_TITLE_LENGTH = 100;
+
+/** A title as an invitation shows it: on one line, cut to a sensible length,
+ * and without characters that turn the text around it. Empty when there is
+ * nothing to see in it. Both sides use it: the sender's app isn't trusted. */
+export function inviteTitle(title: string): string {
+  const line = title
+    .replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!/[^\p{C}\p{Z}\p{M}]/u.test(line)) return "";
+  if (line.length <= MAX_INVITE_TITLE_LENGTH) return line;
+  // Never half of a character that takes two places.
+  return `${line.slice(0, MAX_INVITE_TITLE_LENGTH - 1).replace(/\p{Cs}$/u, "").trimEnd()}…`;
+}
+
 /** An invitation, as it is sealed to the invited person. */
 export const EventInviteSchema = SharedCapabilitySchema.extend({
   kind: z.literal("event-invite"),
@@ -314,5 +378,12 @@ export const EventInviteSchema = SharedCapabilitySchema.extend({
   fromDisplayName: PersonNameSchema.optional(),
   fromUsername: PersonNameSchema.optional(),
   viaCode: z.boolean(),
+  /** What the event was called and when it started as this was sent, on named
+   * invites. Only to say what it is for. The title is empty when the event has
+   * none, and absent in older invites. */
+  title: z.string().transform(inviteTitle).optional().catch(undefined),
+  startTime: IsoDateTimeSchema.optional().catch(undefined),
+  /** In order. One that can't be used is null, and doesn't stop the rest. */
+  nested: z.array(NestedItemSchema.nullable().catch(null)).max(MAX_NESTED_IN_INVITE).optional().catch(undefined),
 });
 export type EventInvite = z.infer<typeof EventInviteSchema>;

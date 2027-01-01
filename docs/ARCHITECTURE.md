@@ -65,13 +65,28 @@ learns only the approximate *size* of that blob, i.e. roughly how many
 events an account has. That is the one leak accepted by design.
 
 An event's entry can also hold `details`: how this person organises it (its
-tags and the item it is under). The names of the tags are in one entry of the
-kind `tags`. None of it is ever in an event, an invitation or a code
-(`lib/itemDetails.ts`). Fields that a version doesn't know are written back,
+tags, the item it is under, and its place there). The names of the tags are in one entry of the
+kind `tags`, which isn't there until someone changes their tags: until then
+they have the default ones. None of it goes into an event, an invitation or a
+code by itself (`lib/itemDetails.ts`). Someone can choose to copy two things
+out of it when they share an item (#147):
+
+- **The names of its tags** go into the item's encrypted content, so everyone
+  who has the item sees them, now and later. Only someone who can edit the
+  item can do that, and they can take them out again. That doesn't undo that
+  others have seen them. A shared tag with the name of one of the recipient's
+  own is that tag for them.
+- **The items under it** go into the invitation (below).
+
+Fields that a version doesn't know are written back,
 in the keyring and in each entry. But versions from before #137 write back
 only the entries, so **new things belong in an entry, never beside them**:
 one device that hasn't updated would erase them. Details make the blob
 bigger, so its size also hints at how much someone organises.
+
+A list is an ordinary item to the server too. All its entries are in its
+encrypted content, so the server sees roughly how long it is, and when it is
+changed. What someone ticks is in their check-off file.
 
 The entry of the kind `checkoffs` says where the person's private check-off
 file is: an ordinary item to the server, with its key and tokens here
@@ -95,7 +110,9 @@ username or a one-time friend code; usernames are therefore not secret.)
 **Blocking is client-side.** The server cannot filter on someone's behalf
 without knowing who contacts whom. Sender identity travels inside the
 encrypted invite; the recipient's client filters. The server never learns
-a block list.
+a block list. What a blocked person sent is hidden at once, and deleted when
+the block can no longer be undone: at the next action, or when the app opens
+again.
 
 **Votes become per-event pseudonyms** (when group scheduling returns --
 roadmap Phase 10). A voter is identified by a pseudonym derived from their
@@ -106,7 +123,8 @@ pseudonymous voters and cannot link the same person across two events.
 cannot be retracted. Revoking a token stops *new* access; existing holders
 keep it until the event is re-keyed and redistributed to remaining
 participants. Join codes must therefore be treated as sensitive as
-passwords, and the UI should say so.
+passwords, and the UI says so. The server can revoke a token, but the app
+doesn't offer that yet, so it must not promise it.
 
 ### Unified event model
 Group and personal events collapse into one type. A personal event is one
@@ -163,10 +181,38 @@ sealed to the recipient's identity public key
    skipped: the code exists so that no identity is exchanged, in either
    direction.
 
+If the sender chooses it, the invitation also has the items under the event:
+the id, view token and key of each, and which of the others it is under. It
+is always view access. The recipient's keyring keeps the arrangement from
+then on, and later changes to the sender's aren't sent. The recipient isn't
+told about anything else: not that the event is itself under something, and
+not that an item was left out (those the sender can only view, or that were
+deleted since). What was under such an item goes under the next one up. An
+event code is always for one event.
+
+A named invitation also says what the event is called and when it starts (for
+one that repeats, when it is next on), so that the recipient can decide before
+accepting. That is what it was when it was sent. Reading the event instead
+would always be current, but would show the server that someone reads it before
+they accepted anything. The title is cut to 100 characters by both sides, since
+the sender's app isn't trusted, and the title and start are filled up to a
+fixed size, so the envelope's size says nothing about them. An invitation by
+one-time code has neither: nothing from someone unknown is shown.
+
+**What the server can still see:** the size of the envelope, and so roughly
+how many items are in it. Each adds about 300 bytes. When it is accepted, the
+app asks for all of them in one request, as it does for the whole schedule
+each time it opens.
+
 This replaced an earlier scheme that encrypted with ECDH(sender static,
 recipient static). Since the server records no sender, recipients had no
 way to know whose public key to use, and only self-addressed invites ever
 opened.
+
+**Messages that an app doesn't know** are for a newer version, so it keeps
+them and shows nothing: the newest 50, for 30 days. It deletes the rest, and
+what it can't open. The server returns the newest 200 messages, so what stays
+can't push invitations out of view.
 
 **Connections and blocks** live on the recipient's device, keyed by the
 sender's verified public key. The display name in an invite is
@@ -203,8 +249,9 @@ problem.
   take a Postgres advisory lock (`apps/api/src/db/migrate.ts`).
 - **No background queue.** Everything happens inline except push delivery:
   requests don't wait for it, each attempt has a 5-second limit, and one
-  that fails, or is cut off by a restart, isn't retried. The invitation
-  itself is already in the inbox.
+  that fails, or is cut off by a restart, isn't retried. The message
+  itself is already in the inbox. Every push has the same text: the server
+  can't tell what a message is, and other people may see the screen.
 - **Push sending is limited** (`services/notificationService.ts`). Each user
   is notified one round at a time, and deliveries during a round share one
   round after it, so several invitations within moments show as one or two
@@ -215,8 +262,11 @@ problem.
   checked when subscribing and when sending. There is no fixed list of push
   services, so less common browsers and self-hosted services work. Each
   user keeps their 20 newest subscriptions.
-- **Every list is bounded.** Batch reads take at most 500 capabilities;
-  the inbox returns the newest 200.
+- **Every list is bounded.** Batch reads take at most 500 capabilities, so
+  the client reads a larger schedule in several requests; the inbox returns
+  the newest 200. The server can see that such requests come together, and
+  so about how many items an account has. The size of the keyring already
+  shows that.
 - **Behind a proxy**, `TRUST_PROXY` must list the proxy's address or range
   (docker-compose sets `uniquelocal`, the private ranges), or every request
   appears to come from nginx and all users share a single rate-limit
@@ -255,7 +305,8 @@ What exists today:
    network.
 2. **Event data, read-only** -- the last synced, decrypted event list is
    cached in `localStorage`. If loading fails, the cached copy is shown
-   with an offline notice. If the server refuses the session instead, the
+   with a notice: that the device is offline if no answer came, or else
+   that the schedule couldn't be updated just now. If the server refuses the session instead, the
    page says that it has ended and offers to sign in again.
 
 What does **not** exist: offline *edits*. An earlier version of this

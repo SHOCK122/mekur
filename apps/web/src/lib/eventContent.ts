@@ -1,5 +1,7 @@
-import { START_FIELDS, type EventContent, type OccurrenceOverride } from "@schedule-app/shared";
+import { MAX_SHARED_TAGS, START_FIELDS, type EventContent, type ListEntry, type OccurrenceOverride } from "@schedule-app/shared";
+import { isDeadline } from "./deadline.js";
 import { readableRule } from "./recurrence.js";
+import { isTagName } from "./tags.js";
 
 /**
  * Reading decrypted event content. Whoever can edit an event decides what
@@ -54,7 +56,26 @@ function isOverride(value: unknown): value is OccurrenceOverride {
 /** The items of a list that can be used. The same list when all can. */
 function usable<T>(value: unknown, check: (item: unknown) => item is T): T[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  return value.every(check) ? value : value.filter(check);
+  const items = value.filter(check);
+  return items.length === value.length ? value : items;
+}
+
+/** The entries of a list that can be used. Of two with one id, the first. */
+function usableEntries(value: unknown): ListEntry[] | undefined {
+  const ids = new Set<string>();
+  return usable(value, (entry): entry is ListEntry => {
+    if (!isObject(entry) || !isString(entry.id) || !/^.{1,64}$/s.test(entry.id) || !isString(entry.text)) return false;
+    if (ids.has(entry.id)) return false;
+    ids.add(entry.id);
+    return true;
+  });
+}
+
+/** Shared tags that can be used. */
+function usableTags(value: unknown): string[] | undefined {
+  const tags = usable(value, isTagName);
+  if (!tags || tags.length === 0) return undefined;
+  return tags.length > MAX_SHARED_TAGS ? tags.slice(0, MAX_SHARED_TAGS) : tags;
 }
 
 const optional = <T>(value: unknown, check: (v: unknown) => v is T) => (check(value) ? value : undefined);
@@ -75,6 +96,7 @@ export function readEventContent(raw: unknown): EventContent | null {
   const { startTime } = raw;
   if (startTime === undefined ? !isString(raw.title) : !isTime(startTime)) return null;
   const start = startTime as string | undefined;
+  const recurrence = start ? readableRule(raw.recurrence, new Date(start)) : undefined;
   const readable: EventContent = {
     // Untitled events are shown as such.
     title: isString(raw.title) ? raw.title : "",
@@ -85,7 +107,11 @@ export function readEventContent(raw: unknown): EventContent | null {
     continuous: start ? optional(raw.continuous, isBoolean) : undefined,
     important: optional(raw.important, isBoolean),
     rank: optional(raw.rank, isRank),
-    recurrence: start ? readableRule(raw.recurrence, new Date(start)) : undefined,
+    // Something that repeats has none in this version.
+    deadline: recurrence ? undefined : optional(raw.deadline, isDeadline),
+    tags: usableTags(raw.tags),
+    entries: usableEntries(raw.entries),
+    recurrence,
     skippedOccurrences: start ? usable(raw.skippedOccurrences, isTime) : undefined,
     occurrenceOverrides: start ? usable(raw.occurrenceOverrides, isOverride) : undefined,
   };
@@ -110,13 +136,14 @@ export function titleOf(raw: unknown): string | undefined {
 
 /** `content` as it is stored: with `changes`, and with the stored value of
  * every field that couldn't be used and hasn't been changed. What belongs to
- * a start isn't put back when the start was added or removed: it could come
- * to life without anyone having seen it. */
+ * a start isn't put back when the start was added or removed, nor a deadline
+ * when the repeat was: it could come to life without anyone having seen it. */
 export function storedContent(content: EventContent, changes: Partial<EventContent> = {}): EventContent {
   const { [STORED]: stored = {}, ...shown } = content as EventContent & WithStored;
   const next: Record<string, unknown> = { ...shown, ...changes };
   const otherStart = hasStart(content) !== (next.startTime !== undefined);
   for (const [field, value] of Object.entries(stored)) {
+    if (field === "deadline" && (content.recurrence === undefined) !== (next.recurrence === undefined)) continue;
     if (otherStart && (START_FIELDS as readonly string[]).includes(field)) continue;
     const before = (shown as Record<string, unknown>)[field];
     if (JSON.stringify(next[field]) === JSON.stringify(before)) next[field] = value;

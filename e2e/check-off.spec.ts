@@ -17,7 +17,7 @@ async function add(page: Page, title: string, hour?: number) {
   await form(page).getByLabel("Event title").fill(title);
   if (hour === undefined) await form(page).getByRole("checkbox", { name: /^No time/ }).check();
   else await form(page).getByLabel("Start time").fill(on(hour));
-  await form(page).getByRole("button", { name: /^Add / }).click();
+  await form(page).getByRole("button", { name: /^Add (event|goal)/ }).click();
   await expect(form(page).getByLabel("Event title")).toHaveValue("");
 }
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
@@ -45,11 +45,11 @@ test("checking off by keyboard, undoing, and another device seeing it", async ({
   await expect(timelineItem(page, "Done: Pills")).toContainText("✓");
   await expectAccessible(page, "something done");
 
-  // Tab goes past the row and the Done section to Undo.
-  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+  // Tab goes past the row's own buttons and the Done section to Undo.
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
   await expect(list(page).getByRole("button", { name: "Undo: Pills" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(list(page).getByRole("button", { name: /Pills$/ })).toBeFocused();
+  await expect(list(page).getByRole("button", { name: /^(?!Arrange ).*Pills$/ })).toBeFocused();
   await expect(timelineItem(page, "Pills")).not.toContainText("✓");
 
   // Without a connection it counts too, and is saved once there is one.

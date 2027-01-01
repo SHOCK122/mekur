@@ -1,13 +1,20 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
+import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
+import { TagPicker } from "./TagPicker.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
+import { deadlineFromInput, NO_DEADLINE, type DeadlineInput } from "../lib/deadline.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
+import { draftChange, NO_TAGS, type TagChange, type TagDraft } from "../lib/tags.js";
 import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface NewEventFormProps {
   /** Resolves true when the event was saved, so the form knows to reset. */
-  onCreate: (content: EventContent) => Promise<boolean>;
+  onCreate: (content: EventContent, tags?: TagChange) => Promise<boolean>;
+  /** The person's own tags. */
+  tags?: TagDefinition[];
   /** Places the new event in the stacking order (fractional rank). */
   nextRank: () => string;
   /** A time picked on the timeline. The same form then opens in a dialog,
@@ -33,12 +40,21 @@ interface Draft {
   /** With no end an item is a moment unless this is ticked. */
   continuous: boolean;
   recurrence: RecurrenceRule | undefined;
+  deadline: DeadlineInput;
+  tags: TagDraft;
 }
 
-const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined };
+const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined, deadline: NO_DEADLINE, tags: NO_TAGS };
+const NONE: TagDefinition[] = [];
+
+/** What became of it: not saved, or saved, and then whether something was
+ * typed while that went on. That is for the next one, so it stays. */
+type Submitted = "failed" | "saved" | "typing";
+type Submit = (content: Omit<EventContent, "rank">, tags: TagChange | null) => Promise<Submitted>;
 
 export function NewEventForm({
   onCreate,
+  tags = NONE,
   nextRank,
   pickedStart = null,
   onPickedClose = () => {},
@@ -52,6 +68,13 @@ export function NewEventForm({
   // event defaults to "right now" rather than to when the page loaded.
   const [startTouched, setStartTouched] = useState(false);
   const [noTime, setNoTime] = useState(false);
+  /** The fields that were changed since an item was sent to be saved. */
+  const changedRef = useRef(new Set<string>());
+
+  function changeDraft(changes: Partial<Draft>, byPerson = true) {
+    if (byPerson) for (const field of Object.keys(changes)) changedRef.current.add(field);
+    setDraft((current) => ({ ...current, ...changes }));
+  }
 
   useEffect(() => {
     if (startTouched) return;
@@ -59,26 +82,38 @@ export function NewEventForm({
     return () => clearInterval(timer);
   }, [startTouched]);
 
-  async function create(content: Omit<EventContent, "rank">): Promise<boolean> {
-    const saved = await onCreate({ ...content, rank: nextRank() });
-    if (saved) {
-      setDraft(EMPTY);
+  async function create(...[content, chosen]: Parameters<Submit>): Promise<Submitted> {
+    const changed = (changedRef.current = new Set());
+    const ranked = { ...content, rank: nextRank() };
+    const saved = await (chosen ? onCreate(ranked, chosen) : onCreate(ranked));
+    if (!saved) return "failed";
+    // Only what was for this item goes.
+    setDraft((current) => {
+      const kept = Object.entries(current).filter(([field]) => changed.has(field));
+      return { ...EMPTY, ...Object.fromEntries(kept) };
+    });
+    if (!changed.has("start")) {
       setStart(toLocalInput(new Date(), true));
       setStartTouched(false);
-      setNoTime(false);
     }
-    return saved;
+    if (!changed.has("noTime")) setNoTime(false);
+    return changed.size > 0 ? "typing" : "saved";
   }
 
   return (
     <>
       <EventForm
+        tags={tags}
         draft={draft}
-        onDraft={(changes) => setDraft((current) => ({ ...current, ...changes }))}
+        onDraft={changeDraft}
         noTime={noTime}
-        onNoTime={setNoTime}
+        onNoTime={(value) => {
+          changedRef.current.add("noTime");
+          setNoTime(value);
+        }}
         start={start}
         onStart={(value) => {
+          changedRef.current.add("start");
           // Once touched, stop tracking the clock -- otherwise the field
           // would overwrite whatever was just typed.
           setStartTouched(true);
@@ -92,8 +127,9 @@ export function NewEventForm({
         <PickedEventDialog
           key={pickedStart.getTime()}
           pickedStart={pickedStart}
+          tags={tags}
           draft={draft}
-          onDraft={(changes) => setDraft((current) => ({ ...current, ...changes }))}
+          onDraft={changeDraft}
           onSubmit={create}
           onClose={onPickedClose}
           returnFocus={returnFocus}
@@ -106,9 +142,10 @@ export function NewEventForm({
 
 interface PickedEventDialogProps {
   pickedStart: Date;
+  tags: TagDefinition[];
   draft: Draft;
-  onDraft: (changes: Partial<Draft>) => void;
-  onSubmit: (content: Omit<EventContent, "rank">) => Promise<boolean>;
+  onDraft: (changes: Partial<Draft>, byPerson?: boolean) => void;
+  onSubmit: Submit;
   onClose: () => void;
   returnFocus: () => void;
   saveError: string | null;
@@ -116,6 +153,7 @@ interface PickedEventDialogProps {
 
 function PickedEventDialog({
   pickedStart,
+  tags,
   draft,
   onDraft,
   onSubmit,
@@ -125,10 +163,13 @@ function PickedEventDialog({
 }: PickedEventDialogProps) {
   const [start, setStart] = useState(() => toLocalInput(pickedStart, true));
   const titleRef = useRef<HTMLInputElement>(null);
+  const startChangedRef = useRef(false);
+  const [said, setSaid] = useState("");
   return (
     <ModalDialog label="New event" initialFocus={titleRef} onClose={onClose} returnFocus={returnFocus}>
       <EventForm
         inDialog
+        tags={tags}
         titleRef={titleRef}
         draft={draft}
         onDraft={onDraft}
@@ -136,13 +177,24 @@ function PickedEventDialog({
         // Unchanged, it is exactly the time that was picked: the field
         // can't tell a repeated hour's two passes apart.
         exactStart={start === toLocalInput(pickedStart, true) ? pickedStart : undefined}
-        onStart={setStart}
-        onSubmit={async (content) => {
-          const saved = await onSubmit(content);
-          if (saved) onClose();
-          return saved;
+        onStart={(value) => {
+          startChangedRef.current = true;
+          setStart(value);
+        }}
+        onSubmit={async (content, chosen) => {
+          startChangedRef.current = false;
+          setSaid("");
+          const became = await onSubmit(content, chosen);
+          // Closing would put an end to the typing.
+          if (became === "typing" || (became === "saved" && startChangedRef.current)) {
+            setSaid(`“${content.title}” added. What you typed since is still here.`);
+          } else if (became === "saved") onClose();
+          return became;
         }}
       >
+        <p role="status" className="field-hint">
+          {said}
+        </p>
         {saveError && (
           <p className="auth-error" role="alert">
             {saveError}
@@ -157,8 +209,9 @@ function PickedEventDialog({
 }
 
 interface EventFormProps {
+  tags: TagDefinition[];
   draft: Draft;
-  onDraft: (changes: Partial<Draft>) => void;
+  onDraft: (changes: Partial<Draft>, byPerson?: boolean) => void;
   /** Whether it is added as a goal. Only offered with `onNoTime`: a time
    * picked on the timeline is why its dialog is there. */
   noTime?: boolean;
@@ -167,13 +220,14 @@ interface EventFormProps {
   /** The instant `start` stands for, when that is known more exactly. */
   exactStart?: Date;
   onStart: (value: string) => void;
-  onSubmit: (content: Omit<EventContent, "rank">) => Promise<boolean>;
+  onSubmit: Submit;
   titleRef?: React.Ref<HTMLInputElement>;
   inDialog?: boolean;
   children?: ReactNode;
 }
 
 function EventForm({
+  tags,
   draft,
   onDraft,
   noTime = false,
@@ -187,6 +241,8 @@ function EventForm({
   children,
 }: EventFormProps) {
   const { title, end, continuous, recurrence } = draft;
+  const repeats = !noTime && recurrence !== undefined;
+  const deadline = repeats ? undefined : deadlineFromInput(draft.deadline);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const headingId = useId();
@@ -201,10 +257,15 @@ function EventForm({
     if (busy) return;
     setError(null);
     if (!title.trim()) return;
+    const chosen = draftChange(draft.tags, tags);
+    if ("problem" in chosen) {
+      setError(chosen.problem);
+      return;
+    }
 
     if (noTime) {
       setBusy(true);
-      await onSubmit({ title: title.trim() });
+      await onSubmit({ title: title.trim(), ...(deadline && { deadline }) }, chosen.change);
       setBusy(false);
       return;
     }
@@ -226,7 +287,8 @@ function EventForm({
       endTime,
       ...(!endTime && continuous ? { continuous: true } : {}),
       recurrence,
-    });
+      ...(deadline && { deadline }),
+    }, chosen.change);
     setBusy(false);
   }
 
@@ -267,7 +329,9 @@ function EventForm({
       {onNoTime && (
         <label className="checkbox-label no-time">
           <input type="checkbox" checked={noTime} onChange={(e) => onNoTime(e.target.checked)} />
-          No time <span className="field-hint">(a goal, below today’s list)</span>
+          <span>
+            No time <span className="field-hint">(a goal, below today’s list)</span>
+          </span>
         </label>
       )}
       {onNoTime && (
@@ -303,19 +367,30 @@ function EventForm({
       {!noTime && !end && (
         <label className="checkbox-label">
           <input type="checkbox" checked={continuous} onChange={(e) => onDraft({ continuous: e.target.checked })} />
-          Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+          <span>
+            Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+          </span>
         </label>
       )}
 
       {!noTime && (
         <RecurrenceFields
           value={recurrence}
-          onChange={(next) => onDraft({ recurrence: next })}
+          onChange={(next, followed) => onDraft({ recurrence: next }, !followed)}
           start={startDate}
           movedStart={startsAt !== typedStart ? startsAt : undefined}
           hasEnd={Boolean(end)}
         />
       )}
+
+      {!repeats && <DeadlineFields value={draft.deadline} onChange={(next) => onDraft({ deadline: next })} />}
+      <div role="status" className="field-hint">
+        {repeats && draft.deadline.date && (
+          <p>Something that repeats can’t have a deadline yet. The one you chose won’t be saved.</p>
+        )}
+      </div>
+
+      <TagPicker tags={tags} value={draft.tags} onChange={(next) => onDraft({ tags: next })} />
 
       {error && (
         <p className="auth-error" role="alert">

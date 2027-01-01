@@ -133,8 +133,8 @@ available inside the dev container; run the full stack from the host.
   (crypto orchestration, HTTP via `apiFetch` in `lib/http.ts`, keyring,
   sharing, recurrence and time zones, timeline math) in `lib/`, and loading
   plus every event mutation in `hooks/useEvents.ts` — components should
-  stay thin. The timeline is the only view; per-event actions live in
-  `EventEditPanel`. Service worker at `sw.ts` (injectManifest strategy,
+  stay thin. One page holds the timeline, today's list, the goals and the
+  person's lists; per-event actions live in `EventEditPanel`. Service worker at `sw.ts` (injectManifest strategy,
   precaches the app shell).
 
 ### The capability model (read this before touching events/auth)
@@ -207,7 +207,8 @@ that holds state in the process (a cache, an in-memory map keyed by
 user/session), it breaks horizontal scaling and the proof above — think
 twice and prefer Postgres.
 
-Every list endpoint stays bounded (batch read 500, inbox 200). Rate limits
+Every list endpoint stays bounded (batch read 500, which the
+client repeats for more, inbox 200). Rate limits
 key on the client IP, so `TRUST_PROXY` must list the addresses or ranges of
 the reverse proxies in front of the API (`uniquelocal`, the private ranges,
 behind the bundled nginx) — otherwise every user shares one rate-limit
@@ -253,6 +254,15 @@ events need thousands of px of stack space at readable line-height.
   what you found, what fits mekur's principles and what doesn't. Then try to
   improve on it. This covers how data is stored, synced, encrypted or
   shared, and major interface patterns, not small fixes.
+  For storage, syncing, encryption and major screens, do this before that
+  search: (a) write down the floor, the least it could need (storage,
+  requests, waiting, taps), leaving out what is already known; (b) measure
+  the obvious solution with five years of realistic use against it; (c) only
+  if that gap is large, get a second design from a fresh agent that is given
+  the problem, constraints and floor, but not your design, and is asked to
+  borrow from another field; (d) compare, combine, and try once more if the
+  gap is still large. Stop when closing it adds more complexity than it is
+  worth.
 - Repository functions are created via factory functions taking a
   `Database`/pool (`createEventRepository(db)`, etc.) rather than classes —
   follow that pattern for new repositories.
@@ -279,8 +289,7 @@ events need thousands of px of stack space at readable line-height.
   contrast measured rather than eyeballed and colour never the only carrier
   of meaning (the roadmap's standing requirement).
 - Known, accepted gaps (localStorage-held encryption key, server-supplied
-  public keys, batch reads capped at 500 events per request, no offline
-  writes, no real end-to-end push delivery verification) are intentional
+  public keys, no offline writes, no real end-to-end push delivery verification) are intentional
   and documented in the README/roadmap — don't "fix" them as a side effect
   of unrelated work without flagging it, and don't treat them as bugs to
   silently patch.

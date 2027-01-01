@@ -146,4 +146,32 @@ describe("sendInvite", () => {
     expect(opened.payload.fromUsername).toBeUndefined();
     expect(opened.payload.viaCode).toBe(true);
   });
+
+  const START = "2026-12-26T12:00:00.000Z";
+  const sent = async (viaCode: boolean, about: { title: string; startTime?: string }) => {
+    const fetchMock = stubInboxServer();
+    await sendInvite(session, target(viaCode), capability, [], about);
+    return { payload: openAsRecipient(fetchMock).payload, size: (fetchMock.mock.calls[0]![1].body as string).length };
+  };
+
+  it("says what it is for, inside the encryption", async () => {
+    const { payload } = await sent(false, { title: "Picnic", startTime: START });
+    expect(payload).toMatchObject({ title: "Picnic", startTime: START });
+  });
+
+  it("doesn't say so to someone reached by one-time code", async () => {
+    const { payload } = await sent(true, { title: "Picnic", startTime: START });
+    expect(payload).not.toHaveProperty("title");
+    expect(payload).not.toHaveProperty("startTime");
+  });
+
+  it("has the same size whatever the title and start", async () => {
+    const titles = ["", "Picnic", "x".repeat(500), "字".repeat(500), "🎉".repeat(300), '"\\'.repeat(200), "\ud800".repeat(200), "\u0007a".repeat(200)];
+    const sizes = new Set<number>();
+    for (const title of titles) {
+      sizes.add((await sent(false, { title, startTime: START })).size);
+      sizes.add((await sent(false, { title })).size);
+    }
+    expect(sizes.size).toBe(1);
+  });
 });

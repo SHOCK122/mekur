@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_OCCURRENCE_OVERRIDES, START_FIELDS, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
 import { mayCheckOff, VIEW_ONLY } from "../lib/checkoffs.js";
+import { deadlineFromInput, deadlineText, deadlineToInput } from "../lib/deadline.js";
 import { hasStart } from "../lib/eventContent.js";
 import type { DecryptedEvent } from "../lib/events.js";
+import { DeadlineFields } from "./DeadlineFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
+import { FoldedPart } from "./FoldedPart.js";
+import { TagPicker } from "./TagPicker.js";
+import type { TagDefinition } from "../lib/itemDetails.js";
+import { draftChange, NO_TAGS, type TagChange } from "../lib/tags.js";
 import {
   activeOverrides,
   describeRecurrence,
@@ -31,6 +37,13 @@ interface EventEditPanelProps {
   /** Given only what was changed, and the event as the panel shows it: as it
    * was when it opened, with what was saved since. Resolves true once saved. */
   onSave: (changes: Partial<EventContent>, shown: DecryptedEvent) => Promise<boolean>;
+  /** The person's own tags. */
+  tags?: TagDefinition[];
+  /** Saves which of them this has. They aren't part of the event, so this
+   * needs no permission to edit it. */
+  onSaveTags?: (change: TagChange) => Promise<boolean>;
+  /** What it is under, and the fields to change that. */
+  under?: { name: string | null; fields: React.ReactNode };
   /** Whether it is checked off. */
   done?: boolean;
   /** Checks it off, or undoes that. Returns why it couldn't, or null. */
@@ -49,6 +62,7 @@ interface EventEditPanelProps {
 }
 
 const ANIMATION_MS = 180;
+const NONE: TagDefinition[] = [];
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 const counted = (n: number, what: string) => `${n} ${what} date${n === 1 ? "" : "s"}`;
 
@@ -71,6 +85,9 @@ export function EventEditPanel({
   origin,
   occurrence,
   onSave,
+  tags = NONE,
+  onSaveTags = async () => true,
+  under,
   done = false,
   onDone = () => null,
   onDelete,
@@ -107,6 +124,12 @@ export function EventEditPanel({
   // With no end an item is a moment unless it is continuous.
   const [continuous, setContinuous] = useState(Boolean(event.continuous));
   const [recurrence, setRecurrence] = useState<RecurrenceRule | undefined>(event.recurrence);
+  const [initialDeadline] = useState(() => deadlineToInput(event.deadline));
+  const [deadline, setDeadline] = useState(initialDeadline);
+  const repeats = !noTime && recurrence !== undefined;
+  const [tagDraft, setTagDraft] = useState({ ...NO_TAGS, chosen: event.privateDetails?.tags ?? [] });
+  // They can be saved while the rest isn't, and the panel then stays open.
+  const savedTagsRef = useRef(tagDraft);
   // The moves that apply. Decrypted content is untrusted, and moves left
   // behind by a change to the series no longer apply: neither is shown,
   // and saving a move drops them.
@@ -173,7 +196,6 @@ export function EventEditPanel({
 
   /** Saves whether it is done, which isn't part of the event, and closes. */
   function finish() {
-    const repeats = !noTime && recurrence !== undefined;
     const failure = chosenDone !== null && chosenDone !== done && !repeats ? onDone(chosenDone) : null;
     if (failure) setError(failure);
     else requestClose();
@@ -193,6 +215,10 @@ export function EventEditPanel({
     setError(null);
     if (onlyThisOne && occurrence && occurrenceTimes) {
       await saveOccurrence(occurrence, occurrenceTimes);
+      return;
+    }
+    if (readOnly) {
+      if (await saveTags()) finish();
       return;
     }
     if (!title.trim()) {
@@ -249,7 +275,11 @@ export function EventEditPanel({
   }
 
   function changedApartFromTimes(): Partial<EventContent> {
+    // As with times, one that wasn't touched here stays exactly as it was.
+    const touched = deadline.date !== initialDeadline.date || deadline.time !== initialDeadline.time;
+    const nextDeadline = repeats ? undefined : touched ? deadlineFromInput(deadline) : opened.deadline;
     return {
+      ...(nextDeadline !== opened.deadline ? { deadline: nextDeadline } : {}),
       ...(title !== (opened.title ?? "") ? { title: title.trim() } : {}),
       ...(important !== Boolean(opened.important) ? { important } : {}),
     };
@@ -261,7 +291,28 @@ export function EventEditPanel({
     return { startTime: undefined, ...Object.fromEntries(has.map((field) => [field, undefined])) };
   }
 
+  /** Whether there was nothing to save, or it was saved. */
+  async function saveTags(): Promise<boolean> {
+    const chosen = draftChange(tagDraft, tags, savedTagsRef.current);
+    if ("problem" in chosen) {
+      setError(chosen.problem);
+      return false;
+    }
+    if (!chosen.change) return true;
+    setBusy(true);
+    const saved = await onSaveTags(chosen.change);
+    if (saved) {
+      savedTagsRef.current = chosen.draft;
+      setTagDraft(chosen.draft);
+    }
+    setBusy(false);
+    return saved;
+  }
+
   async function saveChanges(changes: Partial<EventContent>) {
+    // First, because saving them again after the event couldn't be saved
+    // changes nothing.
+    if (!(await saveTags())) return;
     if (Object.keys(changes).length === 0) {
       finish();
       return;
@@ -413,7 +464,9 @@ export function EventEditPanel({
                         if (!start) setStart(toLocalInput(new Date()));
                       }}
                     />
-                    No time <span className="field-hint">(a goal, below today’s list)</span>
+                    <span>
+                      No time <span className="field-hint">(a goal, below today’s list)</span>
+                    </span>
                   </label>
                 )}
                 {!readOnly && (
@@ -443,7 +496,9 @@ export function EventEditPanel({
                       checked={continuous}
                       onChange={(e) => setContinuous(e.target.checked)}
                     />
-                    Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+                    <span>
+                      Continuous <span className="field-hint">(runs on instead of being a moment)</span>
+                    </span>
                   </label>
                 )}
               </>
@@ -485,7 +540,39 @@ export function EventEditPanel({
                 />
               )
             )}
+
+            {readOnly
+              ? event.deadline && <p>Due {deadlineText(event.deadline)}</p>
+              : !onlyThisOne && (
+                  <>
+                    {!repeats && <DeadlineFields value={deadline} onChange={setDeadline} />}
+                    <div role="status" className="field-hint">
+                      {repeats && deadline.date && (
+                        <p>
+                          Something that repeats can’t have a deadline yet.{" "}
+                          {opened.deadline ? "Saving removes it." : "It won’t be saved."}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
           </fieldset>
+
+          {!onlyThisOne && (
+            <TagPicker
+              tags={tags}
+              value={tagDraft}
+              onChange={setTagDraft}
+              shared={event.tags}
+              canShare={!readOnly}
+            />
+          )}
+
+          {!onlyThisOne && under && (
+            <FoldedPart label={under.name ? "Under" : "Put under another item"} summary={under.name}>
+              {under.fields}
+            </FoldedPart>
+          )}
 
           {moved.length > 0 && !noTime && (
             <section className="skipped-occurrences" aria-label="Moved occurrences">
@@ -560,12 +647,10 @@ export function EventEditPanel({
           )}
 
           <div className="edit-actions">
-            {!readOnly && (
-              // aria-disabled: a natively disabled button loses focus.
-              <button type="submit" aria-disabled={busy}>
-                {busy ? "Saving…" : "Save"}
-              </button>
-            )}
+            {/* aria-disabled: a natively disabled button loses focus. */}
+            <button type="submit" aria-disabled={busy}>
+              {busy ? "Saving…" : readOnly ? "Save tags" : "Save"}
+            </button>
             <button type="button" className="header-link" onClick={requestClose}>
               {readOnly ? "Close" : "Cancel"}
             </button>
