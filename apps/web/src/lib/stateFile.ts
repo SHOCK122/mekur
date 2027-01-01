@@ -49,6 +49,8 @@ type Fields = Record<string, unknown>;
 /** One repeat of an item, for one person. Each of its times of day is another
  * one. `track` tells them apart. */
 interface Series {
+  /** All of them in one text (see `seriesOf`). */
+  key: string;
   item: string;
   track: string;
   person: string;
@@ -189,7 +191,7 @@ function placeIn({ salt }: StateFile, item: string, occurrence: string, person: 
   const key = JSON.stringify([item, occurrence, person]);
   const found = parseOccurrence(occurrence);
   if (!found) return { key: shortHash(salt, key, PRINT_BYTES), series: null, at: 0 };
-  return { key, series: { item, track: found.track, person }, at: found.at };
+  return { key, series: seriesOf(item, found.track, person), at: found.at };
 }
 
 // --- Reading and writing ---------------------------------------------------
@@ -225,16 +227,17 @@ const FIELDS = [["done", 1], ["dismissed", 2], ["undone", 3]] as const;
 const isField = (name: string) => FIELDS.some(([field]) => field === name);
 
 const DAYS = 366;
-/** A bit for each day, as text. */
-function writeDays(codes: Uint8Array, code: number): string | undefined {
-  const bits = new Uint8Array(Math.ceil(DAYS / 8));
-  let end = 0;
-  codes.forEach((one, day) => {
-    if (one !== code) return;
-    bits[day >> 3]! |= 1 << (day & 7);
-    end = (day >> 3) + 1;
-  });
-  return end === 0 ? undefined : toText(bits.subarray(0, end));
+/** For each code, a bit for each day as text. Undefined when it has none. */
+function writeDays(codes: Uint8Array): (string | undefined)[] {
+  const bits = FIELDS.map(() => new Uint8Array(Math.ceil(DAYS / 8)));
+  const ends = FIELDS.map(() => 0);
+  for (let day = 0; day < codes.length; day++) {
+    const i = codes[day]! - 1;
+    if (i < 0) continue;
+    bits[i]![day >> 3]! |= 1 << (day & 7);
+    ends[i] = (day >> 3) + 1;
+  }
+  return bits.map((one, i) => (ends[i] === 0 ? undefined : toText(one.subarray(0, ends[i]))));
 }
 function readDays(value: unknown): Uint8Array | null {
   const bits = typeof value === "string" && value.length <= 64 ? fromText(value) : null;
@@ -242,12 +245,17 @@ function readDays(value: unknown): Uint8Array | null {
 }
 const isYearOfDays = (year: string, value: unknown) => /^\d{4}$/.test(year) && readDays(value) !== null;
 
-const rowKey = ({ item, track, person }: Series) => JSON.stringify([item, track, person]);
+const seriesOf = (item: string, track: string, person: string): Series => ({
+  key: JSON.stringify([item, track, person]),
+  item,
+  track,
+  person,
+});
 
 function readRow(raw: Fields): Row | null {
   const { item, track, person = ME, times } = raw;
   if (![item, track, person].every(isText) || !(times === undefined || typeof times === "string")) return null;
-  const row = { raw, item, track, person, years: new Map(), times: new Map() } as Row;
+  const row: Row = { raw, ...seriesOf(item as string, track as string, person as string), years: new Map(), times: new Map() };
   for (const [field, code] of FIELDS) {
     const years = raw[field];
     if (years === undefined) continue;
@@ -273,21 +281,23 @@ function yearIn(row: Row, year: number): Uint8Array {
 }
 function writeRow({ raw, item, track, person, years, times }: Row): Fields {
   const written: Fields = { ...raw, item, track, person: person === ME ? undefined : person };
+  const texts = [...years].map(([year, codes]) => [String(year).padStart(4, "0"), writeDays(codes)] as const);
   for (const [field, code] of FIELDS) {
     // Years that couldn't be read stay as they are.
     const all = Object.entries((raw[field] as Fields | undefined) ?? {}).filter(([year, value]) => !isYearOfDays(year, value));
-    for (const [year, codes] of years) {
-      const text = writeDays(codes, code);
-      if (text) all.push([String(year).padStart(4, "0"), text]);
-    }
+    for (const [year, text] of texts) if (text[code - 1]) all.push([year, text[code - 1]]);
     written[field] = all.length > 0 ? Object.fromEntries(all) : undefined;
   }
   written.times = [...times].map(([at, code]) => at.toString(36) + (code === 1 ? "" : `:${code}`)).join(" ") || undefined;
   return written;
 }
 /** Nothing would be lost without it. */
-const isEmptyRow = (row: Row) =>
-  Object.entries(writeRow(row)).every(([field, value]) => value === undefined || ["item", "track", "person"].includes(field));
+function isEmptyRow({ raw, years, times }: Row): boolean {
+  if (times.size > 0 || [...years.values()].some((codes) => codes.some((code) => code !== 0))) return false;
+  return Object.entries(raw).every(([field, value]) =>
+    isField(field) ? Object.entries(value as Fields).every(([year, text]) => isYearOfDays(year, text)) : ["item", "track", "person", "times"].includes(field)
+  );
+}
 
 /** Characters of a fingerprint. 6 bytes need no padding, so a text can be
  * cut and sorted as it is. */
@@ -357,7 +367,7 @@ const HAS_BY = 16;
  */
 function writeLog(file: StateFile, rows: readonly Row[]): { log?: string; devices?: string[]; people?: string[] } {
   if (file.log.size === 0) return {};
-  const places = new Map(rows.map((row, i) => [rowKey(row), i + 1]));
+  const places = new Map(rows.map(({ key }, i) => [key, i + 1]));
   const devices = new Map<string, number>();
   const people = new Map<string, number>();
   const numberOf = (known: Map<string, number>, name: string) => {
@@ -377,7 +387,7 @@ function writeLog(file: StateFile, rows: readonly Row[]): { log?: string; device
       (corrected ? WAS_CORRECTED : 0) |
       (made ? 0 : HAS_OWN_ID) |
       (by === ME ? 0 : HAS_BY);
-    pack.number(CODES[state] + 4 * (series ? places.get(rowKey(series))! : 0));
+    pack.number(CODES[state] + 4 * (series ? places.get(series.key)! : 0));
     pack.number(flags + 32 * numberOf(devices, device));
     pack.number(time - last);
     last = time;
@@ -435,11 +445,12 @@ function readLog(file: StateFile, rows: readonly (Row | null)[]): void {
     // Cut off, or not a log.
   }
 }
-function placeOfRow({ item, track, person }: Row, time: number, offset: number): Place | null {
+function placeOfRow(row: Row, time: number, offset: number): Place | null {
+  const { item, track, person } = row;
   const at = (isByTime(track) ? time : Math.floor(time / DAY_MS)) + offset;
   const limit = isByTime(track) ? MAX_AT : dayOf("9999-12-31") + 1;
   if (!(at < limit && at >= (isByTime(track) ? -MAX_AT : dayOf("0000-01-01")))) return null;
-  return { key: JSON.stringify([item, occurrenceAt(track, at), person]), series: { item, track, person }, at };
+  return { key: JSON.stringify([item, occurrenceAt(track, at), person]), series: { key: row.key, item, track, person }, at };
 }
 
 /** `salt` is for a file that has none yet. Two that are compared need the
@@ -488,11 +499,11 @@ export function readFile(contents: unknown, savedAt: number, salt?: string): Sta
     const rows = (Array.isArray(contents.repeats) ? contents.repeats : []).map((raw: unknown) => {
       const row = isObject(raw) ? readRow(raw) : null;
       // A second one for the same repeat isn't used, but it is kept.
-      if (!row || file.rows.has(rowKey(row))) {
+      if (!row || file.rows.has(row.key)) {
         file.odd.repeats.push(raw);
         return null;
       }
-      file.rows.set(rowKey(row), row);
+      file.rows.set(row.key, row);
       return row;
     });
     [, file.odd.once] = sort(contents.once, (raw) => {
@@ -515,7 +526,7 @@ function convert(file: StateFile, contents: Fields): void {
     if (!isText(item) || !isText(person) || !isText(track)) continue;
     // What comes after the last day of the year means nothing.
     const days = inYear(dayOf(`${String(year).padStart(4, "0")}-12-31`)).index + 1;
-    yearIn(rowIn(file, { item, track, person }), year).set(codes.subarray(0, days));
+    yearIn(rowIn(file, seriesOf(item, track, person)), year).set(codes.subarray(0, days));
   }
   for (const { item, person, occurrence, code } of listed) {
     if (!isText(item) || !isText(person) || !isCode(code) || !(occurrence === "" || isText(occurrence))) continue;
@@ -542,8 +553,8 @@ function capTimes(file: StateFile): void {
 
 /** What to encrypt. */
 export function writeFile(file: StateFile): Fields {
-  const logged = new Set([...file.log.values()].map(({ place }) => place.series && rowKey(place.series)));
-  const rows = [...file.rows.values()].filter((row) => logged.has(rowKey(row)) || !isEmptyRow(row));
+  const logged = new Set([...file.log.values()].map(({ place }) => place.series?.key));
+  const rows = [...file.rows.values()].filter((row) => logged.has(row.key) || !isEmptyRow(row));
   return {
     ...file.raw,
     v: FORMAT,
@@ -590,7 +601,7 @@ export function nextStamp(now: number, file: StateFile, waiting: readonly Stamp[
 
 function historyCode(file: StateFile, { key, series, at }: Place): number {
   if (!series) return file.once.find(({ codes }) => codes.has(key))?.codes.get(key) ?? 0;
-  const row = file.rows.get(rowKey(series));
+  const row = file.rows.get(series.key);
   if (isByTime(series.track)) return row?.times.get(at) ?? 0;
   const { year, index } = inYear(at);
   return row?.years.get(year)?.[index] ?? 0;
@@ -616,9 +627,9 @@ function setHistory(file: StateFile, { key, series, at }: Place, code: number, y
 }
 
 function rowIn(file: StateFile, series: Series): Row {
-  const key = rowKey(series);
+  const { key, item, track, person } = series;
   let row = file.rows.get(key);
-  if (!row) file.rows.set(key, (row = { raw: {}, ...series, years: new Map(), times: new Map() }));
+  if (!row) file.rows.set(key, (row = { raw: {}, key, item, track, person, years: new Map(), times: new Map() }));
   return row;
 }
 function groupIn(file: StateFile, year: number | null): Group {
@@ -791,8 +802,7 @@ function moveYear(file: StateFile, moved: Moved, year: number): void {
     const codes = row.years.get(year);
     if (!codes) continue;
     row.years.delete(year);
-    const { item, track, person } = row;
-    rowIn(moved.file, { item, track, person }).years.set(year, codes);
+    rowIn(moved.file, row).years.set(year, codes);
   }
   if (!moved.years.includes(year)) moved.years.push(year);
 }
@@ -806,9 +816,10 @@ function moveLists(file: StateFile, moved: Moved): boolean {
     for (const [print, code] of group.codes) groupIn(moved.file, group.year).codes.set(print, code);
     group.codes.clear();
   }
-  for (const { item, track, person, times } of listed) {
-    for (const [at, code] of times) rowIn(moved.file, { item, track, person }).times.set(at, code);
-    times.clear();
+  for (const row of listed) {
+    const into = rowIn(moved.file, row);
+    for (const [at, code] of row.times) into.times.set(at, code);
+    row.times.clear();
   }
   const some = group !== undefined || listed.length > 0;
   moved.lists ||= some;
@@ -819,13 +830,13 @@ function moveLists(file: StateFile, moved: Moved): boolean {
  * nothing is added, if its fingerprints can't be compared. */
 export function addHistory(older: StateFile, moved: Moved): boolean {
   if (older.salt !== moved.file.salt) return false;
-  for (const { item, track, person, years, times } of moved.file.rows.values()) {
-    const row = rowIn(older, { item, track, person });
-    for (const [year, codes] of years) {
+  for (const from of moved.file.rows.values()) {
+    const row = rowIn(older, from);
+    for (const [year, codes] of from.years) {
       const into = yearIn(row, year);
       codes.forEach((code, day) => code !== 0 && (into[day] = code));
     }
-    for (const [at, code] of times) setHistory(older, { key: "", series: row, at }, code, null);
+    for (const [at, code] of from.times) setHistory(older, { key: "", series: row, at }, code, null);
   }
   for (const { year, codes } of moved.file.once) {
     for (const [key, code] of codes) setHistory(older, { key, series: null, at: 0 }, code, year);

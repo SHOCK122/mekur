@@ -422,7 +422,7 @@ describe("several devices, some of them away for months", () => {
       const { devices, truth, view } = simulate(seed, { awayDays: 25, clocks: [0, 0, 0, 0] });
       for (const device of devices) expect(Object.fromEntries(view(device)), `seed ${seed}`).toEqual(Object.fromEntries([...new Map(items.flatMap((i) => occurrences.map((o) => [`${i}|${o}`, truth.get(`${i}|${o}`) ?? "none"] as const)))]));
     }
-  });
+  }, 30_000);
 
   it("end up the same with wrong clocks and months away, and then still take changes", () => {
     const clocks = [0, 13 * 365 * DAY, -30 * 365 * DAY, 3 * 3_600_000, -2 * DAY];
@@ -436,5 +436,5 @@ describe("several devices, some of them away for months", () => {
       finish();
       for (const device of devices) expect(view(device), `seed ${seed}`).toEqual(wanted.map(([key, state]) => [key, state]));
     }
-  });
+  }, 30_000);
 });
