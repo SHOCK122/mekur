@@ -7,6 +7,7 @@ import {
   type Exceptions,
   type SeriesFields,
 } from "./recurrence.js";
+import { historyFollowing, startingAgain } from "./occurrenceKeys.js";
 import { hasExtraTimes, movingStart, type TimeEdits } from "./seriesTimes.js";
 import { wallClockAsUtc } from "./zonedTime.js";
 
@@ -86,7 +87,7 @@ export function withDrafts(rule: RecurrenceRule, start: Date, drafts: TimeDraft[
   return withExtraTimes(rule, start, times) ?? withExtraTimes(rule, start, [])!;
 }
 
-type NewSeries = Pick<SeriesFields, "startTime" | "endTime" | "recurrence"> & Exceptions;
+type NewSeries = Pick<SeriesFields, "startTime" | "endTime" | "recurrence" | "history"> & Exceptions;
 
 /**
  * The series when its extra times were edited, or a new start was typed for
@@ -118,10 +119,23 @@ export function editedTimes(
   }
   const start = new Date(times.startTime);
   const next = withDrafts(recurrence, start, drafts);
-  const exceptions = { ...before, ...exceptionsFollowingStart(before, times.startTime, withExtraTimes(next, start, [])!) };
+  const withoutThem = withExtraTimes(next, start, [])!;
+  const exceptions = { ...before, ...exceptionsFollowingStart(before, times.startTime, withoutThem) };
+  // What was checked off follows the start and the time zone first, too.
+  // Another number of times a day then starts a new history, if another
+  // repeat didn't already.
+  let history: SeriesFields["history"];
+  if (event.recurrence) {
+    const now = new Date();
+    const moved = { ...event, ...times, recurrence: withoutThem };
+    moved.history = historyFollowing(event, moved, now);
+    const goesOn = (moved.history?.at(-1)?.id ?? 0) === (event.history?.at(-1)?.id ?? 0);
+    history = goesOn ? startingAgain(moved, { ...moved, recurrence: next }, now) : moved.history;
+  }
   return {
     ...times,
     recurrence: next,
+    ...(history && { history }),
     ...(exceptions.skippedOccurrences !== event.skippedOccurrences && { skippedOccurrences: exceptions.skippedOccurrences }),
     ...(exceptions.occurrenceOverrides !== event.occurrenceOverrides && { occurrenceOverrides: exceptions.occurrenceOverrides }),
   };

@@ -63,7 +63,7 @@ describe("dragging one of an item's times", () => {
     expect(lefts()).toEqual([510, 1275]);
     drop();
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
-    expect(onChange).toHaveBeenCalledWith({ startTime: at("2027-06-07T08:30"), endTime: at("2027-06-07T09:00") });
+    expect(onChange).toHaveBeenCalledWith({ startTime: at("2027-06-07T08:30"), endTime: at("2027-06-07T09:00"), history: history("08:30", "07:30") });
     expect(lefts()).toEqual([510, 1275]);
   });
 
@@ -89,9 +89,13 @@ describe("dragging one of an item's times", () => {
     drop();
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     // The evening starts earlier, and both last an hour longer.
-    expect(onChange).toHaveBeenCalledWith({ endTime: at("2027-06-07T09:00"), recurrence: times(["20:15"]) });
+    expect(onChange).toHaveBeenCalledWith({ endTime: at("2027-06-07T09:00"), recurrence: times(["20:15"]), history: history("20:15", "21:15") });
   });
 });
+
+/** Says that the time now at `at` was first at `name`, so that what was
+ * checked off stays with it (occurrenceKeys.ts). */
+const history = (at: string, name: string) => [{ id: 0, unit: "day", from: Date.UTC(2027, 5, 7) / 86_400_000, times: [{ at, name }] }];
 
 describe("the arrow keys, with several times a day", () => {
   it("keep to the time they started on, also past another and after saving", async () => {
@@ -109,7 +113,7 @@ describe("the arrow keys, with several times a day", () => {
     expect(lefts()).toEqual([480, 510]);
     fireEvent.blur(label());
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
-    expect(onChange.mock.calls[1]![0]).toEqual({ recurrence: times(["08:30"]) });
+    expect(onChange.mock.calls[1]![0]).toEqual({ recurrence: times(["08:30"]), history: history("08:30", "07:30") });
   });
 });
 
@@ -143,6 +147,7 @@ describe("the edit panel, for an item with several times a day", () => {
       startTime: at("2027-06-07T21:15"),
       endTime: at("2027-06-07T21:25"),
       recurrence: times(["22:00"]),
+      history: history("22:00", "07:30"),
     });
   });
 
@@ -284,6 +289,7 @@ describe("the fields for extra times", () => {
     expect(await save()).toEqual({
       recurrence: times(["21:45"]),
       skippedOccurrences: [at("2027-06-08T07:30"), at("2027-06-08T21:45")],
+      history: history("21:45", "21:15"),
     });
   });
 
@@ -292,14 +298,15 @@ describe("the fields for extra times", () => {
     remove(1);
     add();
     type(1, "12:00");
-    expect(await save()).toEqual({ recurrence: times(["12:00"]) });
+    // What was checked off before is still read as it was.
+    expect(await save()).toEqual({ recurrence: times(["12:00"]), history: [expect.objectContaining({ id: 0 }), expect.objectContaining({ id: 1 })] });
   });
 
   it("keep the new length when the end is changed too", async () => {
     const save = edit();
     type(1, "21:45");
     fireEvent.change(screen.getByLabelText("Ends (optional)"), { target: { value: "2027-06-07T07:45" } });
-    expect(await save()).toEqual({ recurrence: times(["21:45"]), endTime: at("2027-06-07T07:45") });
+    expect(await save()).toEqual({ recurrence: times(["21:45"]), endTime: at("2027-06-07T07:45"), history: history("21:45", "21:15") });
   });
 
   it("name the time zone they are in when it isn't this device's", () => {

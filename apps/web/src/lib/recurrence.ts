@@ -1,5 +1,6 @@
 import { RRule, Weekday as RRuleWeekday } from "rrule";
 import {
+  type HistoryEra,
   MAX_OCCURRENCE_OVERRIDES,
   RecurrenceRuleSchema,
   MAX_EXTRA_TIMES,
@@ -91,6 +92,8 @@ export interface SeriesFields {
   recurrence?: RecurrenceRule;
   skippedOccurrences?: string[];
   occurrenceOverrides?: OccurrenceOverride[];
+  /** See occurrenceKeys.ts. */
+  history?: HistoryEra[];
 }
 
 export function expandOccurrences(
@@ -1397,7 +1400,7 @@ export function patternZone(rule: RecurrenceRule | undefined): string {
 
 /** The rule's zone, or undefined when it has none this runtime knows: it
  * is then read in UTC. */
-function zoneOf(rule: RecurrenceRule): string | undefined {
+export function zoneOf(rule: RecurrenceRule): string | undefined {
   return rule.tzid && isValidTimeZone(rule.tzid) ? rule.tzid : undefined;
 }
 
@@ -1504,7 +1507,7 @@ export function startingOnNewDays<T extends { startTime: string; endTime?: strin
  * Null when no rule says the same there: every few weeks, on days that end
  * up in different weeks than they were in together.
  */
-function onClock(rule: RecurrenceRule, start: Date, zone: string | undefined): RecurrenceRule | null {
+export function onClock(rule: RecurrenceRule, start: Date, zone: string | undefined): RecurrenceRule | null {
   const next: RecurrenceRule = { ...rule };
   if (zone === undefined) {
     delete next.tzid;

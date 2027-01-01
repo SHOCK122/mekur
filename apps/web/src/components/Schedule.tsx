@@ -10,8 +10,8 @@ import { rankAtEnd } from "../lib/fractionalRank.js";
 import { isList } from "../lib/lists.js";
 import { hiddenWithout, isHidden, NO_TAG, withSharedTags, type TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
-import { isDone, VIEW_ONLY } from "../lib/checkoffs.js";
-import { doneRows, goalRows, taskRows } from "../lib/taskList.js";
+import { checkable, VIEW_ONLY, type Checkable } from "../lib/checkoffs.js";
+import { doneKey, doneRows, goalRows, rowsIn, taskRows, type ListRow } from "../lib/taskList.js";
 import { useFolded } from "../hooks/useFolded.js";
 import { nestRows, placedOf, treeOf, type NestingChange } from "../lib/nesting.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
@@ -195,27 +195,33 @@ export function Schedule({ session, data }: ScheduleProps) {
   }, [events, hidden, allTags, tagsOf]);
   const onTimeline = useMemo(() => timelineItems(shown), [shown]);
   const hiddenToday = useMemo(() => taskRows(hiddenOnes, today).length > 0, [hiddenOnes, today]);
-  const { checkoffs, problem, setDone, setTicked } = useCheckoffs(session, !loading);
-  const { tasks, goals, done, doneIds, doneToday } = useMemo(() => {
-    // Also of hidden ones: one of those can still be opened.
-    const ids = new Set(events.filter((e) => isDone(checkoffs, e)).map((e) => e.id));
-    const finished = shown.filter((e) => ids.has(e.id));
-    const open = shown.filter((e) => !ids.has(e.id));
+  const { checkoffs, isDone, isChecked, problem, setDone, setTicked } = useCheckoffs(session, !loading);
+  const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
+  const { tasks, goals, done, doneToday } = useMemo(() => {
+    const onToday = taskRows(shown, today);
+    const finished = onToday.filter((row) => isDone(byId.get(row.eventId)!, row.recurrenceId));
     return {
-      ...nestRows(taskRows(open, today), goalRows(open), events),
-      done: doneRows(finished),
-      doneIds: ids,
-      doneToday: taskRows(finished, today).length > 0,
+      ...nestRows(
+        onToday.filter((row) => !finished.includes(row)),
+        goalRows(shown.filter((e) => !isDone(e))),
+        events
+      ),
+      // Of what repeats, only today's: the rest is on the timeline.
+      done: doneRows(
+        shown.filter((e) => isDone(e)),
+        finished.filter((row) => byId.get(row.eventId)!.recurrence)
+      ),
+      doneToday: finished.length > 0,
     };
-  }, [events, shown, checkoffs, today]);
+  }, [events, shown, byId, isDone, today]);
 
   /** Over or done: nothing new is put under these. */
   const over = useMemo(() => {
     const isOver = (e: DecryptedEvent) =>
-      doneIds.has(e.id) ||
+      isDone(e) ||
       (hasStart(e) && !e.recurrence && !(e.continuous && !e.endTime) && new Date(e.endTime ?? e.startTime) < today.start);
     return new Set(events.filter(isOver).map((e) => e.id));
-  }, [events, doneIds, today]);
+  }, [events, isDone, today]);
 
   async function changeNesting(change: NestingChange): Promise<boolean> {
     const saved = await data.changeNesting(change);
@@ -256,25 +262,29 @@ export function Schedule({ session, data }: ScheduleProps) {
   const [notChecked, setNotChecked] = useState<string | null>(null);
   // Gone once it is no longer true.
   const justChecked =
-    checked && shown.some((e) => e.id === checked.eventId) && doneIds.has(checked.eventId) === checked.done
-      ? checked
-      : null;
+    checked && shown.some((e) => e.id === checked.eventId) && isChecked(checked) === checked.done ? checked : null;
 
-  function check(event: { eventId: string; title: string; mayCheck: boolean | null }, finished: boolean) {
-    const { eventId, title } = event;
-    const failure = event.mayCheck ? setDone(eventId, finished) : VIEW_ONLY;
+  const whatIs = (row: ListRow): Checkable =>
+    checkable(byId.get(row.eventId)!, row.kind === "goal" ? undefined : row.recurrenceId);
+
+  function check(row: ListRow, finished: boolean) {
+    const what = whatIs(row);
+    const failure = row.mayCheck ? setDone(what, finished) : VIEW_ONLY;
     setNotChecked(failure);
-    setChecked(failure ? null : { eventId, title, done: finished, canUndo: true });
+    setChecked(failure ? null : { ...what, title: row.title, done: finished, canUndo: true });
   }
 
-  function undoCheck({ eventId, title, done: finished }: JustChecked) {
+  function undoCheck({ eventId, occurrence, title, done: finished }: JustChecked) {
     // At once, so that its row is there to go to.
     flushSync(() => {
-      const failure = setDone(eventId, !finished);
+      const failure = setDone({ eventId, occurrence }, !finished);
       setNotChecked(failure);
-      setChecked(failure ? null : { eventId, title, done: !finished, canUndo: false });
+      setChecked(failure ? null : { eventId, occurrence, title, done: !finished, canUndo: false });
     });
-    if (!taskListRef.current?.show(eventId)) taskListRef.current?.focus();
+    const list = taskListRef.current;
+    const row = rowsIn([...tasks, ...done, ...goals]).find((r) => r.eventId === eventId && whatIs(r).occurrence === occurrence);
+    const key = row && (row.kind === "done" ? row.key.slice(doneKey("").length) : row.key);
+    if (!key || !(list?.show(key) || list?.show(doneKey(key)))) list?.focus();
   }
   /** As above, for what was checked off in the event's panel. */
   const checkedInPanelRef = useRef<JustChecked | null>(null);
@@ -393,7 +403,7 @@ export function Schedule({ session, data }: ScheduleProps) {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
                 openedFromListRef.current = true;
-                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "task" ? row.recurrenceId : undefined });
+                setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "goal" ? undefined : row.recurrenceId });
               }}
             >
               <DoneNote checked={justChecked} problem={notChecked ?? problem} onUndo={undoCheck} />
@@ -401,7 +411,7 @@ export function Schedule({ session, data }: ScheduleProps) {
             <Timeline
               ref={timelineRef}
               events={onTimeline}
-              doneIds={doneIds}
+              isDone={isDone}
               onEditEvent={(eventId, origin, occurrenceStart) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -630,13 +640,11 @@ export function Schedule({ session, data }: ScheduleProps) {
           origin={editing.origin}
           occurrence={editing.occurrenceStart}
           saveError={error}
-          done={doneIds.has(editingEvent.id)}
+          done={isDone(editingEvent, editing.occurrenceStart)}
           onDone={(finished) => {
-            const failure = setDone(editingEvent.id, finished);
-            if (!failure) {
-              const { id: eventId, title } = editingEvent;
-              checkedInPanelRef.current = { eventId, title, done: finished, canUndo: true };
-            }
+            const what = checkable(editingEvent, editing.occurrenceStart);
+            const failure = setDone(what, finished);
+            if (!failure) checkedInPanelRef.current = { ...what, title: editingEvent.title, done: finished, canUndo: true };
             return failure;
           }}
           tags={data.tags}

@@ -1013,7 +1013,25 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         goes to the row that took the place.
       - Who can only view an item can't check it off, and is told why.
       - A shared item is only checked off for oneself until #152.
-      - [ ] Repeating items (#134) and missed counts (#135).
+      - [x] Repeating items (#134): each occurrence on its own, from the list,
+        or from its details when it is opened there or on the timeline.
+        - A check-off stays with its occurrence when that, or the series, is
+          moved or changes its time zone, exactly as a skip does. How far the
+          series was moved is kept in the item (`history`,
+          `lib/occurrenceKeys.ts`), since nobody can change other people's
+          files.
+        - Another repeat, or another number of times a day, starts again from
+          that moment. What came before is still shown as done. Known limit:
+          not when a monthly or yearly repeat becomes a daily or weekly one,
+          or when it becomes one by the hour or minute.
+        - "Done" in the list only has today's occurrences. Others are on the
+          timeline.
+        - On the timeline, the name has the mark for its own occurrence. The
+          others have one where there is room (18 px). Without it they don't
+          look done, so that it is never said by colour alone.
+        - Repeats by the hour or minute remember the latest 200, besides those
+          of the last 30 days.
+      - [ ] Missed counts (#135).
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
       time order. (Ordering by urgency is #136; the floating version comes
       later.)

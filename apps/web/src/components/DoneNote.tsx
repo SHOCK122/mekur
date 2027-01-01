@@ -1,5 +1,6 @@
-export interface JustChecked {
-  eventId: string;
+import type { Checkable } from "../lib/checkoffs.js";
+
+export interface JustChecked extends Checkable {
   title: string;
   done: boolean;
   /** Not after undoing it. */

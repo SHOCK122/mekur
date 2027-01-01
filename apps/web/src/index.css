@@ -1760,6 +1760,16 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-inline-end: 0.2rem;
 }
 
+/* On an occurrence without the name. */
+.done-mark-alone {
+  z-index: 4;
+  position: absolute;
+  top: 0;
+  left: 4px;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
 .important-star {
   margin-inline-end: 0.2rem;
 }

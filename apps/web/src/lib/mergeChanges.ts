@@ -14,6 +14,7 @@ import {
   withClockChange,
 } from "./recurrence.js";
 import { hasStart } from "./eventContent.js";
+import { historyFollowing, startingAgain } from "./occurrenceKeys.js";
 import { hasExtraTimes } from "./seriesTimes.js";
 
 type Scheduled = EventContent & { startTime: string };
@@ -239,8 +240,8 @@ export function mergeChanges(
   // First: "the start was changed too" wouldn't say enough about these.
   if (!seriesAsKnown && timesChangedApart(base, changes, latest)) throw new ChangedElsewhereError();
   for (const field of Object.keys(changes) as (keyof EventContent)[]) {
-    // These four have rules of their own below.
-    if (["endTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"].includes(field)) continue;
+    // These have rules of their own, below and in withHistory.
+    if (["endTime", "recurrence", "skippedOccurrences", "occurrenceOverrides", "history"].includes(field)) continue;
     const equal = field === "startTime" ? (a: unknown, b: unknown) => sameTime(a as string, b as string) : same;
     if (!equal(base[field], latest[field]) && !equal(changes[field], latest[field])) throw bothChanged(field);
   }
@@ -337,4 +338,19 @@ export function mergeChanges(
     if (validateRepeat(result.startTime, result.recurrence, result.skippedOccurrences)) throw new ChangedElsewhereError();
   }
   return merged;
+}
+
+/**
+ * `changes`, with the history that goes with them (occurrenceKeys.ts), worked
+ * out from what is stored now. Only for a series with several times of day it
+ * is taken as given: which of its times moved can't be seen afterwards.
+ */
+export function withHistory(changes: Partial<EventContent>, latest: EventContent, now: Date): Partial<EventContent> {
+  const next = { ...latest, ...changes };
+  if (!hasStart(next) || !("startTime" in changes || "recurrence" in changes)) return changes;
+  const several = [latest, next].some((event) => hasStart(event) && hasExtraTimes(event));
+  if (several && "history" in changes) return changes;
+  const { history: _given, ...rest } = changes;
+  const history = hasStart(latest) ? historyFollowing(latest, { ...next, history: latest.history }, now) : startingAgain(null, next, now);
+  return history === latest.history ? rest : { ...rest, history };
 }

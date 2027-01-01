@@ -199,9 +199,15 @@ export function EventEditPanel({
     closeTimer.current = setTimeout(onClose, ANIMATION_MS);
   }
 
+  /** Whether what was opened stays one thing to check off: not when this
+   * makes it repeat, or no longer. */
+  const canCheck =
+    mayCheckOff(event, occurrence) === true &&
+    (onlyThisOne || (!noTime && recurrence !== undefined) === Boolean(opened.recurrence));
+
   /** Saves whether it is done, which isn't part of the event, and closes. */
   function finish() {
-    const failure = chosenDone !== null && chosenDone !== done && !repeats ? onDone(chosenDone) : null;
+    const failure = chosenDone !== null && chosenDone !== done && canCheck ? onDone(chosenDone) : null;
     if (failure) setError(failure);
     else requestClose();
   }
@@ -421,7 +427,7 @@ export function EventEditPanel({
             </fieldset>
           )}
 
-          {readOnly && mayCheckOff(event) !== null && (
+          {readOnly && mayCheckOff(event, occurrence) !== null && (
             <p className="field-hint">
               {done && "Done. "}
               {VIEW_ONLY}
@@ -536,11 +542,12 @@ export function EventEditPanel({
               Mark as important
             </label>
 
-            {/* Of something that repeats, each occurrence is done (#134). */}
-            {!readOnly && !onlyThisOne && (noTime || !recurrence) && (
+            {canCheck && (
               <label className="checkbox-label no-time">
                 <input type="checkbox" checked={chosenDone ?? done} onChange={(e) => setChosenDone(e.target.checked)} />
-                Done
+                {opened.recurrence && occurrenceTimes
+                  ? `Done on ${formatDate.format(new Date(occurrenceTimes.current.startTime))}`
+                  : "Done"}
               </label>
             )}
 

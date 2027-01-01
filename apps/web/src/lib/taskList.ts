@@ -1,4 +1,3 @@
-import { mayCheckOff } from "./checkoffs.js";
 import type { DecryptedEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { expandOccurrences } from "./recurrence.js";
@@ -24,15 +23,17 @@ interface RowBase {
   eventId: string;
   title: string;
   deadline?: string;
-  /** Whether this person can check it off. Null when that can't be done to
-   * the row as a whole. */
-  mayCheck: boolean | null;
+  /** Whether this person can check it off. */
+  mayCheck: boolean;
   /** The item it is under (nesting.ts). `direct` if its row is inside that
    * one's. */
   under?: { title: string; direct: boolean };
   /** The rows of what is under it. */
   children?: ListRow[];
 }
+
+/** The rows with what is under them, in the order of the page. */
+export const rowsIn = (rows: ListRow[]): ListRow[] => rows.flatMap((row) => [row, ...rowsIn(row.children ?? [])]);
 
 /** Something with no start; it may have a deadline. Its key is the same as for a task that doesn't
  * repeat, so that an item which gets a start, or loses it, is still the same
@@ -47,6 +48,8 @@ export interface DoneRow extends RowBase {
   kind: "done";
   /** Null for a goal. */
   start: Date | null;
+  /** For one occurrence of a repeating item. */
+  recurrenceId?: Date;
 }
 
 export interface TaskRow extends RowBase {
@@ -75,7 +78,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
         recurrenceId,
         title: event.title,
         deadline: event.deadline,
-        mayCheck: mayCheckOff(event),
+        mayCheck: event.canEdit,
         start,
         end,
         continuous: end === null && Boolean(event.continuous),
@@ -104,26 +107,38 @@ export function goalRows(events: DecryptedEvent[]): GoalRow[] {
     .map((event) => ({ kind: "goal", key: event.id, ...rowBase(event) }));
 }
 
-/** What is done, the latest first. Goals come first: they have no day. */
-export function doneRows(events: DecryptedEvent[]): DoneRow[] {
-  return [...events]
-    .sort((a, b) => {
-      const [first, second] = [b, a].map((e) => (hasStart(e) ? new Date(e.startTime).getTime() : Number.MAX_VALUE));
-      return first! - second! || byAge(b, a);
-    })
-    .map((event) => ({
+/** The key of a row once it is done. */
+export const doneKey = (key: string) => `done ${key}`;
+
+/** What is done, the latest first. Goals come first: they have no day.
+ * `occurrences` are those of repeating items. */
+export function doneRows(events: DecryptedEvent[], occurrences: TaskRow[] = []): DoneRow[] {
+  const whole = [...events]
+    .sort((a, b) => byAge(b, a))
+    .map((event): DoneRow => ({
       kind: "done",
-      key: `done ${event.id}`,
+      key: doneKey(event.id),
       ...rowBase(event),
       start: hasStart(event) ? new Date(event.startTime) : null,
     }));
+  const single = occurrences.map(({ key, eventId, title, mayCheck, start, recurrenceId }): DoneRow => ({
+    kind: "done",
+    key: doneKey(key),
+    eventId,
+    title,
+    mayCheck,
+    start,
+    recurrenceId,
+  }));
+  const time = (row: DoneRow) => row.start?.getTime() ?? Number.MAX_VALUE;
+  return [...whole, ...single].sort((a, b) => time(b) - time(a));
 }
 
 const rowBase = (event: DecryptedEvent) => ({
   eventId: event.id,
   title: event.title,
   deadline: event.deadline,
-  mayCheck: mayCheckOff(event),
+  mayCheck: event.canEdit,
 });
 
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

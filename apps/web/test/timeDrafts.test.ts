@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventContentSchema, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
 import { describeRecurrence, expandOccurrences, withUnit, type SeriesFields } from "../src/lib/recurrence.js";
+import { occurrenceKey } from "../src/lib/occurrenceKeys.js";
 import {
   editedTimes,
   repeatedTimes,
@@ -136,6 +137,71 @@ describe("editing the extra times of a series", () => {
     const next = save(event, typed(timeDrafts(event), "10:00", "10:15"));
     expect(next.skippedOccurrences).toHaveLength(900);
     expect(next.skippedOccurrences).toContain(ny("2027-06-08T10:15"));
+  });
+});
+
+describe("what was checked off", () => {
+  // Every occurrence looked at is in the past.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date(ny("2027-07-20T12:00")) }));
+  afterEach(() => void vi.useRealTimers());
+  const key = (event: SeriesFields, at: string) => occurrenceKey(event, new Date(ny(at)));
+  const plain = { ...teeth, skippedOccurrences: undefined, occurrenceOverrides: undefined };
+
+  it("stays with its own time, also when another is added or removed in the same save", () => {
+    const drafts = typed(timeDrafts(plain), "21:15", "21:45");
+    for (const next of [save(plain, drafts), save(plain, adding(drafts, "09:00")), save(plain, without(drafts, "12:00"))]) {
+      expect(key(next, "2027-06-10T21:45")).toBe(key(plain, "2027-06-10T21:15"));
+      expect(key(next, "2027-06-10T07:30")).toBe(key(plain, "2027-06-10T07:30"));
+    }
+    const alone = save(plain, []);
+    expect(key(alone, "2027-06-10T07:30")).toBe(key(plain, "2027-06-10T07:30"));
+    expect(key(save(alone, adding([], "20:00")), "2027-06-10T07:30")).toBe(key(plain, "2027-06-10T07:30"));
+  });
+
+  it("follows the start and the time zone when the first extra time is added with them", () => {
+    // 20:00 in New York is the next day in UTC.
+    const old: SeriesFields = { startTime: ny("2027-06-07T20:00"), recurrence: { freq: "DAILY", interval: 1 } };
+    const next = save(old, adding([], "07:00"), "2027-06-08T20:30", { freq: "DAILY", interval: 1, tzid: NEW_YORK });
+    expect(key(next, "2027-06-11T20:30")).toBe(key(old, "2027-06-10T20:00"));
+    expect(key(next, "2027-06-11T07:00")).not.toBe(key(old, "2027-06-10T20:00"));
+  });
+
+  it("stays through many random edits, and no two occurrences share a name", () => {
+    let seed = 101;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const int = (max: number) => Math.floor(random() * max);
+    const clock = (quarter: number) => `${String(Math.floor(quarter / 4)).padStart(2, "0")}:${String((quarter % 4) * 15).padStart(2, "0")}`;
+    for (let i = 0; i < 60; i++) {
+      let event: SeriesFields = { startTime: ny("2027-06-07T07:30"), recurrence: daily(["12:00", "21:15"]) };
+      // Which name each time has had from the beginning, for one day.
+      let names = new Map(["07:30", "12:00", "21:15"].map((at) => [at, key(event, `2027-06-20T${at}`)]));
+      for (let step = 0; step < 4; step++) {
+        const before = timeDrafts(event);
+        const own = local(new Date(event.startTime)).slice(11);
+        const free = () => {
+          for (;;) {
+            const at = clock(int(96));
+            if (at !== own && !used.has(at)) return used.add(at), at;
+          }
+        };
+        const used = new Set(before.map((one) => one.text));
+        const next = new Map([[own, names.get(own)]]);
+        let drafts = before.flatMap((one) => {
+          const what = random();
+          if (what < 0.2) return [];
+          const text = what < 0.6 ? free() : one.text;
+          next.set(text, names.get(one.text));
+          return [{ ...one, text }];
+        });
+        if (random() < 0.3) drafts = adding(drafts, free());
+        event = save(event, drafts);
+        names = new Map([...next].filter((entry): entry is [string, string] => entry[1] !== undefined));
+        const info = JSON.stringify({ i, step, event, drafts });
+        for (const [at, name] of names) expect(key(event, `2027-06-20T${at}`), info).toBe(name);
+        const all = expandOccurrences(event, new Date(ny("2027-06-09T00:00")), new Date(ny("2027-06-24T00:00")));
+        expect(new Set(all.map((o) => occurrenceKey(event, o.recurrenceId))).size, info).toBe(all.length);
+      }
+    }
   });
 });
 
