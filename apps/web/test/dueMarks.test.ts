@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dueMarks } from "../src/lib/dueMarks.js";
-import type { TimelineItem } from "../src/lib/deadline.js";
+import { deadlineOf, dueAt, type TimelineItem } from "../src/lib/deadline.js";
 import { expandOccurrences } from "../src/lib/recurrence.js";
 
 const at = (text: string) => new Date(text);
@@ -45,6 +45,38 @@ describe("due marks", () => {
 
   it("aren't drawn where they would be a smear", () => {
     expect(marks(weekly({ days: 2 }), "2027-03-01T00:00", "2027-12-01T00:00", { gap: 8 * 24 * HOUR })).toEqual([]);
+  });
+
+  it("are there for what ends just where the view begins", () => {
+    const end = { endTime: at("2027-03-01T10:00").toISOString() };
+    expect(marks(weekly({ days: 2, time: "17:00" }, end), "2027-03-08T10:00", "2027-03-11T00:00")).toEqual(["3/8 9:0 > 3/10 17:0"]);
+    expect(marks(item("2027-03-08T09:00", { endTime: at("2027-03-08T10:00").toISOString(), deadline: "2027-03-09" }), "2027-03-08T10:00", "2027-03-11T00:00")).toHaveLength(1);
+    // A moment just there is in view, and has one mark.
+    expect(marks(item("2027-03-08T10:00", { deadline: "2027-03-09" }), "2027-03-08T10:00", "2027-03-11T00:00")).toHaveLength(1);
+    expect(marks(weekly({ days: 1 }), "2027-03-08T09:00", "2027-03-11T00:00")).toHaveLength(1);
+  });
+
+  it("are the same as when looking through every occurrence", () => {
+    // Numbers that look random, and are the same each time.
+    let seed = 7;
+    const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 300; i++) {
+      const first = at("2026-09-01T00:00").getTime() + pick(24 * 40) * HOUR;
+      const hours = pick(4) === 0 ? undefined : 1 + pick(40);
+      const event = item(new Date(first).toISOString(), {
+        endTime: hours && new Date(first + hours * HOUR).toISOString(),
+        recurrence: { freq: pick(2) ? "DAILY" : "WEEKLY", interval: 2 + pick(3), tzid: ["Europe/Paris", "America/New_York", "UTC"][pick(3)]! },
+        dueAfter: { days: pick(12), ...(pick(2) && { time: "17:00" }) },
+      });
+      const from = new Date(at("2026-10-20T00:00").getTime() + pick(24 * 20) * HOUR);
+      const to = new Date(from.getTime() + (1 + pick(100)) * HOUR);
+      const found = dueMarks(event, expandOccurrences(event, from, to), from, to, 0, () => false).filter(({ due }) => due <= to);
+      const all = expandOccurrences(event, at("2026-08-01T00:00"), at("2027-01-01T00:00"))
+        .map(({ start }) => ({ start, due: dueAt(deadlineOf(event, start)!) }))
+        .filter(({ start, due }) => start <= to && due >= from && due <= to);
+      const text = (list: { start: Date; due: Date }[]) => list.map(({ start, due }) => `${start.toISOString()} ${due.toISOString()}`).sort();
+      expect(text(found.map(({ occurrence, due }) => ({ start: occurrence.start, due }))), JSON.stringify({ event, from, to })).toEqual(text(all));
+    }
   });
 
   it("go along with an occurrence that is moved", () => {

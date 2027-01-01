@@ -66,7 +66,7 @@ import {
 } from "../lib/timelineInteraction.js";
 import type { EventContent } from "@schedule-app/shared";
 import { changesToSave, deadlineOf, deadlineText, dueDaysLater, nearestDueDay, type TimelineItem } from "../lib/deadline.js";
-import { dueMarks } from "../lib/dueMarks.js";
+import { dueMarks, isOverBefore } from "../lib/dueMarks.js";
 
 /** The smallest lane size. Lanes grow past it when the text is larger
  * (see `laneSizeFor`). */
@@ -281,9 +281,6 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Labels showing the same thing measure the same, so sizes are keyed by
- * what the label renders (the title as stored, or the untitled square)
- * rather than by event. */
 /** An hourglass. Drawn, as not every font has one. */
 const DueIcon = () => (
   <svg className="due-mark" viewBox="0 0 10 12" aria-hidden="true">
@@ -293,6 +290,9 @@ const DueIcon = () => (
 
 const NOTHING_DONE: DoneLookup = () => false;
 
+/** Labels showing the same thing measure the same, so sizes are keyed by
+ * what the label renders (the title as stored, or the untitled square)
+ * rather than by event. */
 function labelKey(event: { title?: string; important?: boolean; due?: string }, done: boolean): string {
   return `${done ? "+" : ""}${event.due ? "@" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
 }
@@ -2112,7 +2112,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                     const gapPx = next ? (next.start.getTime() - occurrence.start.getTime()) / msPerPx : Infinity;
                     const done = isDone(event, occurrence.recurrenceId) && (named || gapPx >= DONE_MARK_PX);
                     // Only its name and when it is due are in view.
-                    const before = shape !== "continuous" && (occurrence.end ?? occurrence.start) < viewStart;
+                    const before = shape !== "continuous" && isOverBefore(occurrence, viewStart);
 
                     return (
                       <div

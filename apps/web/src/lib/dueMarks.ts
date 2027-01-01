@@ -31,9 +31,14 @@ function dueOf(event: TimelineItem, start: Date): Date | null {
   return new Date(due);
 }
 
+/** Whether an occurrence was over when the view begins. One that ends just
+ * then isn't in view either (expandOccurrences). */
+export const isOverBefore = ({ start, end }: Occurrence, viewStart: Date): boolean =>
+  end ? end <= viewStart : start < viewStart;
+
 /** Those that started before the view and are due in it. */
 function dueFromBefore(event: TimelineItem, viewStart: Date, viewEnd: Date): Occurrence[] {
-  const isBefore = ({ start, end }: Occurrence) => (end ?? start) < viewStart;
+  const isBefore = (occurrence: Occurrence) => isOverBefore(occurrence, viewStart);
   if (!event.recurrence) {
     const start = new Date(event.startTime);
     const end = event.endTime ? new Date(event.endTime) : null;
