@@ -189,10 +189,10 @@ day first, for an item that 4 people share:
 | Daily, a tenth done | 1 time, day 548 | 3 times, day 29 | 2 times, day 548 |
 | Daily, all done | 2 times, day 153 | 4 times, day 4 | 3 times, day 153 |
 
-So a section takes 1 KB at least, and then goes up in steps of 512 bytes.
-Starting at 512 bytes would soon tell a busy item from a quiet one. Once a
-file passes
-64 KB, newly shared items start another one for the same person. When one
+So sections take 1, 2, 4, 8 KB and so on, as that shows the least. Smaller
+steps would hardly save data anyway once whole files are padded to 32, 64 or
+96 KB (#153). Above 64 KB a section goes up by 1 KB, as twice as much wouldn't
+fit. Once a file passes 64 KB, newly shared items start another one for the same person. When one
 would pass 96 KB, its biggest items move to a file of their own. One item
 that is too big by itself isn't saved, and the app says so. That takes
 thousands of ticks in one list.
@@ -319,14 +319,14 @@ Comparing two versions of a file could still show which section changed. So:
 
 - every save encrypts again **every section the app can open**, changed or
   not
-- sections are padded to 1 KB, 1.5 KB, 2 KB and so on, and never get smaller
+- sections are padded to 1, 2, 4, 8 KB and so on, and never get smaller
 
 What someone in the group can still see about sections they can't open:
 
 - how many there are, their tags, which stay the same, and when one is added
   or moves to another file
-- when a section grows by 512 bytes, which over the years hints at how much
-  an item is used
+- when a section grows to the next size, which over the years hints at how
+  much an item is used
 - whether the file is closed, so that someone may have joined by code
 - which sections are encrypted again together, and so belong to items that
   one person has. If they also share an item with that person, its log may

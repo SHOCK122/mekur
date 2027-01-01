@@ -30,16 +30,22 @@ export type Section =
   | { kind: "here"; state: StateFile };
 
 const FORMAT = 1;
-/** A section takes a multiple of this. */
-export const CELL_BYTES = 512;
-/** And at least this. Otherwise one that is used daily would grow within a
- * few days, and a quiet one after a month. */
 export const LEAST_BYTES = 1024;
+/** The most that is doubled. Twice this wouldn't fit in a file. */
+const MOST_DOUBLED = 64 * 1024;
 /** Once a file is this big, newly shared items start another one. */
 export const FULL_BYTES = 64 * 1024;
 const TAG_BYTES = 9;
 /** What an item is called in its own section, where its id says nothing. */
 export const ITEM = "i";
+
+/** What a section takes that needs this much: 1, 2, 4, 8 KB and so on. Others
+ * in the file can see it grow, so that should be rare. */
+export function sectionSize(needed: number): number {
+  let size = LEAST_BYTES;
+  while (size < needed && size < MOST_DOUBLED) size *= 2;
+  return Math.max(size, Math.ceil(needed / LEAST_BYTES) * LEAST_BYTES);
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -105,7 +111,9 @@ export function writeGroup(
   const written = new Map(group.sections);
   for (const { itemKey, state, movedTo } of sections) {
     const { tag, key } = sectionKeys(fileId, itemKey);
-    written.set(tag, encryptPart(movedTo ? { movedTo } : writeFile(state ?? newSection(itemKey)), key, CELL_BYTES, Math.max(LEAST_BYTES, movedTo ? 0 : sizeOf(written.get(tag)))));
+    const before = movedTo ? 0 : sizeOf(written.get(tag));
+    const contents = movedTo ? { movedTo } : writeFile(state ?? newSection(itemKey));
+    written.set(tag, encryptPart(contents, key, (needed) => Math.max(sectionSize(needed), before)));
   }
   // By tag, so that their order doesn't say which is the newest.
   const sorted = [...written].sort(([a], [b]) => (a < b ? -1 : 1));

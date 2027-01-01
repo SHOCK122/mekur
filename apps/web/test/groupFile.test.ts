@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fromBase64, generateSymmetricKey } from "@schedule-app/crypto";
 import {
-  CELL_BYTES, emptyGroup, ITEM, LEAST_BYTES, newSection, openSection, readGroup, sectionKeys, writeGroup, 
+  emptyGroup, ITEM, LEAST_BYTES, newSection, openSection, readGroup, sectionKeys, sectionSize, writeGroup,
 } from "../src/lib/groupFile.js";
 import type { CheckoffFile } from "@schedule-app/shared";
 import { applyChanges, stateIn, type StateFile } from "../src/lib/stateFile.js";
@@ -65,8 +65,14 @@ describe("a group file", () => {
     for (const [tag, part] of Object.entries(after.sections)) {
       expect(part).not.toBe(before.sections[tag]);
       expect(size(part)).toBe(size(before.sections[tag]!));
-      expect(size(part) % CELL_BYTES).toBe(0);
+      expect(size(part)).toBe(sectionSize(size(part)));
     }
+  });
+
+  it("doubles the size of a section, until twice as much wouldn't fit in a file", () => {
+    const KB = 1024;
+    const sizes = [0, 1, KB, KB + 1, 2 * KB, 3 * KB, 5 * KB, 33 * KB, 64 * KB, 64 * KB + 1, 70 * KB];
+    expect(sizes.map((needed) => sectionSize(needed) / KB)).toEqual([1, 1, 1, 2, 2, 4, 8, 64, 64, 65, 70]);
   });
 
   it("carries what it can't open along, and never makes a section smaller", () => {

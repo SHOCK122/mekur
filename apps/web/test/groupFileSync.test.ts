@@ -683,9 +683,9 @@ describe("what can go wrong with a file", () => {
     const full = "x".repeat(96 * 1024);
     const spoiled: unknown[] = [
       { ...good, v: 99 },
-      { ...good, sections: { ...good.sections, [tag]: encryptPart({ v: 99 }, key, 512) } },
+      { ...good, sections: { ...good.sections, [tag]: encryptPart({ v: 99 }, key, () => 1024) } },
       { ...good, sections: { ...good.sections, other: full } },
-      { ...good, sections: { ...good.sections, [tag]: encryptPart({ movedTo: at }, key, 512) } },
+      { ...good, sections: { ...good.sections, [tag]: encryptPart({ movedTo: at }, key, () => 1024) } },
     ];
     for (const [i, contents] of spoiled.entries()) {
       put(at, contents);

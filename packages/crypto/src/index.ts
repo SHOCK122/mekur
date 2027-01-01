@@ -142,13 +142,15 @@ const PART_OVERHEAD = NONCE_LENGTH + 16;
 
 /**
  * Encrypts something that is kept with parts of others, so that its size says
- * little: the result takes a multiple of `step` bytes, and at least `atLeast`.
- * It is different each time, also when the contents are the same.
+ * little: `sizeFor` gets the bytes it needs, and says how many it takes. It is
+ * different each time, also when the contents are the same.
  */
-export function encryptPart(payload: unknown, keyBase64: string, step: number, atLeast = 0): string {
+export function encryptPart(payload: unknown, keyBase64: string, sizeFor: (needed: number) => number): string {
   const text = new TextEncoder().encode(JSON.stringify(payload));
-  const needed = Math.max(text.length + PART_LENGTH_BYTES + PART_OVERHEAD, atLeast);
-  const plaintext = new Uint8Array(Math.ceil(needed / step) * step - PART_OVERHEAD);
+  const needed = text.length + PART_LENGTH_BYTES + PART_OVERHEAD;
+  const size = sizeFor(needed);
+  if (size < needed) throw new Error("The part doesn't fit in the size it was given");
+  const plaintext = new Uint8Array(size - PART_OVERHEAD);
   new DataView(plaintext.buffer).setUint32(0, text.length);
   plaintext.set(text, PART_LENGTH_BYTES);
   const nonce = randomBytes(NONCE_LENGTH);

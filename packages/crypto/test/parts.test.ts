@@ -30,25 +30,27 @@ describe("deriveFrom", () => {
 describe("encryptPart", () => {
   const key = generateSymmetricKey();
   const size = (part: string) => fromBase64(part).length;
+  const in512 = (needed: number) => Math.ceil(needed / 512) * 512;
 
   it("opens again, for any length around a step", () => {
     for (let n = 440; n < 540; n++) {
       const text = "é".repeat(n % 3) + "x".repeat(n);
-      const part = encryptPart({ text }, key, 512);
+      const part = encryptPart({ text }, key, in512);
       expect(size(part) % 512).toBe(0);
       expect(decryptPart(part, key)).toEqual({ text });
     }
   });
 
-  it("is as long for little as for nothing, at least as long as asked, and never the same", () => {
-    expect(size(encryptPart({}, key, 512))).toBe(512);
-    expect(size(encryptPart({ text: "x".repeat(400) }, key, 512))).toBe(512);
-    expect(size(encryptPart({}, key, 512, 1024))).toBe(1024);
-    expect(encryptPart({}, key, 512)).not.toBe(encryptPart({}, key, 512));
+  it("is as long for little as for nothing, and never the same", () => {
+    expect(size(encryptPart({}, key, in512))).toBe(512);
+    expect(size(encryptPart({ text: "x".repeat(400) }, key, in512))).toBe(512);
+    expect(size(encryptPart({}, key, () => 1024))).toBe(1024);
+    expect(() => encryptPart({ text: "x".repeat(400) }, key, () => 400)).toThrow(/fit/);
+    expect(encryptPart({}, key, in512)).not.toBe(encryptPart({}, key, in512));
   });
 
   it("doesn't open with another key, or once it was changed", () => {
-    const part = encryptPart({ a: 1 }, key, 512);
+    const part = encryptPart({ a: 1 }, key, in512);
     expect(() => decryptPart(part, generateSymmetricKey())).toThrow();
     for (const at of [0, 30, 300, 511]) {
       const bytes = fromBase64(part);
