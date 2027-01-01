@@ -14,6 +14,7 @@ import {
   withClockChange,
 } from "./recurrence.js";
 import { hasStart } from "./eventContent.js";
+import { hasExtraTimes } from "./seriesTimes.js";
 
 type Scheduled = EventContent & { startTime: string };
 
@@ -149,6 +150,17 @@ function mergedEnd(base: Scheduled, changes: Partial<EventContent>, latest: Sche
   return latest.endTime;
 }
 
+/** Whether `changes` set the start or the times of day of a series that has
+ * several, or another device did. Which time became which can't be told from
+ * the two versions, so such changes aren't merged. */
+function timesChangedApart(base: Scheduled, changes: Partial<EventContent>, latest: Scheduled): boolean {
+  if (changes.startTime === undefined && !("recurrence" in changes)) return false;
+  const mine = { ...base, ...changes, startTime: changes.startTime ?? base.startTime };
+  if (![base, mine, latest].some(hasExtraTimes)) return false;
+  const times = (event: Scheduled) => [new Date(event.startTime).getTime(), event.recurrence?.extraTimes ?? []];
+  return !same(times(base), times(mine)) || !same(times(base), times(latest));
+}
+
 /** One device gave it a repeat and the other a deadline. */
 function checkDeadline(result: EventContent) {
   if (result.deadline && result.recurrence) throw new ChangedElsewhereError();
@@ -210,7 +222,8 @@ function mergeWithoutStart(
  *   at its first occurrence. Which occurrences it has stays the same.
  *
  * Also throws ChangedElsewhereError when the result makes no sense, such as
- * an end before the start or a repeat with no occurrence left.
+ * an end before the start or a repeat with no occurrence left, and when the
+ * times of a series with several times of day changed (timesChangedApart).
  */
 export function mergeChanges(
   base: EventContent,
@@ -220,6 +233,11 @@ export function mergeChanges(
   if (!hasStart(base) || !hasStart(latest) || !hasStart({ ...base, ...changes })) {
     return mergeWithoutStart(base, changes, latest);
   }
+  const seriesAsKnown = (["startTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"] as const).every(
+    (field) => same(base[field], latest[field])
+  );
+  // First: "the start was changed too" wouldn't say enough about these.
+  if (!seriesAsKnown && timesChangedApart(base, changes, latest)) throw new ChangedElsewhereError();
   for (const field of Object.keys(changes) as (keyof EventContent)[]) {
     // These four have rules of their own below.
     if (["endTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"].includes(field)) continue;
@@ -228,9 +246,6 @@ export function mergeChanges(
   }
   const merged = { ...changes };
   const { startTime } = changes;
-  const seriesAsKnown = (["startTime", "recurrence", "skippedOccurrences", "occurrenceOverrides"] as const).every(
-    (field) => same(base[field], latest[field])
-  );
   // Whether other weekdays were chosen here, and the start wasn't.
   const newDays =
     "recurrence" in changes &&
