@@ -111,6 +111,13 @@ describe("moving the timeline with them", () => {
     date.setMonth(date.getMonth() + months, date.getDate() + days);
     return date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   };
+  /** How far apart the days are drawn. It follows the size of the text, which
+   * differs between versions of jsdom. */
+  const rowPx = () => {
+    const [a, b] = [...document.querySelectorAll<HTMLElement>("[data-column=day] .time-column-value")].map((value) => parseFloat(value.style.top));
+    expect(b! - a!).toBeGreaterThan(10);
+    return b! - a!;
+  };
   async function opened(layout?: string) {
     const result = setup();
     const user = userEvent.setup();
@@ -153,14 +160,14 @@ describe("moving the timeline with them", () => {
   it("goes to a value that is clicked, also an unsteady click, and keeps the zoom", async () => {
     await opened();
     const scale = document.querySelector(".timeline-scale")!.textContent;
-    // jsdom: the view is 320px high and a row 40px. The day after is below.
+    // The view is 320px high, with today in the middle and the day after below.
     const press = (y: number) => {
       fireEvent.pointerDown(column("Day"), { clientX: 5, clientY: y });
       fireEvent.pointerMove(column("Day"), { clientX: 5, clientY: y + 2, buttons: 1 });
       fireEvent.pointerUp(column("Day"), { clientX: 5, clientY: y + 2 });
       fireEvent.click(column("Day"), { clientX: 5, clientY: y + 2 });
     };
-    press(200);
+    press(160 + rowPx());
     // The view begins with it, so its noon is in the middle.
     expect(day()).toBe(named(1));
     expect(screen.getByTestId("day-in-view")).toHaveTextContent(`Earliest day in view: ${named(1)}`);
@@ -174,9 +181,10 @@ describe("moving the timeline with them", () => {
       Object.defineProperty(event, "timeStamp", { value: timeStamp });
       fireEvent(column("Day"), event);
     };
+    const quarter = rowPx() / 4;
     at("pointerDown", 160, 1000);
     // Two rows up in 8 steps of 50 ms: two days later, within the limit.
-    for (let i = 1; i <= 8; i++) at("pointerMove", 160 - i * 10, 1000 + i * 50);
+    for (let i = 1; i <= 8; i++) at("pointerMove", 160 - i * quarter, 1000 + i * 50);
     expect(day()).toBe(named(2));
     // Far too fast: no more than 0.7 of a day.
     at("pointerMove", -2000, 1500);
