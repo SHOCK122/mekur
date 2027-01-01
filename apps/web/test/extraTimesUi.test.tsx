@@ -116,6 +116,19 @@ describe("the arrow keys, with several times a day", () => {
   });
 });
 
+describe("the arrow keys, after several presses past another time", () => {
+  it("still have the same one after saving", async () => {
+    const onChange = show({ ...teeth, recurrence: { ...teeth.recurrence!, extraTimes: ["07:40"] } });
+    label().focus();
+    // 07:30 to 08:00, past 07:40, which the label is on then.
+    for (let i = 0; i < 2; i++) fireEvent.keyDown(label(), { key: "ArrowRight" });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    fireEvent.keyDown(label(), { key: "ArrowRight" });
+    expect(announced()).toMatch(/8:15\sAM until/);
+    expect(lefts()).toEqual([460, 495]);
+  });
+});
+
 describe("the edit panel, for an item with several times a day", () => {
   function edit() {
     const onSave = vi.fn().mockResolvedValue(true);

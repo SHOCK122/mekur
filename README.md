@@ -30,7 +30,9 @@ planner in one, private without making a fuss about it. See
 
 - **Timeline** — a real time axis from minutes to years, in four
   orientations, with a live present-time marker. Drag an event's edges to
-  change its times, drag it away from the base to raise its priority.
+  change its times, drag it away from the base to raise its priority. In
+  vertical layouts, names that don't all fit become a list that moves the
+  timeline with it.
 - **Today's list** — what is on today, in time order, beside the timeline
   or above it on a phone.
 - **Deadlines** — a day, or a day and a time. Something with only a
