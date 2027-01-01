@@ -64,6 +64,20 @@ describe("nesting", () => {
     expect(under("Wake")).toEqual(["Eat"]);
   });
 
+  it("says what is due soon in an item that is folded, and only then", async () => {
+    await createEvent(session, { title: "Pay", deadline: "2020-01-14" }).then(({ id }) => (ids.Pay = id));
+    await put("Pay", "Wake");
+    await put("Teeth", "Wake");
+    await show();
+    const today = () => within(screen.getByRole("list", { name: /^Today/ }));
+    const wake = () => today().getByRole("button", { name: /^Wake/ });
+    expect(wake()).toHaveAccessibleName("Wake");
+    fireEvent.click(today().getByRole("button", { name: "2 under Wake" }));
+    expect(wake()).toHaveAccessibleName(/^Wake ?, ?Pay: Overdue: .*2020$/);
+    expect(wake().querySelector(".overdue-mark")).toBeInTheDocument();
+    expect(goals().getByRole("button", { name: /^Eat/ })).toBeInTheDocument();
+  });
+
   it("checks off one occurrence under another, and undoing it unfolds the way to its row", async () => {
     const noon = new Date();
     noon.setHours(12, 0, 0, 0);

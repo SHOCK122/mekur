@@ -260,7 +260,11 @@ describe("in the schedule", () => {
     fireEvent.click(panel().getByRole("button", { name: "Save" }));
     expect(await form().findByText(/^Now on the timeline, due by /)).toBeInTheDocument();
     expect(onTimeline()).toBeInTheDocument();
-    fireEvent.click(goal());
+    // Due today, so it is with what is on today.
+    const row = within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /^Card/ });
+    expect(row).toHaveAccessibleName(/^Card, ?by today$/);
+    expect(screen.queryByRole("list", { name: "Goals" })).toBeNull();
+    fireEvent.click(row);
     fireEvent.click(panel().getByRole("button", { name: /^Deadline/ }));
     fireEvent.change(panel().getByLabelText(DATE), { target: { value: "" } });
     fireEvent.click(panel().getByRole("button", { name: "Save" }));
@@ -275,6 +279,17 @@ describe("in the schedule", () => {
     expect(row).toHaveAccessibleName(/, ?Card, ?by .*14.*2031$/);
     // At its start, not at its deadline.
     expect(onTimeline()).toHaveAccessibleName("Card");
+  });
+
+  it("is overdue from the minute it was due, with a symbol and in words", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date(2027, 0, 14, 16, 58, 30) });
+    await open({ title: "Card", deadline: local("2027-01-14T17:00") });
+    const row = () => within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /^Card/ });
+    expect(row()).toHaveAccessibleName(/^Card, ?by today, 5:00\sPM$/);
+    expect(document.querySelector(".overdue-mark")).toBeNull();
+    act(() => void vi.advanceTimersByTime(90_000));
+    expect(row()).toHaveAccessibleName(/^Card, ?Overdue: .*14.*5:00\sPM$/);
+    expect(row().querySelector(".overdue-mark")).toBeInTheDocument();
   });
 
   it("isn't due any more once it is done", async () => {

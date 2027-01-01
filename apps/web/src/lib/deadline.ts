@@ -43,6 +43,42 @@ export function deadlineText(deadline: string, locale?: string): string {
   return `by ${text}`;
 }
 
+/** How near a deadline is, in steps. Each one stands out more, and comes
+ * before the last in the list (taskOrder.ts). */
+export const nearSteps = ["later", "week", "tomorrow", "today", "overdue"] as const;
+export type Near = (typeof nearSteps)[number];
+
+/** Whether it is due by tomorrow, or overdue. That belongs with what is on
+ * today. */
+export const isSoon = (near: Near | undefined): boolean =>
+  near !== undefined && nearSteps.indexOf(near) >= nearSteps.indexOf("tomorrow");
+
+/** `today` is the start of the day that `now` is in. */
+export function howNear(deadline: string, today: Date, now: Date): Near {
+  const due = new Date(isDay(deadline) ? `${deadline}T00:00` : deadline);
+  // Rounded, as clocks may change.
+  const days = Math.round((new Date(due).setHours(0, 0, 0, 0) - today.getTime()) / 86_400_000);
+  if (days < 0 || (!isDay(deadline) && due <= now)) return "overdue";
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : days < 7 ? "week" : "later";
+}
+
+/** For putting deadlines in order. Much quicker than dueAt, which a list of
+ * thousands would notice. */
+export const dueOrder = (deadline: string): number => new Date(isDay(deadline) ? `${deadline}T23:59:59` : deadline).getTime();
+
+/** Whether a deadline is a time in the day from `start` to `end`. */
+export const isTimeIn = (deadline: string, { start, end }: { start: Date; end: Date }): boolean =>
+  !isDay(deadline) && new Date(deadline) >= start && new Date(deadline) < end;
+
+/** As above, and said the way people do when it is near: "by tomorrow". */
+export function nearText(deadline: string, near: Near, locale?: string): string {
+  const text = deadlineText(deadline, locale);
+  if (near === "overdue") return `Overdue: ${text.slice("by ".length)}`;
+  if (near !== "today" && near !== "tomorrow") return text;
+  const time = isDay(deadline) ? "" : `, ${new Date(deadline).toLocaleTimeString(locale, { timeStyle: "short" })}`;
+  return `by ${near}${time}`;
+}
+
 /** What is in a form's two fields. */
 export interface DeadlineInput {
   date: string;

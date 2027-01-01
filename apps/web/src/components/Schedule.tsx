@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { EventContent } from "@schedule-app/shared";
 import type { EventsState } from "../hooks/useEvents.js";
 import { hasStart } from "../lib/eventContent.js";
-import { deadlineText, dueAt, timelineItems } from "../lib/deadline.js";
+import { deadlineText, dueAt, howNear, isSoon, isTimeIn, timelineItems } from "../lib/deadline.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { firstOccurrence, hasOccurrence, withSkippedOccurrence } from "../lib/recurrence.js";
 import { rankAtEnd } from "../lib/fractionalRank.js";
@@ -12,6 +12,7 @@ import { hiddenWithout, isHidden, NO_TAG, withSharedTags, type TagChange } from 
 import type { Session } from "../lib/session.js";
 import { checkable, VIEW_ONLY, type Checkable } from "../lib/checkoffs.js";
 import { doneKey, rowsIn, taskKey, taskRows, todaysList, type ListRow } from "../lib/taskList.js";
+import { arranged } from "../lib/taskOrder.js";
 import { useFolded } from "../hooks/useFolded.js";
 import { nestRows, placedOf, treeOf, type NestingChange } from "../lib/nesting.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
@@ -199,15 +200,28 @@ export function Schedule({ session, data }: ScheduleProps) {
     return { shown: events.filter((e) => !isOut(e)), hiddenOnes: events.filter(isOut) };
   }, [events, hidden, allTags, tagsOf]);
   const onTimeline = useMemo(() => timelineItems(shown), [shown]);
-  const hiddenToday = useMemo(() => taskRows(hiddenOnes, today).length > 0, [hiddenOnes, today]);
   const { checkoffs, isDone, isChecked, read, problem, setDone, setTicked } = useCheckoffs(session, !loading);
   const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
-  // Only what repeats within a day changes as the day goes on.
-  const now = useMinute(events.some((e) => e.recurrence?.freq === "HOURLY" || e.recurrence?.freq === "MINUTELY"));
+  // Only what repeats within a day, or is due at a time today, changes as the
+  // day goes on.
+  const now = useMinute(
+    events.some(
+      (e) =>
+        e.recurrence?.freq === "HOURLY" ||
+        e.recurrence?.freq === "MINUTELY" ||
+        (e.deadline !== undefined && isTimeIn(e.deadline, today))
+    )
+  );
+  const hiddenToday = useMemo(
+    () =>
+      taskRows(hiddenOnes, today).length > 0 ||
+      hiddenOnes.some((e) => e.deadline && !e.recurrence && !isDone(e) && isSoon(howNear(e.deadline, today.start, now))),
+    [hiddenOnes, today, now, isDone]
+  );
   const carryFrom = useCarryFrom(session, read && !stale && !data.sessionEnded && events.length > 0, today.start);
   const { tasks, goals, done, doneToday, pastEvents } = useMemo(() => {
     const list = todaysList(shown, today, now, carryFrom, isDone);
-    return { ...list, ...nestRows(list.tasks, list.goals, events) };
+    return { ...list, ...arranged(nestRows(list.tasks, list.goals, events)) };
   }, [events, shown, today, now, carryFrom, isDone]);
 
   /** Over or done: nothing new is put under these. What is still on the list

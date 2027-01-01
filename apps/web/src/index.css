@@ -943,6 +943,55 @@ button[aria-disabled="true"]:not(.header-link) {
   color: var(--text-muted);
 }
 
+/* A deadline stands out more as it nears, in four steps: darker, bold, a
+   line before the row, and a symbol. */
+.near-week,
+.near-tomorrow,
+.near-today {
+  color: var(--text);
+}
+
+.near-tomorrow,
+.near-today,
+.near-overdue {
+  font-weight: 600;
+}
+
+.near-overdue {
+  color: var(--danger);
+}
+
+.overdue-mark {
+  width: 1.05em;
+  height: 1.05em;
+  margin-inline-end: 0.3rem;
+  vertical-align: -0.12em;
+  fill: currentColor;
+}
+
+.row-today,
+.row-overdue {
+  position: relative;
+}
+
+.row-today::before,
+.row-overdue::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-inline-start: 4px solid var(--accent);
+}
+
+.row-overdue::before {
+  border-color: var(--danger);
+}
+
+.row-today .task-list-title,
+.row-overdue .task-list-title {
+  font-weight: 600;
+}
+
 .task-list-tags {
   display: flex;
   flex: 1 0 100%;
@@ -1301,6 +1350,19 @@ button[aria-disabled="true"]:not(.header-link) {
 .task-list-count {
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* More each time that it is missed, up to five. */
+.missed-2,
+.missed-3 {
+  padding: 0 0.4em;
+  border: 1px solid var(--text);
+  border-radius: 1em;
+}
+
+.missed-3 {
+  color: var(--surface);
+  background: var(--text);
 }
 
 .task-list-past {
