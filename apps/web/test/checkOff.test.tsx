@@ -178,7 +178,7 @@ describe("checking off in the list", () => {
     await waitFor(() => expect(waitingChanges(session)).toEqual([]));
     const { file } = server.contents<any>().entries.find((e: any) => e.itemKind === "checkoffs");
     expect(ids).not.toContain(file.eventId);
-    server.events.set(file.eventId, encryptEnvelope({ v: 2, sections: [] }, file.eventKey, "event"));
+    server.events.set(file.eventId, encryptEnvelope({ v: 3 }, file.eventKey, "event"));
     fireEvent.click(box("Dentist"));
     await waitFor(() => expect(note()).toHaveTextContent(/newer version/));
     expect(waitingChanges(session)).toHaveLength(1);
