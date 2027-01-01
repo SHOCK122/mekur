@@ -56,10 +56,11 @@ No new round starts, and the tester still runs, if:
 
 - there are no tasks;
 - the builder's own PR (an `agent/builder/` branch) is still waiting for
-  review or an owner answer when a round ends. PRs labelled
-  `ready-for-owner` don't count;
+  review when a round ends. PRs labelled `ready-for-owner` don't count, nor
+  do PRs [on hold](#prs-on-hold);
 - a run fails;
-- an agent reports something urgent (see [Urgent fixes](#urgent-fixes));
+- the same agent reports a second private finding that night (see
+  [Urgent fixes](#urgent-fixes)). One doesn't end the night;
 - four hours have passed since the night's run began.
 
 **The tester** runs the end-to-end tests (`npm run e2e`), then explores the
@@ -128,7 +129,41 @@ merge.
 
 **One at a time:** the builder keeps at most one of its PRs in review.
 PRs labelled `ready-for-owner` don't count, since the builder is done with
-them.
+them. Nor do PRs on hold.
+
+### PRs on hold
+
+A PR is on hold while either is true:
+
+- Its newest "Sent to the owner." has no later comment that starts with
+  "Cleared by".
+- An "Owner decision needed" in it has no answer. A comment that starts with
+  "Decided by default by the coordinator." is an answer.
+
+The builder works around PRs on hold, up to three at a time, and goes on with
+one as soon as it is cleared or answered.
+
+## What waits for the owner
+
+Until the MVP is published, or someone other than the owner gets an account,
+whichever comes first (`docs/DECISIONS.md`, 2026-12-28):
+
+- **Reviews by the outside reviewer** reach container Claude directly. It acts
+  on signed comments ("Reviewed by Cloud Claude ...") on its own PRs.
+- **Private findings** go to container Claude. It checks each one, fixes what
+  is real in a neutral PR (see [Urgent fixes](#urgent-fixes)), and the outside
+  reviewer reviews that. The owner has approved these fixes in advance. Then
+  it comments "Cleared by container Claude." on the PR that was waiting, and
+  nothing about why.
+- **Questions and proposals that are easy to undo** go ahead about 24 hours
+  after the coordinator listed them, unless the owner objects. The coordinator
+  then comments "Decided by default by the coordinator." and what was decided.
+- **Workflow files** (`.github/workflows`) may be merged by the outside
+  reviewer after its review, unless they loosen a safeguard.
+
+**Still only the owner's:** "Always ask the owner first" in `docs/PRODUCT.md`,
+the agents' rules and permissions, releases and deploys, and the scripts on
+the owner's server.
 
 ## Who merges
 
@@ -138,12 +173,13 @@ Until the MVP is published (`docs/DECISIONS.md`, 2026-12-25):
 |---|---|
 | The builder | Its own PRs and Dependabot's, except protected ones. |
 | Container Claude (the owner's session in the dev container) and the coordinator | Any reviewed PR, protected ones included. |
-| The outside reviewer (Cloud Claude) | PRs it has reviewed itself, once checks pass. Not anything waiting on an owner decision, `packages/crypto`, or changes to the project's rules: those are for the owner. |
+| The outside reviewer (Cloud Claude) | PRs it has reviewed itself, once checks pass, workflow files included unless they loosen a safeguard. Not anything waiting on an owner decision, `packages/crypto`, or changes to the project's rules: those are for the owner. |
 | The owner | Anything. |
 
 **Before container Claude, the coordinator or the outside reviewer merges:**
 
-- CI is green on the latest commit and there are no conflicts.
+- CI is green on the latest commit and there are no conflicts. The status
+  "Reviewed" doesn't count as CI, here or anywhere else in this file.
 - No blocking finding or owner decision is open. "Always ask the owner
   first" items (`docs/PRODUCT.md`) still need the owner's decision.
 - **Builder and Dependabot PRs** have `guardian-ok` and `security-ok`, plus
@@ -193,8 +229,9 @@ it". It still goes through the whole review loop:
    their findings and clears the review labels, as above.
 2. **Owner decisions:** when a finding needs the owner's decision, the
    reviewer says so in the review ("Owner decision needed: ..."). The
-   builder doesn't guess. It waits for the owner's answer in a PR comment,
-   then acts on it.
+   builder doesn't guess. It waits for an answer in a PR comment, from the
+   owner or by default (see "What waits for the owner"), then acts on it.
+   Until then the PR is on hold.
 3. **Asking for the merge:** only when the PR has `guardian-ok` and
    `security-ok`, no `changes-requested`, no open owner decisions, and
    green CI, the builder adds `ready-for-owner` and comments asking for
@@ -265,13 +302,15 @@ See `docs/DECISIONS.md`, "Urgent fixes", for the reasons.
 - **Fixing them until the MVP is published:** the fix is an ordinary PR
   with neutral wording that doesn't say what was wrong, in the branch,
   title, description, commits, comments, code comments, test names and
-  screenshots. Agents don't start such a fix unless the owner asks for it.
+  screenshots. Container Claude makes these fixes (see "What waits for the
+  owner"). The scheduled agents don't start one.
   Private security advisories start with the MVP.
 - **Reviewing them:** if a finding or a comment would reveal a
   weakness in code already on `main`, the reviewer doesn't post it on the
   PR, whatever the PR says about itself. It prints an `URGENT:` line, puts
   the details in its run output, and adds `needs-human`. The public comment
-  says only "Sent to the owner."
+  says only "Sent to the owner." The PR is then on hold until container
+  Claude clears it.
 - **The coordinator's digest is public**, so it never describes an unfixed
   vulnerability, not even its area or severity. It marks one only as
   "URGENT: see your notification".

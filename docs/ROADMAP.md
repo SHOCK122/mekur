@@ -650,6 +650,37 @@ worth of dead code and fixes what the model switch broke.
         the same week (Monday to Sunday) once moved, the days after the
         week's end land in the series' next weeks, not where they were
         dropped. A rule can't say otherwise without its own week start.
+- [x] **Several times a day for one item** (#98): the data and how it
+      behaves. The editor and the descriptions are #101, so for now nothing
+      in the app adds a time.
+      - `extraTimes` in the repeat rule holds up to 11 local times besides
+        the start's, for daily to yearly repeats. It needs `tzid`. An entry
+        that can't be used is dropped when read, and the rest still work.
+      - Each time is its own `rrule` rule, and the results are merged. The
+        500 limit is for the item: the rules after the first only look as
+        far as the 500th occurrence so far. `RRuleSet` runs its rules one
+        after the other, so it can't stop early.
+      - Every time falls on the same days and lasts as long. On the first
+        day, times before the start's don't take place. `count` counts
+        days, so adding a time doesn't end a repeat sooner.
+      - Monthly and yearly rules without a `count` now start near the
+        window too, instead of walking from the first occurrence.
+      - Moving one (`lib/seriesTimes.ts`): another time of day changes only
+        that time; another day moves them all. An "every day" repeat moved
+        past midnight by less than 24 hours is the exception: only that time
+        changes. Typing a new date in the panel always moves them all.
+      - Skips and moves belong to one time and follow it. The earliest
+        first occurrence becomes the start. Where that would add an
+        occurrence on the first day, it is skipped, and so is listed under
+        "Skipped".
+      - A time that lands on another (to the minute) becomes one with it, and
+        the timeline and the panel say so. An occurrence is then skipped
+        only if both were; of two moved ones, the time already there wins.
+      - A change to the times isn't merged with one another device made to
+        the same series: it asks to look again and repeat it.
+      - Known limitation: the arrow keys start on the first occurrence in
+        view, so to move the evening one the view has to be moved past the
+        morning. #101 adds a field for each time.
 - [x] **Let dragging a moved occurrence move only that occurrence**
       (`applyTimelineChange`, pure). Drags, resize handles and arrow keys
       on a moved occurrence now change its override and nothing else; on
@@ -1024,7 +1055,39 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         goes to the row that took the place.
       - Who can only view an item can't check it off, and is told why.
       - A shared item is only checked off for oneself until #152.
-      - [ ] Repeating items (#134) and missed counts (#135).
+      - [x] Repeating items (#134): each occurrence on its own, from the list,
+        or from its details when it is opened there or on the timeline.
+        - A check-off stays with its occurrence when that, or the series, is
+          moved or changes its time zone, exactly as a skip does. How far the
+          series was moved is kept in the item (`history`,
+          `lib/occurrenceKeys.ts`), since nobody can change other people's
+          files.
+        - Another repeat, or another number of times a day, starts again from
+          that moment. What came before is still shown as done. Known limit:
+          not when a monthly or yearly repeat becomes a daily or weekly one,
+          or when it becomes one by the hour or minute.
+        - "Done" in the list only has today's occurrences. Others are on the
+          timeline.
+        - On the timeline, the name has the mark for its own occurrence. The
+          others have one where there is room (18 px). Without it they don't
+          look done, so that it is never said by colour alone.
+        - Repeats by the hour or minute remember the latest 200, besides those
+          of the last 30 days.
+      - [x] What isn't done stays (#135, `lib/missed.ts`): something from an
+        earlier day is in the list until it is checked off.
+        - What repeats has one row, with a count that includes today's:
+          "Breakfast ×3". One check clears it. Without an occurrence today,
+          the last one stays. Each time of day counts by itself. By the hour
+          or minute, only today's count, in one row for those up to now.
+        - Skipped ones don't count, moved ones where they are now. A changed
+          repeat counts from that moment.
+        - Past events with a start and an end aren't listed: one line says
+          how many there are, until #145.
+        - Nothing from before the account first used this counts: the first
+          device writes that day into the keyring. Nor does what this person
+          can only view, since they couldn't clear it.
+        - It looks back only as far as the last one that was done, and stops
+          at 99.
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
       time order. (Ordering by urgency is #136; the floating version comes
       later.)

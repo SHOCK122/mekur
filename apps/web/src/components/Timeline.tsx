@@ -25,6 +25,8 @@ import {
   type Viewport,
 } from "../lib/timeline.js";
 import { describeRecurrence, expandOccurrences, startingUnderPointer, weekdaysOf, type Occurrence } from "../lib/recurrence.js";
+import type { DoneLookup } from "../lib/checkoffs.js";
+import { hasExtraTimes, movingOccurrence, timesPerDay } from "../lib/seriesTimes.js";
 import { gridLines, type GridView } from "../lib/timelineGrid.js";
 import { TimelineGrid } from "./TimelineGrid.js";
 import { TimeColumns } from "./TimeColumns.js";
@@ -115,8 +117,8 @@ export interface TimelineHandle {
 interface TimelineProps {
   ref?: Ref<TimelineHandle>;
   events: TimelineItem[];
-  /** The ids of those that are done. They stay where they are. */
-  doneIds?: ReadonlySet<string>;
+  /** What is done stays where it is, and looks it. */
+  isDone?: DoneLookup;
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
   onEditEvent: (eventId: string, origin: DOMRect | null, occurrenceStart: Date) => void;
@@ -167,10 +169,11 @@ interface DragState {
   /** From the pointer to the middle of the event's lane, in px: a name
    * beside a vertical timeline isn't in the lane it is dragged from. */
   laneShift: number;
-  original: { startTime: string; endTime?: string };
+  original: TimelineChange;
   /** The series as it was when picked up, and which of its occurrences was,
    * which is the one that stays under the pointer. Null when the drag
-   * changes one occurrence. */
+   * changes one occurrence, and for a series with several times of day,
+   * whose changes say so themselves (TimelineChange.grabbed). */
   picked: { series: TimelineItem; occurrence: Date } | null;
   /** Preview of the change, applied visually before it is saved so the
    * drag feels immediate rather than waiting on a round trip. */
@@ -182,7 +185,7 @@ interface Nudge {
   eventId: string;
   /** As in DragState: a moved occurrence on its own, or the series. */
   occurrence: Date | null;
-  original: { startTime: string; endTime?: string };
+  original: TimelineChange;
   preview: TimelineChange;
   name: string;
 }
@@ -191,6 +194,9 @@ interface Nudge {
 interface KeyTarget {
   eventId: string;
   occurrence: Date | null;
+  /** In a series with several times of day, the occurrence whose time the
+   * keys change, by the start the series gives it now. */
+  grabbed?: Date;
 }
 
 /** A change sent to the server but not yet confirmed. It stays on screen
@@ -264,6 +270,12 @@ function targetName(event: TimelineItem, occurrence: Date | null): string {
   return occurrence ? `this occurrence of ${title}` : title;
 }
 
+/** What a drag or nudge of `grabbed` starts from in a series with several
+ * times of day: that occurrence's own times. */
+function grabbing(series: TimelineItem, grabbed: Date): TimelineChange {
+  return { ...occurrenceTimes({ ...series, occurrenceOverrides: undefined }, grabbed), grabbed: grabbed.toISOString() };
+}
+
 function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -271,11 +283,14 @@ function capitalise(text: string): string {
 /** Labels showing the same thing measure the same, so sizes are keyed by
  * what the label renders (the title as stored, or the untitled square)
  * rather than by event. */
-const NOTHING_DONE: ReadonlySet<string> = new Set();
+const NOTHING_DONE: DoneLookup = () => false;
 
 function labelKey(event: { title?: string; important?: boolean; due?: string }, done: boolean): string {
   return `${done ? "+" : ""}${event.due ? "@" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
 }
+
+/** The room for a check mark on an occurrence without a name. */
+const DONE_MARK_PX = 18;
 
 /** Measured label sizes kept across pans and zooms, so a label coming
  * back into view is laid out at its real size straight away. Bounded:
@@ -295,7 +310,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
+export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
@@ -348,6 +363,8 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * disabled rather than removed when there's nothing to undo, so pressing
    * it doesn't drop keyboard focus. */
   const [undoShown, setUndoShown] = useState(false);
+  /** Said on screen when the last change made two times of day one. */
+  const [mergedNote, setMergedNote] = useState("");
   const keysHelpId = useId();
   const newEventHelpId = useId();
   const movedKeysHelpId = useId();
@@ -419,9 +436,9 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     Math.max(1, timeAxisSize(orientation, { ...viewportSize, laneSize: MIN_LANE_SIZE }));
   const vertical = orientation.axis === "vertical";
   const labelGapMs = (vertical ? TARGET_GAP_PX : LABEL_GAP_PX) * msPerPx;
-  const labelSize = (event: TimelineItem): LabelSize =>
-    measuredLabels.get(labelKey(event, doneIds.has(event.id))) ??
-    estimateLabelSize(event.title, Boolean(event.important), fontPx, doneIds.has(event.id), Boolean(event.due));
+  const labelSize = (event: TimelineItem, done: boolean): LabelSize =>
+    measuredLabels.get(labelKey(event, done)) ??
+    estimateLabelSize(event.title, Boolean(event.important), fontPx, done, Boolean(event.due));
 
   const placements = useMemo(() => {
     const withPreview = events.map((saved) => {
@@ -464,7 +481,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         // The name sits on the first visible occurrence, from `startMs`. In
         // a vertical layout it is beside the timeline, and only the event
         // itself needs room.
-        const label = vertical ? { along: MIN_TARGET_PX, across: MIN_TARGET_PX } : labelSize(event);
+        const label = vertical ? { along: MIN_TARGET_PX, across: MIN_TARGET_PX } : labelSize(event, isDone(event, occurrences[0]!.recurrenceId));
         const labelMs = label.along * msPerPx;
         // The name of a deadline is before it, so that at the end of a day it
         // is in that day. With no room there it begins where the view does.
@@ -477,7 +494,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     return assignLanes(series, viewEnd.getTime(), labelGapMs);
     // labelSize derives from measuredLabels and fontPx; labelGapMs from
     // msPerPx.
-  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, doneIds]);
+  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, isDone]);
 
   /**
    * Measures the rendered labels after layout, so lane assignment uses
@@ -488,7 +505,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * drag frame or clock tick -- and otherwise only when a label actually
    * changes size (the user enlarging the text, a font loading).
    */
-  const renderedLabels = placements.map((p) => labelKey(p.item.event, doneIds.has(p.item.event.id))).sort().join("\n");
+  const renderedLabels = placements.map((p) => labelKey(p.item.event, isDone(p.item.event, p.item.occurrences[0]!.recurrenceId))).sort().join("\n");
   useLayoutEffect(() => {
     const container = stackRef.current;
     if (!container) return;
@@ -591,14 +608,22 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
   );
 
   /** The name with focus. Its event's start back then tells how far a series
-   * has moved since, so that its names stay the same ones. */
-  const [focusedAt, setFocusedAt] = useState<{ eventId: string; key: string; startMs: number } | null>(null);
+   * has moved since, so that its names stay the same ones. With several times
+   * of day only one of them moves: `at` is where that is now. */
+  const [focusedAt, setFocusedAt] = useState<{ eventId: string; key: string; startMs: number; at?: number } | null>(null);
   const listed = useMemo(() => {
     if (!vertical) return NO_NAMES;
     return inTimeOrder(
       placements.flatMap(({ item, lane }) => {
         const { event } = item;
-        const since = focusedAt?.eventId === event.id ? new Date(event.startTime).getTime() - focusedAt.startMs : 0;
+        const focused = focusedAt?.eventId === event.id ? focusedAt : null;
+        const since = focused && focused.at === undefined ? new Date(event.startTime).getTime() - focused.startMs : 0;
+        const keyAt = (which: number): string => {
+          if (focused?.at === which) return focused.key;
+          const key = `${event.id}@${which - since}`;
+          // Another one can be where the moved one was.
+          return focused?.at !== undefined && key === focused.key ? `${key}'` : key;
+        };
         return item.occurrences
           .filter(({ start }) => start >= viewStart && start <= viewEnd)
           .map((occurrence): ListedName => {
@@ -607,7 +632,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
               ? event.id
               : occurrence.moved
                 ? `${event.id}!${which}`
-                : `${event.id}@${which - since}`;
+                : keyAt(which);
             return { key, startMs: occurrence.start.getTime(), event, occurrence, lane };
           });
       })
@@ -874,7 +899,9 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         ? rectFor(0, 0, lane, orientation, viewport).left + laneSize / 2 - (e.clientX - canvasLeft)
         : 0;
     // Build on any change still being saved, not the stale stored copy.
-    const current = latestTimes(event, occurrence);
+    const series = withInFlight(event, savingRef.current);
+    const several = !moved && hasExtraTimes(series);
+    const current = several ? grabbing(series, recurrenceId) : latestTimes(event, occurrence);
     setDrag({
       eventId: event.id,
       occurrence,
@@ -885,7 +912,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
       moved: false,
       laneShift,
       original: current,
-      picked: moved ? null : { series: withInFlight(event, savingRef.current), occurrence: recurrenceId },
+      picked: moved || several ? null : { series, occurrence: recurrenceId },
       preview: null,
     });
   }
@@ -1014,6 +1041,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     );
 
     const { picked } = drag;
+    const { grabbed } = drag.original;
     const underPointer = (next: ResizeResult): ResizeResult & Pick<TimelineChange, "recurrence"> =>
       picked ? startingUnderPointer(picked.series, picked.occurrence, next) : next;
 
@@ -1022,7 +1050,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
       setDrag({
         ...drag,
         moved: true,
-        preview: { ...next, endTime: next.endTime ?? undefined },
+        preview: { ...next, endTime: next.endTime ?? undefined, ...(grabbed ? { grabbed } : {}) },
       });
       return;
     }
@@ -1049,7 +1077,12 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     setDrag({
       ...drag,
       moved: true,
-      preview: { ...moved, endTime: moved.endTime ?? undefined, ...(rank ? { rank } : {}) },
+      preview: {
+        ...moved,
+        endTime: moved.endTime ?? undefined,
+        ...(grabbed ? { grabbed } : {}),
+        ...(rank ? { rank } : {}),
+      },
     });
   }
 
@@ -1130,6 +1163,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     const changed = changedFields(base, next);
     const keys = Object.keys(changed) as (keyof typeof changed)[];
     let entry: UndoEntry | null = null;
+    if (keys.length > 0) setMergedNote("");
     if (keys.length > 0) {
       // Undo puts back what this change replaced -- on top of anything
       // still in flight, which an earlier change (no longer undoable) set.
@@ -1143,10 +1177,19 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         const day = new Date(until).toLocaleDateString(undefined, { dateStyle: "full" });
         setAnnouncement(`${capitalise(name)} moved past the end of its repeat, which is now ${day}.`);
       }
+      if (timesPerDay(next) < timesPerDay(base)) {
+        const time = new Date(preview.startTime).toLocaleTimeString(undefined, { timeStyle: "short" });
+        const note = `${capitalise(name)} already repeats at ${time}. The two times are now one.`;
+        setAnnouncement(note);
+        setMergedNote(note);
+      }
     }
     return sendFields(eventId, changed, `Couldn't save the change to ${name}.`, () => {
       // A change that never landed has nothing to undo.
-      if (entry && undoRef.current === entry) updateUndo(null);
+      if (entry && undoRef.current === entry) {
+        updateUndo(null);
+        setMergedNote("");
+      }
     });
   }
 
@@ -1225,6 +1268,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
       return;
     }
     updateUndo(null);
+    setMergedNote("");
     const saved = events.find((e) => e.id === entry.eventId);
     if (!saved) {
       setAnnouncement("Can't undo: that event is no longer on the timeline.");
@@ -1318,17 +1362,22 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     // Any other event's change has been sent, so this is either our own
     // unsaved change or nothing.
     const pending = nudgeRef.current;
-    const original = pending?.original ?? latestTimes(event, occurrence);
+    const latest = withInFlight(event, savingRef.current);
+    // Of several times of day, the keys keep to the one they started on,
+    // though the label passes to whichever is first in view.
+    const inView = (at?: Date) => placed?.occurrences.find((o) => !o.moved && o.recurrenceId.getTime() === at?.getTime());
+    // A name in the list is that of one occurrence. Otherwise it is on the
+    // first in view.
+    const own = listedAs ? labelled.recurrenceId : placed?.occurrences.find((o) => !o.moved)?.recurrenceId;
+    const grabbed =
+      !occurrence && !pending && hasExtraTimes(latest) ? (inView(target.grabbed)?.recurrenceId ?? own) : undefined;
+    const original: TimelineChange =
+      pending?.original ?? (grabbed ? grabbing(latest, grabbed) : latestTimes(event, occurrence));
     const current: TimelineChange = pending?.preview ?? { ...original };
     const name = targetName(event, occurrence);
 
     // Of a series, the occurrence on screen moves by exactly one step.
-    const latest = withInFlight(event, savingRef.current);
-    const shown = occurrence
-      ? undefined
-      : listedAs
-        ? labelled.recurrenceId
-        : placed?.occurrences.find((o) => !o.moved)?.recurrenceId;
+    const shown = occurrence || original.grabbed ? undefined : own;
     const settle = (asked: TimelineChange): TimelineChange =>
       shown
         ? startingUnderPointer(pending ? applyTimelineChange(latest, pending.preview, null) : latest, shown, asked)
@@ -1351,7 +1400,14 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         // The list stays with it, so it stays in the middle.
         const by = new Date(next.asked.startTime).getTime() - new Date(current.startTime).getTime();
         rolodex.follow(listedAs, labelled.start.getTime() + by);
-      } else keepInView(event.id, occurrence, adjustment, current, next.asked);
+      } else keepInView(event.id, occurrence ?? target.grabbed ?? grabbed ?? null, adjustment, current, next.asked);
+    }
+    if (original.grabbed) {
+      // `event` is as drawn, so after the first press it isn't there any more.
+      const before = withInFlight(events.find((e) => e.id === event.id) ?? event, savingRef.current);
+      const landed = movingOccurrence(before, new Date(original.grabbed), next.change)?.landed;
+      updateKeyTarget({ ...target, grabbed: landed ?? target.grabbed });
+      if (listedAs && landed) setFocusedAt((focused) => focused && { ...focused, at: landed.getTime() });
     }
 
     updateNudge({ eventId: event.id, occurrence, original, preview: next.change, name });
@@ -1366,7 +1422,8 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * already in progress), and a change shifts every occurrence of a series
    * alike, so that occurrence is the one followed -- the first one that
    * isn't moved, since moved ones don't shift with the series. A moved
-   * occurrence changed on its own is followed itself. Either way the
+   * occurrence changed on its own is followed itself, and so is the one
+   * whose time of day changes when there are several. Either way the
    * series stays on screen, so the label (on whichever occurrence is
    * first) does too.
    */
@@ -1558,6 +1615,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
    * focused and read out for the whole series. */
   function renderName(event: TimelineItem, occurrence: Occurrence, shift = 0, listedAs?: string) {
     const shape = occurrenceShape(occurrence.end, event.continuous);
+    const done = isDone(event, occurrence.recurrenceId);
     // The key help describes what the arrow keys will change, which is kept
     // while the name has focus even if it passes to another occurrence.
     const keysMoveOccurrence =
@@ -1565,8 +1623,8 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     return (
       <button
         type="button"
-        className={`event-modal-label${doneIds.has(event.id) ? " event-label-done" : ""}`}
-        data-label-key={labelKey(event, doneIds.has(event.id))}
+        className={`event-modal-label${done ? " event-label-done" : ""}`}
+        data-label-key={labelKey(event, done)}
         data-event-id={event.id}
         data-start={occurrence.start.getTime()}
         aria-current={listedAs !== undefined && listedAs === rolodex.current ? "true" : undefined}
@@ -1612,7 +1670,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
         }}
         onClick={(e) => handleEventClick(e, event, occurrence)}
       >
-        {doneIds.has(event.id) && (
+        {done && (
           <>
             <span className="visually-hidden">Done: </span>
             <span aria-hidden="true" className="done-mark">
@@ -1732,6 +1790,9 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
       >
         {announcement}
       </p>
+
+      {/* Announced with the rest, above. */}
+      {mergedNote && <p className="field-hint">{mergedNote}</p>}
 
       {showLayoutOptions && (
         <div className="timeline-controls-panel">
@@ -2002,6 +2063,13 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
                     // they change only that occurrence.
                     const target = occurrence.moved ? occurrence.recurrenceId : null;
                     const what = targetName(event, target);
+                    // The name has the mark for its own occurrence. The others
+                    // have one where there is room, and only look done then:
+                    // paler alone would say it by colour only.
+                    const named = isFirst;
+                    const next = occurrences[index + 1];
+                    const gapPx = next ? (next.start.getTime() - occurrence.start.getTime()) / msPerPx : Infinity;
+                    const done = isDone(event, occurrence.recurrenceId) && (named || gapPx >= DONE_MARK_PX);
 
                     return (
                       <div
@@ -2010,7 +2078,7 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
                           shape === "moment" ? " event-modal-moment" : ""
                         }${event.due ? " event-modal-due" : ""}${
                           event.important ? " event-modal-important" : ""
-                        }${doneIds.has(event.id) ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
+                        }${done ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
                         style={{
                           left: rect.left,
                           top: rect.top - (reversed ? targetHeight - rect.height : 0),
@@ -2071,6 +2139,11 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
                           </>
                         )}
 
+                        {done && !named && (
+                          <span aria-hidden="true" className="done-mark done-mark-alone">
+                            &#10003;
+                          </span>
+                        )}
                         {isFirst && !vertical && renderName(event, occurrence, item.labelShift)}
                       </div>
                     );

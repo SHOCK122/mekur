@@ -147,9 +147,10 @@ describe("the task list in the schedule", () => {
   const list = () => within(screen.getByRole("region", { name: /^Today/ }));
 
   it("opens the occurrence that was chosen, and goes back to its row", async () => {
-    const yesterday = new Date(new Date().setHours(9, 0, 0, 0) - 26 * 3_600_000);
+    const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const yesterday = new Date(new Date().setHours(9, 0, 0, 0) - 24 * 3_600_000);
     stubCapabilityServer(session, [
-      { id: id(1), content: { title: "Pills", startTime: yesterday.toISOString(), recurrence: { freq: "HOURLY", interval: 12 } } },
+      { id: id(1), content: { title: "Pills", startTime: yesterday.toISOString(), recurrence: { freq: "DAILY", interval: 1, tzid, extraTimes: ["21:00"] } } },
     ]);
     const user = userEvent.setup();
     render(<Harness />);
@@ -167,7 +168,7 @@ describe("the task list in the schedule", () => {
     ]);
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(await screen.findByRole("button", { name: /, One$/ }));
+    await user.click(await screen.findByRole("button", { name: /, ?One$/ }));
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
     await waitFor(() => expect(list().queryByRole("button", { name: /^(?!Arrange ).*One$/ })).toBeNull());
     expect(list().getByRole("button", { name: /^(?!Arrange ).*Two$/ })).toHaveFocus();

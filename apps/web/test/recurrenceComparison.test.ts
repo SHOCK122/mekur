@@ -49,6 +49,8 @@ describe("expandOccurrences compared with plain rrule", () => {
     return chosen.length > 0 ? chosen : [pick(items)];
   };
 
+  const clock = (minutes: number) => new Date(minutes * MINUTE).toISOString().slice(11, 16);
+
   function randomCase() {
     const freq = pick(["MINUTELY", "HOURLY", "DAILY", "DAILY", "WEEKLY", "WEEKLY", "MONTHLY", "YEARLY"] as const);
     const rule: RecurrenceRule = { freq, interval: int(1, 4) };
@@ -65,10 +67,17 @@ describe("expandOccurrences compared with plain rrule", () => {
     const period = PERIOD[freq] * rule.interval;
     // In the weeks before a change of clocks, at any time of day.
     const start = new Date(pick([Date.UTC(2027, 2, 1), Date.UTC(2027, 9, 20)]) + int(0, 14 * 24 * 60) * MINUTE);
-    const from = new Date(start.getTime() + int(-5, 40) * period + int(0, 1440) * MINUTE);
+    const from = new Date(start.getTime() + int(-5, pick([40, 90])) * period + int(0, 1440) * MINUTE);
     const to = new Date(from.getTime() + int(1, 20) * period);
     if (next() < 0.25) rule.count = int(1, 40);
     else if (next() < 0.3) rule.until = new Date(start.getTime() + int(0, 40) * period).toISOString();
+    // Up to eleven more times of day, for half of the rules that can have
+    // them. The hour that clocks skip or repeat is a likely one.
+    if (zone && freq !== "MINUTELY" && freq !== "HOURLY" && next() < 0.5) {
+      const own = wallOf(start, zone).toISOString().slice(11, 16);
+      const times = Array.from({ length: int(1, 11) }, () => clock(next() < 0.3 ? int(4, 14) * 15 : int(0, 1439)));
+      rule.extraTimes = [...new Set(times)].filter((time) => time !== own);
+    }
     const durationMs = pick([0, 30 * MINUTE, period / 2, period * 3]);
     return { rule, start, from, to, durationMs };
   }
@@ -99,9 +108,12 @@ describe("expandOccurrences compared with plain rrule", () => {
   function compare({ rule, start, from, to, durationMs }: ReturnType<typeof randomCase>, i: number): number {
     const { tzid: zone } = rule;
     const toRule = (d: Date) => (zone ? wallOf(d, zone) : d);
-    const reference: Date[] = [];
-    new RRule({
-      dtstart: toRule(start),
+    // One rule for each time of day, each listed in full, then put
+    // together. None before the start.
+    const reached: number[] = [];
+    const starts = [toRule(start), ...(rule.extraTimes ?? []).map((time) => new Date(`${toRule(start).toISOString().slice(0, 10)}T${time}Z`))];
+    for (const dtstart of starts) new RRule({
+      dtstart,
       freq: RRule[rule.freq],
       interval: rule.interval,
       byweekday: rule.byDay?.map((d) => RRule[d]),
@@ -112,9 +124,12 @@ describe("expandOccurrences compared with plain rrule", () => {
       until: rule.until ? toRule(new Date(rule.until)) : undefined,
     }).all((ruleDate) => {
       const date = zone ? instantOf(ruleDate, zone) : ruleDate;
-      if (date <= to) reference.push(date);
+      if (date <= to && ruleDate >= starts[0]!) reached.push(date.getTime());
       return date <= to;
     });
+    // Two times that are the same moment are one occurrence.
+    const instants = rule.extraTimes?.length ? [...new Set(reached)].sort((a, b) => a - b) : reached;
+    const reference = instants.map((ms) => new Date(ms));
     const inside = reference.filter((d) => d >= from);
     const inProgress = reference.filter((d) => d < from && d.getTime() + durationMs > from.getTime()).slice(-1);
     const expected = [...inProgress, ...inside].slice(0, 500).map((d) => d.toISOString());
@@ -129,11 +144,17 @@ describe("expandOccurrences compared with plain rrule", () => {
     return expected.length;
   }
 
-  it("gives the same occurrences for many random rules", () => {
+  it("gives the same occurrences for many random rules", { timeout: 30_000 }, () => {
     let occurrences = 0;
-    for (let i = 0; i < 1500; i++) occurrences += compare(randomCase(), i);
+    let severalTimes = 0;
+    for (let i = 0; i < 1500; i++) {
+      const random = randomCase();
+      occurrences += compare(random, i);
+      if (random.rule.extraTimes?.length) severalTimes++;
+    }
     // The rules do occur.
     expect(occurrences).toBeGreaterThan(5000);
+    expect(severalTimes).toBeGreaterThan(300);
   });
 
   it("gives the same occurrences for many monthly and yearly rules", () => {

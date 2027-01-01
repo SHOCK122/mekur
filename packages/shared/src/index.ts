@@ -79,6 +79,20 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
+/** Most times of day one item can repeat at besides its start's. */
+export const MAX_EXTRA_TIMES = 11;
+
+const LOCAL_TIME = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/;
+
+/** A time of day such as "21:15", in ms since midnight, or null when it
+ * isn't one. Seconds and milliseconds are optional ("21:15:30.5"). */
+export function parseLocalTime(time: unknown): number | null {
+  const parts = typeof time === "string" ? LOCAL_TIME.exec(time) : null;
+  if (!parts) return null;
+  const [, hours, minutes, seconds = "0", fraction = ""] = parts;
+  return (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000 + Number(fraction.padEnd(3, "0"));
+}
+
 export const RecurrenceRuleSchema = z
   .object({
     freq: RecurrenceFrequencySchema,
@@ -98,7 +112,20 @@ export const RecurrenceRuleSchema = z
      * you are: 08:00 on a Monday in Sydney is a Sunday in UTC). Without it
      * the rule is evaluated in UTC, as rules always were. */
     tzid: z.string().min(1).max(64).refine(isValidTimeZone, "unknown time zone").optional(),
-    count: z.number().int().positive().optional(), // stop after N occurrences
+    /** More times of day the item repeats at, besides its start's: "brush
+     * teeth" at 07:30 (the start) and 21:15 (here). Local times in `tzid`,
+     * which is then required. Not BYHOUR and BYMINUTE, which combine every
+     * hour with every minute. Every time falls on the same days and lasts
+     * as long. On the first day, only those after the start's take place. */
+    extraTimes: z
+      .array(z.string().refine((time) => parseLocalTime(time) !== null, "not a time of day"))
+      .min(1)
+      .max(MAX_EXTRA_TIMES)
+      .refine((times) => new Set(times.map(parseLocalTime)).size === times.length, "a time can only be listed once")
+      .optional(),
+    /** Stop after N occurrences. With `extraTimes`, after N of the days it
+     * falls on, however many times each has. */
+    count: z.number().int().positive().optional(),
     until: IsoDateTimeSchema.optional(), // stop after this date (mutually used with count, not both)
   })
   .superRefine((rule, ctx) => {
@@ -106,6 +133,13 @@ export const RecurrenceRuleSchema = z
     for (const part of ["byMonthDay", "byMonth", "bySetPos"] as const) {
       if (rule[part] !== undefined && !calendar) {
         ctx.addIssue({ code: "custom", path: [part], message: `${part} needs a monthly or yearly rule` });
+      }
+    }
+    if (rule.extraTimes !== undefined) {
+      if (rule.freq === "HOURLY" || rule.freq === "MINUTELY") {
+        ctx.addIssue({ code: "custom", path: ["extraTimes"], message: "extraTimes needs a daily or slower rule" });
+      } else if (rule.tzid === undefined) {
+        ctx.addIssue({ code: "custom", path: ["extraTimes"], message: "extraTimes needs a time zone" });
       }
     }
     if (rule.bySetPos !== undefined && rule.byDay === undefined && rule.byMonthDay === undefined) {
@@ -164,6 +198,51 @@ export const OccurrenceOverrideSchema = z
   });
 export type OccurrenceOverride = z.infer<typeof OccurrenceOverrideSchema>;
 
+/** What a clock in `timeZone` reads at `instant`, in ms since midnight. */
+function localTimeAt(instant: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(instant);
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return (read("hour") * 3600 + read("minute") * 60 + read("second")) * 1000 + instant.getUTCMilliseconds();
+}
+
+const whole = z.number().int();
+
+/**
+ * How to find what was checked off of a repeating item. Check-offs are kept
+ * by day, in files of their own, one for each person. Whoever moves the item
+ * can't change those of others, so the item says how far it was moved. An
+ * item that was never moved, and whose repeat never changed, needs none of
+ * this.
+ *
+ * Each entry is for the time since the repeat was last changed. Numbers count
+ * the entry's `unit`: days, months or years since 1970, or milliseconds.
+ */
+export const HistoryEraSchema = z.object({
+  /** Part of the name that check-offs are kept under. Never used again. */
+  id: whole.min(0),
+  /** When this repeat was chosen. Absent for the first one. */
+  since: IsoDateTimeSchema.optional(),
+  unit: z.enum(["day", "month", "year", "time"]),
+  /** The series' first start when this repeat was chosen. */
+  from: whole,
+  /** How much later the series is now. */
+  moved: whole.optional(),
+  /** For "every few weeks", how many. */
+  weeks: whole.min(2).optional(),
+  /** Several times a day: each keeps the name it had first. */
+  times: z.array(z.object({ at: z.string(), name: z.string().max(20), moved: whole.optional() })).max(MAX_EXTRA_TIMES + 1).optional(),
+});
+export type HistoryEra = z.infer<typeof HistoryEraSchema>;
+
+/** Most changes of the repeat that are remembered. */
+export const MAX_HISTORY_ERAS = 10;
+
 /**
  * When an item is due: an instant or, without a time, a date. A date is due
  * by the end of that day, local time. It is stored as a date so that it
@@ -178,6 +257,7 @@ export const START_FIELDS = [
   "recurrence",
   "skippedOccurrences",
   "occurrenceOverrides",
+  "history",
 ] as const;
 
 /** One entry of a list. Its id is what ticking it refers to. Fields that a
@@ -254,6 +334,7 @@ export const EventContentSchema = z
         "an occurrence can only be moved once"
       )
       .optional(),
+    history: z.array(HistoryEraSchema).max(MAX_HISTORY_ERAS).optional(),
   })
   .refine(
     // Only meaningful when an end exists; an open-ended event cannot end
@@ -266,6 +347,14 @@ export const EventContentSchema = z
       message: "endTime must be after startTime",
       path: ["endTime"],
     }
+  )
+  .refine(
+    ({ startTime, recurrence }) => {
+      if (!startTime || !recurrence?.extraTimes || !recurrence.tzid) return true;
+      const start = localTimeAt(new Date(startTime), recurrence.tzid);
+      return !recurrence.extraTimes.some((time) => parseLocalTime(time) === start);
+    },
+    { message: "the start's own time can't be an extra time", path: ["recurrence", "extraTimes"] }
   )
   .refine((event) => event.deadline === undefined || event.recurrence === undefined, {
     message: "an item that repeats can't have a deadline",

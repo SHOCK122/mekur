@@ -9,6 +9,8 @@ import {
   withoutOverride,
   type SeriesFields,
 } from "./recurrence.js";
+import { historyFollowing } from "./occurrenceKeys.js";
+import { movingOccurrence } from "./seriesTimes.js";
 
 /**
  * Pointer maths for the timeline, kept pure and separate from the
@@ -400,6 +402,10 @@ export interface TimelineChange {
    * gained its time zone (startingUnderPointer). Otherwise it follows the
    * start. */
   recurrence?: RecurrenceRule;
+  /** Set for a series with several times of day: the occurrence that was
+   * picked up (its recurrenceId). `startTime` and `endTime` are then where
+   * that one goes, not the series' own start and end. */
+  grabbed?: string;
 }
 
 /** The fields a timeline change can touch. */
@@ -412,6 +418,7 @@ const CHANGED_FIELDS = [
   "recurrence",
   "skippedOccurrences",
   "occurrenceOverrides",
+  "history",
 ] as const;
 
 /**
@@ -425,7 +432,10 @@ const CHANGED_FIELDS = [
  * (movedWithStart). A daily or weekly series gains its time zone, if it had
  * none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
- * them. Moved past its end, a series keeps one occurrence (movedSeries).
+ * them, and so does what was checked off (historyFollowing). Moved past its end, a series keeps one occurrence (movedSeries).
+ *
+ * In a series with several times of day, `change.grabbed` says which
+ * occurrence was moved, and so which of the times (movingOccurrence).
  *
  * With an `occurrence` (its recurrenceId), only that occurrence moves:
  * the times become its override, and an override that lands back exactly
@@ -450,9 +460,15 @@ export function applyTimelineChange<T extends TimelineFields>(
       : withOverride(event.occurrenceOverrides, occurrence, times);
     return { ...ranked, occurrenceOverrides };
   }
+  if (change.grabbed) {
+    const series = movingOccurrence(event, new Date(change.grabbed), change);
+    return series ? { ...ranked, ...series.fields } : ranked;
+  }
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
   if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;
-  return { ...moved, ...movedSeries(event, change.startTime, change.recurrence) };
+  const next = { ...moved, ...movedSeries(event, change.startTime, change.recurrence) };
+  const history = historyFollowing(event, next, new Date());
+  return history === event.history ? next : { ...next, history };
 }
 
 /** The times one occurrence has: where it was moved to, or else where the

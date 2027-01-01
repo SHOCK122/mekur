@@ -317,7 +317,7 @@ describe("the tags in the share dialog", () => {
   it("are shown on an item that can only be viewed, in the list and the filter", async () => {
     start([tagsEntry([]), held(1, undefined, { editToken: undefined })], { 1: { tags: ["trip"] } });
     render(<Harness />);
-    const row = await screen.findByRole("button", { name: /^(?!Arrange ).*Item 1.*tag: trip/ });
+    const row = await screen.findByRole("button", { name: /^(?!Arrange ).*Item 1.*tag: ?trip/ });
     await userEvent.click(row);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByRole("button", { name: "Share" })).toBeNull();
