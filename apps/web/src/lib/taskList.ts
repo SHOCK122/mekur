@@ -1,4 +1,5 @@
 import type { DoneLookup } from "./checkoffs.js";
+import { howNear, isSoon, type Near } from "./deadline.js";
 import type { DecryptedEvent, ScheduledEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { MAX_MISSED, missedBefore } from "./missed.js";
@@ -26,6 +27,9 @@ interface RowBase {
   eventId: string;
   title: string;
   deadline?: string;
+  /** How near that is. Absent for what is done, and for what repeats. */
+  near?: Near;
+  important?: boolean;
   /** Whether this person can check it off. */
   mayCheck: boolean;
   /** The item it is under (nesting.ts). `direct` if its row is inside that
@@ -64,7 +68,8 @@ export interface TaskRow extends RowBase {
   start: Date;
   end: Date | null;
   continuous: boolean;
-  /** From an earlier day, and not done since. */
+  /** From an earlier day, and not done since. Or of another day, and here
+   * because it is due. */
   carried?: boolean;
   /** How many weren't done, this one included. Absent for one. More than
    * MAX_MISSED means at least that many. */
@@ -82,11 +87,8 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
       rows.push({
         kind: "task",
         key: taskKey(event, recurrenceId),
-        eventId: event.id,
+        ...rowBase(event),
         recurrenceId,
-        title: event.title,
-        deadline: event.deadline,
-        mayCheck: event.canEdit,
         start,
         end,
         continuous: end === null && Boolean(event.continuous),
@@ -124,7 +126,7 @@ export interface TodaysList {
 
 /**
  * The list for `day`: what is on, what wasn't done on earlier days, the goals
- * and what is done.
+ * and what is done. In order of time; taskOrder.ts puts the most urgent first.
  *
  * What repeats is never there twice for having been missed: today's copy says
  * how often. If there is none today, the last one stays. What started before
@@ -144,9 +146,11 @@ export function todaysList(
   const doneOccurrences: TaskRow[] = [];
   let doneToday = false;
   let pastEvents = 0;
+  const nearOf = ({ deadline, recurrence }: DecryptedEvent) =>
+    deadline === undefined || recurrence ? undefined : howNear(deadline, day.start, now);
 
-  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number) => {
-    if (event.endTime) pastEvents++;
+  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number, listed = !event.endTime) => {
+    if (!listed) pastEvents++;
     else {
       tasks.push({
         kind: "task",
@@ -186,16 +190,23 @@ export function todaysList(
           missedHere = true;
         }
       }
-    } else if (event.canEdit && carryFrom && !event.recurrence && rows.length === 0 && !isDone(event)) {
+    } else if (event.canEdit && !event.recurrence && rows.length === 0 && !isDone(event)) {
       const start = new Date(event.startTime);
-      if (start >= carryFrom && start < day.start) carry(event, start, start, 1);
+      // What is due soon is listed whatever day it is on.
+      if (isSoon(nearOf(event))) carry(event, start, start, 1, true);
+      else if (carryFrom && start >= carryFrom && start < day.start) carry(event, start, start, 1);
     }
     tasks.push(...open);
   }
+  const byId = new Map(events.map((event) => [event.id, event]));
+  const withNear = <T extends ListRow>(row: T): T => {
+    const near = nearOf(byId.get(row.eventId)!);
+    return near ? { ...row, near } : row;
+  };
 
   return {
-    tasks: tasks.sort(inTimeOrder),
-    goals: goalRows(events.filter((e) => !isDone(e))),
+    tasks: tasks.sort(inTimeOrder).map(withNear),
+    goals: goalRows(events.filter((e) => !isDone(e))).map(withNear),
     // Of what repeats, only today's: the rest is on the timeline.
     done: doneRows(
       events.filter((e) => isDone(e)),
@@ -221,6 +232,10 @@ export function countText(count: number): { short: string; words: string } {
   const most = count > MAX_MISSED;
   return { short: `×${most ? `${MAX_MISSED}+` : count}`, words: `${most ? `more than ${MAX_MISSED}` : count} not done` };
 }
+
+/** A count of what was missed stands out in steps, up to a limit. The same
+ * ones put it higher in the list. */
+export const countLevel = (count = 1): 0 | 1 | 2 | 3 => (count < 2 ? 0 : count < 3 ? 1 : count < 5 ? 2 : 3);
 
 /** What has no start, in the order it was added. */
 export function goalRows(events: DecryptedEvent[]): GoalRow[] {
@@ -261,6 +276,7 @@ const rowBase = (event: DecryptedEvent) => ({
   eventId: event.id,
   title: event.title,
   deadline: event.deadline,
+  important: Boolean(event.important),
   mayCheck: event.canEdit,
 });
 

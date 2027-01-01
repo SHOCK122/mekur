@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Schedule } from "../src/components/Schedule.js";
 import { TaskList } from "../src/components/TaskList.js";
 import { useEvents } from "../src/hooks/useEvents.js";
+import { STILL_MS } from "../src/hooks/useSteadyOrder.js";
 import { useToday } from "../src/hooks/useToday.js";
 import type { DecryptedEvent } from "../src/lib/events.js";
 import type { Session } from "../src/lib/session.js";
@@ -29,7 +30,7 @@ afterEach(() => {
 
 describe("the task list", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date(2027, 2, 10, 12) });
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"], now: new Date(2027, 2, 10, 12) });
   });
   const abc = [event("a", at(9)), event("b", at(10)), event("c", at(11))];
 
@@ -61,6 +62,9 @@ describe("the task list", () => {
   });
 
   it("is one Tab stop, with the arrow keys, Home and End inside", async () => {
+    // userEvent waits with setTimeout.
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 10, 12) });
     const user = userEvent.setup({ advanceTimers: () => {} });
     const onOpen = vi.fn();
     render(
@@ -95,6 +99,9 @@ describe("the task list", () => {
     const { rerender } = render(<List events={abc} />);
     act(() => row("b").focus());
     rerender(<List events={[abc[0]!, event("b", at(23)), abc[2]!, event("d", at(1))]} />);
+    // Nothing moves while it is used.
+    expect(titles()).toEqual(["Event d", "Event a", "Event b", "Event c"]);
+    act(() => void vi.advanceTimersByTime(STILL_MS));
     expect(titles()).toEqual(["Event d", "Event a", "Event c", "Event b"]);
     expect(row("b")).toHaveFocus();
     // A whole series that moves gets other occurrences.
@@ -108,6 +115,43 @@ describe("the task list", () => {
     rerender(<List events={[]} />);
     expect(screen.getByRole("region", { name: /^Today/ })).toHaveFocus();
     expect(screen.getByText("Nothing on today.")).toBeVisible();
+  });
+
+  it("keeps its order for a mouse or a finger that is on it, until they go elsewhere", () => {
+    const { rerender } = render(
+      <>
+        <List events={abc} />
+        <button>after</button>
+      </>
+    );
+    const draw = (hour: number) =>
+      rerender(
+        <>
+          <List events={[event("a", at(hour)), abc[1]!, abc[2]!]} />
+          <button>after</button>
+        </>
+      );
+    const rows = document.querySelector(".task-list-rows")!;
+    fireEvent.pointerMove(rows, { pointerType: "mouse" });
+    draw(23);
+    expect(titles()).toEqual(["Event a", "Event b", "Event c"]);
+    fireEvent.pointerLeave(rows, { pointerType: "mouse" });
+    expect(titles()).toEqual(["Event b", "Event c", "Event a"]);
+
+    // A finger leaves each time it is lifted.
+    fireEvent.scroll(rows);
+    draw(9);
+    fireEvent.pointerLeave(rows, { pointerType: "touch" });
+    expect(titles()).toEqual(["Event b", "Event c", "Event a"]);
+    act(() => void vi.advanceTimersByTime(STILL_MS));
+    expect(titles()).toEqual(["Event a", "Event b", "Event c"]);
+
+    act(() => row("b").focus());
+    draw(23);
+    expect(titles()).toEqual(["Event a", "Event b", "Event c"]);
+    act(() => screen.getByText("after").focus());
+    expect(titles()).toEqual(["Event b", "Event c", "Event a"]);
+    expect(screen.getByText("after")).toHaveFocus();
   });
 
   it("names an item without a title, or with a blank one", () => {

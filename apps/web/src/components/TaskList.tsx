@@ -1,9 +1,11 @@
 import { flushSync } from "react-dom";
 import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { VIEW_ONLY } from "../lib/checkoffs.js";
-import { deadlineText } from "../lib/deadline.js";
+import { useSteadyOrder } from "../hooks/useSteadyOrder.js";
+import { isSoon, nearSteps, nearText, type Near } from "../lib/deadline.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
-import { countText, doneKey, rowsIn, rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
+import { countLevel, countText, doneKey, rowsIn, rowTimes, type Day, type DoneRow, type ListRow } from "../lib/taskList.js";
+import type { OpenRow } from "../lib/taskOrder.js";
 
 export interface TaskListHandle {
   /** Focuses the row last used, or what is nearest to it now. */
@@ -16,9 +18,9 @@ export interface TaskListHandle {
 interface TaskListProps {
   ref?: Ref<TaskListHandle>;
   day: Day;
-  /** What is on in `day`. */
-  tasks: TaskRow[];
-  goals: GoalRow[];
+  /** What is on in `day`, and goals that are due soon, in order. */
+  tasks: OpenRow[];
+  goals: OpenRow[];
   /** The person's tags, in the order they are shown in. */
   tags?: TagDefinition[];
   /** The ids of each item's tags. */
@@ -80,8 +82,8 @@ function nearestRow(rows: ListRow[], at: At, checked: boolean): number {
 export function TaskList({
   ref,
   day,
-  tasks,
-  goals,
+  tasks: nextTasks,
+  goals: nextGoals,
   tags = NONE,
   tagsOf,
   done = [],
@@ -95,6 +97,7 @@ export function TaskList({
   onArrange,
   children,
 }: TaskListProps) {
+  const { tasks, goals, handlers } = useSteadyOrder(nextTasks, nextGoals);
   const headingId = useId();
   const helpId = useId();
   const goalsId = useId();
@@ -223,7 +226,8 @@ export function TaskList({
       time={timeText(row)}
       which={several.has(row.eventId) && row.kind !== "goal" && row.start ? startOf(row.start) : null}
       // What is done is no longer due.
-      due={row.deadline && row.kind !== "done" ? deadlineText(row.deadline) : null}
+      due={row.kind !== "done" ? dueOf(row) : null}
+      within={folded.has(row.eventId) ? mostUrgentIn(row) : null}
       tags={tags.filter((tag) => tagsOf?.get(row.eventId)?.includes(tag.id)).map((tag) => tag.name)}
       tabbable={index === stop}
       onFocus={setCurrent}
@@ -254,7 +258,7 @@ export function TaskList({
       </h2>
       {rows.length > 1 && (
         <p id={helpId} className="visually-hidden">
-          Use the up and down arrow keys to move through the list.
+          The most urgent come first. Use the up and down arrow keys to move through the list.
         </p>
       )}
       {tasks.length === 0 && (
@@ -266,7 +270,7 @@ export function TaskList({
         {VIEW_ONLY}
       </span>
       {rows.length + done.length > 0 && (
-        <div className="task-list-rows" onKeyDown={handleKeyDown}>
+        <div className="task-list-rows" onKeyDown={handleKeyDown} {...handlers}>
           {/* The role is said again because Safari drops it from a list
               without bullets. */}
           {tasks.length > 0 && (
@@ -313,6 +317,39 @@ export function TaskList({
   );
 }
 
+interface Due {
+  text: string;
+  near: Near;
+}
+
+const dueOf = ({ deadline, near = "later" }: ListRow): Due | null =>
+  deadline === undefined ? null : { text: nearText(deadline, near), near };
+
+/** What is due first of what is folded away in a row, if that is soon and
+ * nearer than the row itself: it is why the row is where it is. */
+function mostUrgentIn(row: ListRow): Due | null {
+  const step = ({ near }: ListRow) => (near ? nearSteps.indexOf(near) : 0);
+  const inside = rowsIn(row.children ?? []);
+  const first = inside.reduce<ListRow>((most, other) => (step(other) > step(most) ? other : most), row);
+  const due = dueOf(first);
+  return first === row || !due || !isSoon(due.near) ? null : { ...due, text: `${nameOf(first)}: ${due.text}` };
+}
+
+/** When something is due. What is overdue has a symbol, and says so. */
+function DueText({ due }: { due: Due }) {
+  return (
+    <span className={`task-list-due near-${due.near}`}>
+      <span className="visually-hidden">, </span>
+      {due.near === "overdue" && (
+        <svg className="overdue-mark" viewBox="0 0 12 12" aria-hidden="true">
+          <path fillRule="evenodd" d="M6 .5 11.8 11.2H.2ZM5.3 4.2V8h1.4V4.2ZM5.3 8.8v1.4h1.4V8.8Z" />
+        </svg>
+      )}
+      {due.text}
+    </span>
+  );
+}
+
 const nameOf = (row: ListRow) => (row.title?.trim() ? row.title : "Untitled event");
 
 interface RowProps {
@@ -330,7 +367,9 @@ interface RowProps {
   /** Which one it is, when there are several. */
   which: string | null;
   /** By when, for what has a deadline. */
-  due: string | null;
+  due: Due | null;
+  /** The same of something in it that is folded away. */
+  within: Due | null;
   /** The names of its tags. */
   tags: string[];
   tabbable: boolean;
@@ -345,13 +384,13 @@ const occurrenceOf = (row: ListRow) => (row.kind === "goal" ? undefined : row.re
 const countOf = (row: ListRow) => (row.kind === "task" ? row.count : undefined);
 
 const Row = memo(
-  function Row({ row, level, inside, folded, onFold, onArrange, index, time, which, due, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+  function Row({ row, level, inside, folded, onFold, onArrange, index, time, which, due, within, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
     const name = nameOf(row);
     const done = row.kind === "done";
     const count = row.kind === "task" && row.count ? countText(row.count) : null;
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
     return (
-      <div className={`task-list-row${done ? " task-list-row-done" : ""}`}>
+      <div className={`task-list-row${done ? " task-list-row-done" : ""}${due ? ` row-${due.near}` : ""}`}>
           <label className="task-list-check">
             <input
               type="checkbox"
@@ -386,11 +425,19 @@ const Row = memo(
             </span>
           )}
           <span className="task-list-title">
+            {row.important && (
+              <>
+                <span className="visually-hidden">Important: </span>
+                <span aria-hidden="true" className="important-star">
+                  &#9733;
+                </span>
+              </>
+            )}
             {name}
             {count && (
               <>
-                <span aria-hidden="true" className="task-list-count">
-                  {" "}
+                {" "}
+                <span aria-hidden="true" className={`task-list-count missed-${countLevel(countOf(row))}`}>
                   {count.short}
                 </span>
                 <span className="visually-hidden">, {count.words}</span>
@@ -403,12 +450,8 @@ const Row = memo(
               under {row.under.title.trim() || "Untitled event"}
             </span>
           )}
-          {due !== null && (
-            <span className="task-list-due">
-              <span className="visually-hidden">, </span>
-              {due}
-            </span>
-          )}
+          {due && <DueText due={due} />}
+          {within && <DueText due={within} />}
           {tags.length > 0 && (
             <span className="task-list-tags">
               <span className="visually-hidden">, {tags.length === 1 ? "tag" : "tags"}: </span>
@@ -472,7 +515,10 @@ const Row = memo(
     a.time === b.time &&
     a.which === b.which &&
     countOf(a.row) === countOf(b.row) &&
-    a.due === b.due &&
+    a.due?.text === b.due?.text &&
+    a.due?.near === b.due?.near &&
+    a.within?.text === b.within?.text &&
+    a.row.important === b.row.important &&
     a.tags.join("\n") === b.tags.join("\n") &&
     a.tabbable === b.tabbable &&
     // The callbacks differ every time, but do the same for the same occurrence.

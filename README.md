@@ -34,10 +34,11 @@ planner in one, private without making a fuss about it. See
   priority. In vertical layouts, names that don't all fit become a list that
   moves the timeline with it, and columns for the time, day, month and year
   open from the right edge.
-- **Today's list** — what is on today, in time order, beside the timeline
-  or above it on a phone.
+- **Today's list** — what is on today, the most urgent first, beside the
+  timeline or above it on a phone. It stays still while you use it.
 - **Deadlines** — a day, or a day and a time. Something with only a
-  deadline is on the timeline when it is due.
+  deadline is on the timeline when it is due. In the list it rises and
+  stands out more as that nears.
 - **Tags** — *work*, *life*, *birthdays* and your own, as many per item as
   you like. Only you see them, unless you share an item's tags with everyone
   who has it. Show or hide each in one tap.

@@ -431,7 +431,8 @@ describe("what wasn't done on earlier days", () => {
     const breakfast = list().getByRole("button", { name: /^(?!Arrange ).*Breakfast/ });
     expect(breakfast).toHaveAccessibleName(/Breakfast\s*, 3 not done$/);
     expect(breakfast).toHaveTextContent("Breakfast ×3");
-    expect(titles()).toEqual(["Post", "Breakfast", "Dentist"]);
+    // What was missed most is first.
+    expect(titles()).toEqual(["Breakfast", "Post", "Dentist"]);
     fireEvent.click(box("Breakfast"));
     expect(titles()).toEqual(["Post", "Dentist"]);
     fireEvent.click(list().getByRole("button", { name: "Undo: Breakfast" }));

@@ -355,7 +355,7 @@ device, so removing them would lose them.
   components that only decide what to show.
 - The timeline is the main view, with a list of today's items beside it
   (`TaskList`). What is on the list is worked out on the client
-  (`lib/taskList.ts`), like everything else about when events happen.
+  (`lib/taskList.ts`, and `lib/taskOrder.ts` for the order), like everything else about when events happen.
   Every event action -- edit, repeat,
   skip/restore or move one occurrence, share, delete, or remove a view-only event
   from your own schedule -- is reachable from the event's edit panel.

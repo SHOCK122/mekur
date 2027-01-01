@@ -3,7 +3,7 @@ import { expectAccessible, expectSignedIn, register, signIn, timelineItem, usern
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const goal = (page: Page, title: string) =>
-  list(page).getByRole("list", { name: "Goals" }).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
+  list(page).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
 const form = (page: Page) => page.getByRole("form", { name: "New event" });
 const announcer = (page: Page) => page.getByTestId("timeline-announcer");
 
@@ -48,19 +48,19 @@ test("a deadline: set, moved, undone and removed, by keyboard and by dragging", 
   await page.getByRole("button", { name: "Zoom out" }).click();
   await expect(page.locator(".timeline-scale")).toHaveText("3 days");
 
-  const [today, tomorrow] = [await dayFrom(page, 0), await dayFrom(page, 1)];
+  const today = await dayFrom(page, 0);
   await add(page, "Send Sam a card", today.value);
   const due = timelineItem(page, "Due: Send Sam a card");
   await expect(due).toBeVisible();
-  await expect(goal(page, "Send Sam a card")).toContainText(today.text);
+  await expect(goal(page, "Send Sam a card")).toContainText("by today");
   await expectAccessible(page, "a deadline");
 
   await due.press("ArrowRight");
   await expect(announcer(page)).toContainText(/^Send Sam a card is now due /);
   await expect(due).toBeFocused();
-  await expect(goal(page, "Send Sam a card")).toContainText(tomorrow.text);
+  await expect(goal(page, "Send Sam a card")).toContainText("by tomorrow");
   await page.keyboard.press("Control+z");
-  await expect(goal(page, "Send Sam a card")).toContainText(today.text);
+  await expect(goal(page, "Send Sam a card")).toContainText("by today");
 
   // A drag of a day. The keys may have moved the view.
   await page.getByRole("button", { name: "Now", exact: true }).click();
@@ -72,6 +72,7 @@ test("a deadline: set, moved, undone and removed, by keyboard and by dragging", 
   await page.mouse.move(box.x + box.width / 2 - width / 2, box.y + box.height / 2, { steps: 8 });
   await page.mouse.up();
   const yesterday = await dayFrom(page, -1);
+  await expect(goal(page, "Send Sam a card")).toContainText(/Overdue: .*/);
   await expect(goal(page, "Send Sam a card")).toContainText(yesterday.text);
 
   // Overdue, it is still there after a reload, and without a time.

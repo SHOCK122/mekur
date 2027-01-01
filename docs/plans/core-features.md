@@ -97,7 +97,8 @@ drop what is wrong without losing the item.
 
 | Part | File | From |
 |---|---|---|
-| What is on today's list, and in what order | `lib/taskList.ts` | #130, then #131, #135, #136, #142 |
+| What is on today's list | `lib/taskList.ts` | #130, then #131, #135, #142 |
+| In what order it is | `lib/taskOrder.ts` | #136, #142 |
 | Drawing the list | `components/TaskList.tsx` | #130 |
 | Deadlines: when due, how near, overdue | `lib/deadline.ts` | #132, #146 |
 | Done, undone, dismissed | `lib/checkoffs.ts` | #133, #134, #145, #152, #154 |

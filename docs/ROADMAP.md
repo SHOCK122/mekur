@@ -1075,8 +1075,8 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         - It looks back only as far as the last one that was done, and stops
           at 99.
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
-      time order. (Ordering by urgency is #136; the floating version comes
-      later.)
+      time order, and since #136 the most urgent first. (The floating version
+      comes later.)
       - What is on it (`lib/taskList.ts`, pure, with the day as input) is
         separate from drawing it (`TaskList.tsx`). A row is one occurrence.
         Its identity stays the same when it moves, and focus stays with it.
@@ -1113,8 +1113,22 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - An item that gets a repeat loses its deadline, and the form says so.
         Deadlines on repeating items, and marks for items that also have a
         start, are #146.
-- [ ] **Rising deadlines**: an item rises and grows more visible as its
+- [x] **Rising deadlines** (#136): an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
+      - The list is in order of: overdue, how near the deadline is, important,
+        how often it was missed, and time. These are steps compared one after
+        the other (`lib/taskOrder.ts`), not points added up, so that the order
+        can be explained in a sentence.
+      - Near is this week, tomorrow, today and overdue. From the day before, a
+        goal is with today's. So is something with a start on another day.
+      - Of what is overdue, the latest comes first, so that old things don't
+        bury it. What this person can only view doesn't rise once it is
+        overdue: they couldn't clear it.
+      - An item is as near as the nearest under it. What is under it keeps its
+        own order. If that is folded away, the item's row says what is due.
+      - Nothing moves while someone uses the list: until they go elsewhere, or
+        for a minute after they last did something (`useSteadyOrder`).
+      - A missed count stands out more at 2, 3 and 5.
 - [ ] **Tags**, several per item, user-created, defaults *work*, *life*
       and *birthdays*; show or hide a tag in one tap.
       - [x] Making, giving, renaming and deleting them (#138). They are the
