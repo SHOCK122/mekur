@@ -1031,7 +1031,21 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
           look done, so that it is never said by colour alone.
         - Repeats by the hour or minute remember the latest 200, besides those
           of the last 30 days.
-      - [ ] Missed counts (#135).
+      - [x] What isn't done stays (#135, `lib/missed.ts`): something from an
+        earlier day is in the list until it is checked off.
+        - What repeats has one row, with a count that includes today's:
+          "Breakfast ×3". One check clears it. Without an occurrence today,
+          the last one stays. Each time of day counts by itself. By the hour
+          or minute, only today's count, in one row for those up to now.
+        - Skipped ones don't count, moved ones where they are now. A changed
+          repeat counts from that moment.
+        - Past events with a start and an end aren't listed: one line says
+          how many there are, until #145.
+        - Nothing from before the account first used this counts: the first
+          device writes that day into the keyring. Nor does what this person
+          can only view, since they couldn't clear it.
+        - It looks back only as far as the last one that was done, and stops
+          at 99.
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
       time order. (Ordering by urgency is #136; the floating version comes
       later.)

@@ -3,7 +3,7 @@ import { memo, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, use
 import { VIEW_ONLY } from "../lib/checkoffs.js";
 import { deadlineText } from "../lib/deadline.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
-import { doneKey, rowsIn, rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
+import { countText, doneKey, rowsIn, rowTimes, type Day, type DoneRow, type GoalRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 
 export interface TaskListHandle {
   /** Focuses the row last used, or what is nearest to it now. */
@@ -27,6 +27,8 @@ interface TaskListProps {
   done?: DoneRow[];
   /** Whether something that was on in `day` is among those. */
   doneToday?: boolean;
+  /** How many events from earlier days aren't done, which aren't listed. */
+  pastEvents?: number;
   /** Whether something on today is hidden by its tags. */
   hiddenToday?: boolean;
   /** Checks a row off, or undoes that. Also called when the person may not,
@@ -84,6 +86,7 @@ export function TaskList({
   tagsOf,
   done = [],
   doneToday = false,
+  pastEvents = 0,
   hiddenToday = false,
   onOpen,
   onCheck = () => {},
@@ -187,7 +190,7 @@ export function TaskList({
     return twice;
   }, [tasks, done]);
   const timeText = (row: ListRow): string | null => {
-    if (row.kind === "task") return timeOf(row);
+    if (row.kind === "task") return row.carried ? dateOf(row.start) : timeOf(row);
     if (row.kind === "goal" || !row.start) return null;
     return row.start >= day.start && row.start < day.end ? startOf(row.start) : dateOf(row.start);
   };
@@ -300,6 +303,11 @@ export function TaskList({
           )}
         </div>
       )}
+      {pastEvents > 0 && (
+        <p className="task-list-past">
+          {pastEvents} past {pastEvents === 1 ? "event" : "events"} not done
+        </p>
+      )}
       {children}
     </section>
   );
@@ -334,10 +342,13 @@ interface RowProps {
 
 const occurrenceOf = (row: ListRow) => (row.kind === "goal" ? undefined : row.recurrenceId?.getTime());
 
+const countOf = (row: ListRow) => (row.kind === "task" ? row.count : undefined);
+
 const Row = memo(
   function Row({ row, level, inside, folded, onFold, onArrange, index, time, which, due, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
     const name = nameOf(row);
     const done = row.kind === "done";
+    const count = row.kind === "task" && row.count ? countText(row.count) : null;
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
     return (
       <div className={`task-list-row${done ? " task-list-row-done" : ""}`}>
@@ -374,7 +385,18 @@ const Row = memo(
               <span className="visually-hidden">, </span>
             </span>
           )}
-          <span className="task-list-title">{name}</span>
+          <span className="task-list-title">
+            {name}
+            {count && (
+              <>
+                <span aria-hidden="true" className="task-list-count">
+                  {" "}
+                  {count.short}
+                </span>
+                <span className="visually-hidden">, {count.words}</span>
+              </>
+            )}
+          </span>
           {row.under && (
             <span className={row.under.direct ? "visually-hidden" : "task-list-due"}>
               <span className="visually-hidden">, {level > 1 && `level ${level}, `}</span>
@@ -449,6 +471,7 @@ const Row = memo(
     a.row.under?.direct === b.row.under?.direct &&
     a.time === b.time &&
     a.which === b.which &&
+    countOf(a.row) === countOf(b.row) &&
     a.due === b.due &&
     a.tags.join("\n") === b.tags.join("\n") &&
     a.tabbable === b.tabbable &&

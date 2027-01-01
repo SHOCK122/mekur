@@ -16,6 +16,9 @@ test("an ended session says so, and signing in again brings the events back", as
   await page.getByRole("button", { name: "Add event" }).click();
   await expect(timelineItem(page, "Lunch")).toBeVisible();
 
+  // The keyring is saved once more, with the day this account began.
+  await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.endsWith(":carry")));
+
   // A token the server refuses, as it does one that is 30 days old.
   await page.evaluate(() => {
     const key = "schedule-app:session";

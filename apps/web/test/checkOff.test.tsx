@@ -302,7 +302,8 @@ describe("checking off something that repeats", () => {
     fireEvent.click(doneToggle()!);
     expect(doneList().getByRole("button", { name: /Breakfast/ })).toHaveTextContent(/8:00/);
     await nextDay();
-    expect(titles()).toEqual(["Breakfast"]);
+    // Yesterday's Dentist wasn't done.
+    expect(titles()).toEqual(["Dentist", "Breakfast"]);
     expect(box("Breakfast")).not.toBeChecked();
     expect(doneToggle()).toBeNull();
   });
@@ -414,5 +415,107 @@ describe("checking off something that repeats", () => {
     for (const key of Object.keys(localStorage)) if (/checkoff/i.test(key)) localStorage.removeItem(key);
     render(<Harness />);
     await waitFor(() => expect(doneToggle()).toHaveTextContent("Done (1)"));
+  });
+});
+
+describe("what wasn't done on earlier days", () => {
+  const daily: EventContent["recurrence"] = { freq: "DAILY", interval: 1, tzid: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  /** Since when it is carried along, as another device set it. */
+  const since = (day: number) =>
+    server.elsewhere((contents) => ({ ...contents, entries: [...contents.entries, { itemKind: "carry", eventId: "carry", from: at(0, day) }] }));
+
+  it("stays on the list, with a count in signs and in words", async () => {
+    since(1);
+    await open(task("Dentist", 14), { title: "Post", startTime: at(9, 8) }, { title: "Breakfast", startTime: at(8, 8), recurrence: daily });
+    expect(await waitFor(() => row("Post"))).toHaveAccessibleName(/(Mar 8|8 Mar) ?, ?Post$/);
+    const breakfast = list().getByRole("button", { name: /^(?!Arrange ).*Breakfast/ });
+    expect(breakfast).toHaveAccessibleName(/Breakfast\s*, 3 not done$/);
+    expect(breakfast).toHaveTextContent("Breakfast ×3");
+    expect(titles()).toEqual(["Post", "Breakfast", "Dentist"]);
+    fireEvent.click(box("Breakfast"));
+    expect(titles()).toEqual(["Post", "Dentist"]);
+    fireEvent.click(list().getByRole("button", { name: "Undo: Breakfast" }));
+    expect(list().getByRole("button", { name: /3 not done$/ })).toHaveFocus();
+    fireEvent.click(box("Post"));
+    fireEvent.click(list().getByRole("button", { name: "Undo: Post" }));
+    expect(row("Post")).toHaveFocus();
+  });
+
+  it("the last one of a repeat can be checked off and undone too", async () => {
+    since(1);
+    await open({ title: "Bins", startTime: at(9, 1), recurrence: { ...daily, freq: "WEEKLY" } }, task("Dentist", 14));
+    fireEvent.click(await waitFor(() => box("Bins")));
+    expect(titles()).toEqual(["Dentist"]);
+    fireEvent.click(list().getByRole("button", { name: "Undo: Bins" }));
+    expect(list().getByRole("button", { name: /Bins\s*, 2 not done$/ })).toHaveFocus();
+  });
+
+  it("says how many past events there are", async () => {
+    since(1);
+    await open({ title: "Party", startTime: at(9, 8), endTime: at(10, 8) });
+    expect(await waitFor(() => list().getByText("1 past event not done"))).toBeInTheDocument();
+    expect(titles()).toEqual([]);
+  });
+
+  it("begins with the day the account first has something, once", async () => {
+    const { unmount } = await open({ title: "Old", startTime: at(9, 8) }, task("Pills", 8));
+    const entry = () => server.contents<any>().entries.filter((e: any) => e.itemKind === "carry");
+    await waitFor(() => expect(entry()).toEqual([{ itemKind: "carry", eventId: "carry", from: at(0) }]));
+    expect(titles()).toEqual(["Pills"]);
+    unmount();
+    // The next day, also offline, and on a device that has no copy.
+    vi.setSystemTime(new Date(2027, 2, 11, 12));
+    online = false;
+    const next = render(<Harness />);
+    await waitFor(() => expect(titles()).toEqual(["Pills"]));
+    next.unmount();
+    online = true;
+    localStorage.clear();
+    saveSession(session);
+    clearKeyringCache();
+    render(<Harness />);
+    await waitFor(() => expect(titles()).toEqual(["Pills"]));
+    expect(entry()).toHaveLength(1);
+  });
+
+  it("on a new device, nothing looks missed before the check-offs are there", async () => {
+    since(1);
+    const first = await open({ title: "Breakfast", startTime: at(8, 5), recurrence: daily });
+    fireEvent.click(await waitFor(() => box("Breakfast")));
+    await waitFor(() => expect(waitingChanges(session)).toEqual([]));
+    first.unmount();
+    localStorage.clear();
+    saveSession(session);
+    clearKeyringCache();
+    vi.setSystemTime(new Date(2027, 2, 11, 12));
+    // The file comes last.
+    const file = server.contents<any>().entries.find((e: any) => e.itemKind === "checkoffs").file.eventId;
+    const answer = server.fetch;
+    server.fetch = async (url, init) => {
+      if (`${url} ${init?.body}`.includes(file)) await new Promise((resolve) => setTimeout(resolve, 150));
+      return answer(url, init);
+    };
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => {
+      for (const { textContent } of document.querySelectorAll(".task-list-title")) seen.add(textContent!);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    render(<Harness />);
+    await waitFor(() => expect(localStorage.getItem(`schedule-app:event-cache:${session.userId}:carry`)).toBeTruthy());
+    await waitFor(() => expect(row("Breakfast")).toBeInTheDocument());
+    observer.disconnect();
+    expect([...seen].filter((text) => text.includes("×"))).toEqual([]);
+  });
+
+  it("something added with an earlier start wasn't missed", async () => {
+    since(1);
+    await open(task("Dentist", 14));
+    const form = within(screen.getByRole("form", { name: "New event" }));
+    fireEvent.change(form.getByLabelText("Event title"), { target: { value: "Vitamins" } });
+    fireEvent.change(form.getByLabelText("Start time"), { target: { value: "2027-03-05T08:00" } });
+    fireEvent.click(form.getByRole("button", { name: /repeat/i }));
+    fireEvent.click(form.getByRole("button", { name: /^Add/ }));
+    await waitFor(() => expect(row("Vitamins")).toBeInTheDocument());
+    expect(row("Vitamins")).not.toHaveTextContent("×");
   });
 });
