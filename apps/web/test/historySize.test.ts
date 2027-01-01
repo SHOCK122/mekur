@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { RecurrenceRule } from "@schedule-app/shared";
 import { occurrenceKey } from "../src/lib/occurrenceKeys.js";
+import { changeId } from "../src/lib/stateFile.js";
 import { expandOccurrences } from "../src/lib/recurrence.js";
 import { applyChanges, emptyFile, fileSize, fold, MAX_FILE_BYTES, MAX_LISTED, stateIn, type Change } from "../src/lib/stateFile.js";
 
@@ -17,7 +18,7 @@ function after(days: number, recurrence: RecurrenceRule, step = 40) {
     // expandOccurrences returns at most 500.
     const some = expandOccurrences(event, new Date(START + from * DAY), new Date(START + Math.min(days, from + step) * DAY - 1));
     const changes = some.map(({ recurrenceId }): Change => ({
-      id: `phone123.${String(n++).padStart(11, "0")}`,
+      id: changeId("phone123", { time: recurrenceId.getTime(), count: 0 }, n++ % 65_536),
       item: "00000000-0000-4000-a000-000000000001",
       occurrence: occurrenceKey(event, recurrenceId),
       person: "me",
@@ -47,9 +48,9 @@ it("ten years of an item fit in one file, also at 12 times a day", () => {
   const once = after(3650, daily());
   const twelve = after(3650, daily(Array.from({ length: 11 }, (_, i) => `${String(i + 8).padStart(2, "0")}:00`)));
   if (process.env.SIZES) console.log({ once: [once.size, once.history], twelve: [twelve.size, twelve.history] });
-  // A year is 92 bytes, or 124 as text, for each time of day.
-  expect(once.history).toBeLessThan(10 * 140 + 300);
-  expect(twelve.history).toBeLessThan(12 * (10 * 140 + 60) + 300);
+  // A year is 46 bytes, or 64 as text, for each time of day.
+  expect(once.history).toBeLessThan(10 * 75 + 250);
+  expect(twelve.history).toBeLessThan(12 * (10 * 75 + 90) + 150);
   expect(twelve.size).toBeLessThan(MAX_FILE_BYTES);
   for (const day of [0, 1500, 3640]) {
     expect(once.done(day)).toEqual(["done"]);
@@ -59,8 +60,8 @@ it("ten years of an item fit in one file, also at 12 times a day", () => {
 
 it("a repeat by the hour keeps the latest ones, in a list", () => {
   const { file, history, done } = after(60, { freq: "HOURLY", interval: 1 }, 15);
-  expect([...file.sections.values()][0]!.list).toHaveLength(MAX_LISTED);
-  expect(history).toBeLessThan(10_000);
+  expect([...file.rows.values()].map((row) => row.times.size)).toEqual([MAX_LISTED]);
+  expect(history).toBeLessThan(2_500);
   expect(done(59)).toEqual(Array(24).fill("done"));
   expect(done(3)).toEqual(Array(24).fill("none"));
 });

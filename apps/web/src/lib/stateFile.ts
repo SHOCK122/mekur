@@ -10,8 +10,13 @@
  * goes first.
  *
  * Decrypted content isn't trusted, and newer versions add to it. What can't
- * be used is skipped, and kept when the file is saved.
+ * be used is skipped. Fields and parts that aren't known are kept when the
+ * file is saved. A change to what is inside a packed text needs a new FORMAT.
  */
+
+import { randomBytes, shortHash, toBase64 } from "@schedule-app/crypto";
+import { fromText, Packer, toText, Unpacker } from "./stateFilePack.js";
+import { readV1 } from "./stateFileV1.js";
 
 export type CheckState = "none" | "done" | "dismissed";
 
@@ -19,13 +24,14 @@ export type CheckState = "none" | "done" | "dismissed";
 export const ME = "me";
 
 export interface Change {
-  /** Unique, so that a change applied twice counts once. One that starts
-   * with its device and a dot takes less room. */
+  /** Unique, so that a change applied twice counts once. One from `changeId`
+   * takes the least room. */
   id: string;
   item: string;
   /** Which occurrence. "" for an item without a repeat. An occurrence on a
-   * day is `dayKey(...)`, which takes the least room. Anything else is kept
-   * in a list. */
+   * day is `dayKey(...)`, and one of a repeat by the hour or minute
+   * `timeKey(...)`. Anything else, such as an entry of a list, is known by a
+   * fingerprint, like an item without a repeat. */
   occurrence: string;
   /** Whose state it is, and who changed it. */
   person: string;
@@ -40,31 +46,40 @@ export type Stamp = Pick<Change, "time" | "count">;
 
 type Fields = Record<string, unknown>;
 
-/** Days of one year in 2 bits each, for one person and time of day. */
-interface Track {
-  raw: Fields;
-  person: string;
-  name: string;
-  years: Map<number, Uint8Array>;
-}
-interface ListItem {
-  raw: Fields;
-  person: string;
-  occurrence: string;
-  code: number;
-}
-interface LogEntry {
-  raw: Fields;
-  change: Change;
-}
-interface Section {
-  raw: Fields;
+/** One repeat of an item, for one person. Each of its times of day is another
+ * one. `track` tells them apart. */
+interface Series {
   item: string;
-  tracks: Track[];
-  list: ListItem[];
-  log: LogEntry[];
-  /** What couldn't be read, by field. */
-  odd: { tracks: unknown[]; list: unknown[]; log: unknown[] };
+  track: string;
+  person: string;
+}
+interface Row extends Series {
+  raw: Fields;
+  /** The code of each day of a year (see CODES). */
+  years: Map<number, Uint8Array>;
+  /** The same for a repeat by the hour or minute, by `timeKey`'s index. The
+   * newest is last. */
+  times: Map<number, number>;
+}
+/** Items without a repeat and entries of lists, by their fingerprint. */
+interface Group {
+  raw: Fields;
+  /** In which they were last changed. Null for those from before that was
+   * kept, which count as the oldest. */
+  year: number | null;
+  codes: Map<string, number>;
+}
+/** What a state belongs to. */
+interface Place {
+  /** Unique in this file. Without a series it is the fingerprint. */
+  key: string;
+  series: Series | null;
+  /** Of a series: the day, counted from 1970, or `timeKey`'s index. */
+  at: number;
+}
+/** A change, as the file holds it. */
+interface Entry extends Pick<Change, "id" | "by" | "state" | "time" | "count" | "device"> {
+  place: Place;
 }
 
 /** Where older history went: another item, read only when it is needed. */
@@ -87,23 +102,37 @@ export interface StateFile {
   /** The time of the newest change that is only in the history now. A change
    * from before it is late: nothing tells what it came after. */
   foldedUntil: number;
-  sections: Map<string, Section>;
+  /** Part of every fingerprint. The same for as long as the file exists. */
+  salt: string;
+  rows: Map<string, Row>;
+  /** The oldest first. */
+  once: Group[];
+  log: Map<string, Entry>;
+  /** The last change in the log for each place. */
+  latest: Map<string, Entry>;
   archives: Archive[];
-  odd: { sections: unknown[]; archives: unknown[] };
+  /** What couldn't be read, by field. */
+  odd: { repeats: unknown[]; once: unknown[]; archives: unknown[] };
 }
 
-const FORMAT = 1;
+const FORMAT = 2;
 /** How long changes stay in the log, with the time they were made. */
 export const LOG_MS = 30 * 24 * 3_600_000;
 export const MAX_LOG = 1000;
-/** Most occurrences of one item that are kept in a list, for each person. The
- * oldest go: of a repeat by the hour, last month says little. */
+/** Most occurrences that are kept of a repeat by the hour or minute, for each
+ * person. The oldest go: last month says little. */
 export const MAX_LISTED = 200;
 /** Most bytes of JSON: an item holds 128 KB of base64, encryption included. */
 export const MAX_FILE_BYTES = 96 * 1024 - 64;
 /** Old history moves on until the file is this small, so that it doesn't
  * have to with every save. */
 const ROOMY_BYTES = 64 * 1024;
+
+const DAY_MS = 86_400_000;
+/** Bytes of a fingerprint. Two of 5,000 are the same about once in 20
+ * million files. */
+const PRINT_BYTES = 6;
+const SALT_BYTES = 9;
 
 /** The file was written by a version with another format. Saving it from
  * here could lose what that version put in it. */
@@ -114,12 +143,64 @@ export class NewerFileError extends Error {
   }
 }
 
+// --- Which occurrence ------------------------------------------------------
+
+/**
+ * The occurrence on a local day, `YYYY-MM-DD`. `track` tells apart what can
+ * happen more than once a day, such as "09:00". Its place in the file follows
+ * from the date alone, so nothing has to walk the series from its start.
+ */
+export function dayKey(date: string, track: string): string {
+  return `${date}@${track}`;
+}
+
+/** An occurrence of a repeat by the hour or minute. */
+export function timeKey(era: number, index: number): string {
+  return `${era}~${index.toString(36)}`;
+}
+
+/** Of a track of `timeKey`. */
+const isByTime = (track: string) => /^\d+~$/.test(track);
+/** So that the difference of two is still exact. */
+const MAX_AT = 2 ** 52;
+
+const dateOf = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+const dayOf = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
+/** The year of a day, and which day of it. */
+function inYear(day: number): { year: number; index: number } {
+  const year = new Date(day * DAY_MS).getUTCFullYear();
+  return { year, index: day - dayOf(`${String(year).padStart(4, "0")}-01-01`) };
+}
+
+function parseOccurrence(occurrence: string): { track: string; at: number } | null {
+  const day = /^(\d{4}-\d\d-\d\d)@(.+)$/s.exec(occurrence);
+  if (day && !isByTime(day[2]!)) {
+    const at = dayOf(day[1]!);
+    // "2027-02-30" is another day, or none.
+    return Number.isNaN(at) || dateOf(at) !== day[1] ? null : { track: day[2]!, at };
+  }
+  const time = /^(\d+~)(-?[0-9a-z]+)$/.exec(occurrence);
+  const at = time ? parseInt(time[2]!, 36) : NaN;
+  return Math.abs(at) < MAX_AT && at.toString(36) === time![2] ? { track: time![1]!, at } : null;
+}
+const occurrenceAt = (track: string, at: number) => (isByTime(track) ? track + at.toString(36) : dayKey(dateOf(at), track));
+
+function placeIn({ salt }: StateFile, item: string, occurrence: string, person: string): Place {
+  const key = JSON.stringify([item, occurrence, person]);
+  const found = parseOccurrence(occurrence);
+  if (!found) return { key: shortHash(salt, key, PRINT_BYTES), series: null, at: 0 };
+  return { key, series: { item, track: found.track, person }, at: found.at };
+}
+
 // --- Reading and writing ---------------------------------------------------
 
 const isObject = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "" && value.length <= 200;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const isTime = (value: unknown): value is number => isCount(value) && value < MAX_AT;
+const isState = (value: unknown): value is CheckState => value === "none" || value === "done" || value === "dismissed";
+const isSalt = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9+/]{12}$/.test(value);
 /** `items` as `read` makes them, and those it can't read. */
 function sort<T>(items: unknown, read: (item: Fields) => T | null): [T[], unknown[]] {
   const good: T[] = [];
@@ -131,122 +212,102 @@ function sort<T>(items: unknown, read: (item: Fields) => T | null): [T[], unknow
   }
   return [good, odd];
 }
-/** A person, who is left out when it is the file's owner. */
-const readPerson = (value: unknown): string | null => (value === undefined ? ME : isText(value) ? value : null);
-const writePerson = (person: string) => (person === ME ? undefined : person);
+const orNothing = (items: unknown[]) => (items.length > 0 ? items : undefined);
 
-/** 2 bits. 3 is "not done, whatever the older file says", and otherwise the
- * same as 0. */
+/** 3 is "not done, whatever the older file says", and otherwise the same as
+ * 0. */
 const CODES: Record<CheckState, number> = { none: 0, done: 1, dismissed: 2 };
 const NOT_DONE_ANY_MORE = 3;
 const stateOfCode = (code: number): CheckState => (code === 1 ? "done" : code === 2 ? "dismissed" : "none");
 const isCode = (value: unknown): value is number => value === 1 || value === 2 || value === 3;
+/** The fields for each code. The last two are rare. */
+const FIELDS = [["done", 1], ["dismissed", 2], ["undone", 3]] as const;
+const isField = (name: string) => FIELDS.some(([field]) => field === name);
 
-const YEAR_BYTES = 92;
-function readBits(value: unknown): Uint8Array | null {
-  if (typeof value !== "string" || value.length > 128) return null;
-  try {
-    const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
-    if (bytes.length > YEAR_BYTES) return null;
-    const year = new Uint8Array(YEAR_BYTES);
-    year.set(bytes);
-    return year;
-  } catch {
-    return null;
+const DAYS = 366;
+/** A bit for each day, as text. */
+function writeDays(codes: Uint8Array, code: number): string | undefined {
+  const bits = new Uint8Array(Math.ceil(DAYS / 8));
+  let end = 0;
+  codes.forEach((one, day) => {
+    if (one !== code) return;
+    bits[day >> 3]! |= 1 << (day & 7);
+    end = (day >> 3) + 1;
+  });
+  return end === 0 ? undefined : toText(bits.subarray(0, end));
+}
+function readDays(value: unknown): Uint8Array | null {
+  const bits = typeof value === "string" && value.length <= 64 ? fromText(value) : null;
+  return bits && bits.length <= Math.ceil(DAYS / 8) ? bits : null;
+}
+const isYearOfDays = (year: string, value: unknown) => /^\d{4}$/.test(year) && readDays(value) !== null;
+
+const rowKey = ({ item, track, person }: Series) => JSON.stringify([item, track, person]);
+
+function readRow(raw: Fields): Row | null {
+  const { item, track, person = ME, times } = raw;
+  if (![item, track, person].every(isText) || !(times === undefined || typeof times === "string")) return null;
+  const row = { raw, item, track, person, years: new Map(), times: new Map() } as Row;
+  for (const [field, code] of FIELDS) {
+    const years = raw[field];
+    if (years === undefined) continue;
+    if (!isObject(years)) return null;
+    for (const [year, value] of Object.entries(years)) {
+      if (!isYearOfDays(year, value)) continue;
+      const bits = readDays(value)!;
+      const codes = yearIn(row, Number(year));
+      for (let day = 0; day < Math.min(DAYS, bits.length * 8); day++) if (bits[day >> 3]! & (1 << (day & 7))) codes[day] = code;
+    }
   }
-}
-/** Without the empty end, or undefined when nothing is left. */
-function writeBits(bits: Uint8Array): string | undefined {
-  let end = bits.length;
-  while (end > 0 && bits[end - 1] === 0) end--;
-  return end === 0 ? undefined : btoa(String.fromCharCode(...bits.subarray(0, end)));
-}
-
-function readTrack(raw: Fields): Track | null {
-  const person = readPerson(raw.p);
-  if (person === null || !isText(raw.t) || !isObject(raw.y)) return null;
-  const years = new Map<number, Uint8Array>();
-  for (const [year, value] of Object.entries(raw.y)) {
-    const bits = /^\d{4}$/.test(year) ? readBits(value) : null;
-    if (bits) years.set(Number(year), bits);
+  for (const text of times ? times.split(" ") : []) {
+    const [at, code = "1"] = text.split(":") as [string, string?];
+    const found = parseOccurrence(`0~${at}`);
+    if (found && isCode(Number(code))) row.times.set(found.at, Number(code));
   }
-  return { raw, person, name: raw.t, years };
+  return row;
 }
-function writeTrack({ raw, person, name, years }: Track): Fields | null {
-  // Years that couldn't be read stay as they are.
-  const y: Fields = {};
-  for (const [year, value] of Object.entries(raw.y ?? {})) {
-    if (!/^\d{4}$/.test(year) || !readBits(value)) y[year] = value;
+function yearIn(row: Row, year: number): Uint8Array {
+  let codes = row.years.get(year);
+  if (!codes) row.years.set(year, (codes = new Uint8Array(DAYS)));
+  return codes;
+}
+function writeRow({ raw, item, track, person, years, times }: Row): Fields {
+  const written: Fields = { ...raw, item, track, person: person === ME ? undefined : person };
+  for (const [field, code] of FIELDS) {
+    // Years that couldn't be read stay as they are.
+    const all = Object.entries((raw[field] as Fields | undefined) ?? {}).filter(([year, value]) => !isYearOfDays(year, value));
+    for (const [year, codes] of years) {
+      const text = writeDays(codes, code);
+      if (text) all.push([String(year).padStart(4, "0"), text]);
+    }
+    written[field] = all.length > 0 ? Object.fromEntries(all) : undefined;
   }
-  for (const [year, bits] of years) {
-    const value = writeBits(bits);
-    if (value) y[year] = value;
+  written.times = [...times].map(([at, code]) => at.toString(36) + (code === 1 ? "" : `:${code}`)).join(" ") || undefined;
+  return written;
+}
+/** Nothing would be lost without it. */
+const isEmptyRow = (row: Row) =>
+  Object.entries(writeRow(row)).every(([field, value]) => value === undefined || ["item", "track", "person"].includes(field));
+
+/** Characters of a fingerprint. 6 bytes need no padding, so a text can be
+ * cut and sorted as it is. */
+const PRINT_LENGTH = (PRINT_BYTES / 3) * 4;
+function readGroup(raw: Fields): Group | null {
+  const { year } = raw;
+  if (!(year === undefined || isCount(year))) return null;
+  const codes = new Map<string, number>();
+  for (const [field, code] of FIELDS) {
+    const prints = raw[field] ?? "";
+    if (typeof prints !== "string" || prints.length % PRINT_LENGTH !== 0 || !/^[A-Za-z0-9+/]*$/.test(prints)) return null;
+    for (let i = 0; i < prints.length; i += PRINT_LENGTH) codes.set(prints.slice(i, i + PRINT_LENGTH), code);
   }
-  return Object.keys(y).length > 0 ? { ...raw, p: writePerson(person), t: name, y } : null;
+  return { raw, year: year ?? null, codes };
 }
-
-function readListItem(raw: Fields): ListItem | null {
-  const person = readPerson(raw.p);
-  const occurrence = raw.o ?? "";
-  if (person === null || !(occurrence === "" || isText(occurrence)) || !isCode(raw.s)) return null;
-  return { raw, person, occurrence, code: raw.s };
-}
-
-function readLogEntry(item: string, raw: Fields): LogEntry | null {
-  const person = readPerson(raw.p);
-  const by = readPerson(raw.b);
-  const occurrence = raw.o ?? "";
-  const count = raw.n ?? 0;
-  const state = raw.s === 0 || raw.s === 1 || raw.s === 2 ? stateOfCode(raw.s) : null;
-  if (person === null || by === null || state === null || !(occurrence === "" || isText(occurrence))) return null;
-  if (!isText(raw.i) || !isCount(raw.t) || !isCount(count)) return null;
-  const device = raw.d ?? raw.i.split(".")[0];
-  if (!isText(device)) return null;
-  return { raw, change: { id: raw.i, item, occurrence, person, by, state, time: raw.t, count, device } };
-}
-function writeLogEntry({ raw, change }: LogEntry): Fields {
-  return {
-    ...raw,
-    i: change.id,
-    p: writePerson(change.person),
-    b: writePerson(change.by),
-    o: change.occurrence || undefined,
-    s: CODES[change.state],
-    t: change.time,
-    n: change.count || undefined,
-    d: change.id.startsWith(`${change.device}.`) ? undefined : change.device,
-  };
-}
-
-/** A change as it was kept on a device, or null when it can't be used. */
-export function readChange(raw: unknown): Change | null {
-  if (!isObject(raw)) return null;
-  const { id, item, occurrence, person, by, state, time, count, device } = raw;
-  if (![id, item, person, by, device].every(isText) || !(occurrence === "" || isText(occurrence))) return null;
-  if (!(state === "none" || state === "done" || state === "dismissed") || !isCount(time) || !isCount(count)) return null;
-  return { id, item, occurrence, person, by, state, time, count, device } as Change;
-}
-
-function readSection(raw: Fields): Section | null {
-  const { item } = raw;
-  if (!isText(item)) return null;
-  const [tracks, oddTracks] = sort(raw.tracks, readTrack);
-  const [list, oddList] = sort(raw.list, readListItem);
-  const [log, oddLog] = sort(raw.log, (entry) => readLogEntry(item, entry));
-  return { raw, item, tracks, list, log, odd: { tracks: oddTracks, list: oddList, log: oddLog } };
-}
-const orNothing = (items: unknown[]) => (items.length > 0 ? items : undefined);
-function writeSection({ raw, item, tracks, list, log, odd }: Section): Fields {
-  return {
-    ...raw,
-    item,
-    tracks: orNothing([...tracks.map(writeTrack).filter((track) => track !== null), ...odd.tracks]),
-    list: orNothing([
-      ...list.map((l) => ({ ...l.raw, p: writePerson(l.person), o: l.occurrence || undefined, s: l.code })),
-      ...odd.list,
-    ]),
-    log: orNothing([...log.map(writeLogEntry), ...odd.log]),
-  };
+function writeGroup({ raw, year, codes }: Group): Fields {
+  const all = [...codes].sort(([a], [b]) => (a < b ? -1 : 1));
+  // Sorted, so that their order says nothing about when.
+  const prints = (code: number) => all.filter(([, one]) => one === code).map(([print]) => print).join("") || undefined;
+  return { ...raw, year: year ?? undefined, ...Object.fromEntries(FIELDS.map(([field, code]) => [field, prints(code)])) };
 }
 
 function readArchive(raw: Fields): Archive | null {
@@ -255,17 +316,152 @@ function readArchive(raw: Fields): Archive | null {
   return { ...raw, eventId, viewToken, editToken, eventKey, years, lists: lists === true } as Archive;
 }
 
-export function emptyFile(): StateFile {
+/** A change as it was kept on a device, or null when it can't be used. */
+export function readChange(raw: unknown): Change | null {
+  if (!isObject(raw)) return null;
+  const { id, item, occurrence, person, by, state, time, count, device } = raw;
+  if (![id, item, person, by, device].every(isText) || !(occurrence === "" || isText(occurrence))) return null;
+  if (!isState(state) || !isTime(time) || !isCount(count)) return null;
+  return { id, item, occurrence, person, by, state, time, count, device } as Change;
+}
+
+/**
+ * The id of a change. The device and the time already tell most changes
+ * apart. `tab` is a random number that each tab picks, below 65,536, for two
+ * that change something in the same millisecond.
+ */
+export function changeId(device: string, { time, count }: Stamp, tab: number): string {
+  return [device, time.toString(36), count.toString(36), tab.toString(36)].join(".");
+}
+function parseId(id: string, device: string): (Stamp & { tab: number }) | null {
+  if (!id.startsWith(`${device}.`)) return null;
+  const [time, count, tab] = id.slice(device.length + 1).split(".").map((part) => parseInt(part, 36)) as [number, number, number];
+  if (!isTime(time) || !isCount(count) || !isCount(tab) || tab > 0xffff) return null;
+  return changeId(device, { time, count }, tab) === id ? { time, count, tab } : null;
+}
+
+// What follows in an entry of the log, besides what each one has.
+const HAS_OFFSET = 1;
+const HAS_COUNT = 2;
+/** Its clock was wrong: the time and count that it was made with. */
+const WAS_CORRECTED = 4;
+/** From the first format. */
+const HAS_OWN_ID = 8;
+/** Changed by someone else than the file's owner. */
+const HAS_BY = 16;
+
+/**
+ * The log, sorted by time. For each change: its state and which repeat; what
+ * follows and which device; the ms since the one before; its tab. That is
+ * about 8 bytes. What doesn't repeat has its fingerprint.
+ */
+function writeLog(file: StateFile, rows: readonly Row[]): { log?: string; devices?: string[]; people?: string[] } {
+  if (file.log.size === 0) return {};
+  const places = new Map(rows.map((row, i) => [rowKey(row), i + 1]));
+  const devices = new Map<string, number>();
+  const people = new Map<string, number>();
+  const numberOf = (known: Map<string, number>, name: string) => {
+    if (!known.has(name)) known.set(name, known.size);
+    return known.get(name)!;
+  };
+  const pack = new Packer();
+  let last = 0;
+  for (const { id, place, by, state, time, count, device } of [...file.log.values()].sort(compare)) {
+    const { series, at } = place;
+    const offset = series ? at - (isByTime(series.track) ? time : Math.floor(time / DAY_MS)) : 0;
+    const made = parseId(id, device);
+    const corrected = made !== null && (made.time !== time || made.count !== count);
+    const flags =
+      (offset === 0 ? 0 : HAS_OFFSET) |
+      (count === 0 ? 0 : HAS_COUNT) |
+      (corrected ? WAS_CORRECTED : 0) |
+      (made ? 0 : HAS_OWN_ID) |
+      (by === ME ? 0 : HAS_BY);
+    pack.number(CODES[state] + 4 * (series ? places.get(rowKey(series))! : 0));
+    pack.number(flags + 32 * numberOf(devices, device));
+    pack.number(time - last);
+    last = time;
+    if (offset !== 0) pack.signed(offset);
+    if (count !== 0) pack.number(count);
+    if (corrected) {
+      pack.signed(made.time - time);
+      pack.number(made.count);
+    }
+    if (made) pack.raw([made.tab >> 8, made.tab & 255]);
+    else {
+      const short = id.startsWith(`${device}.`);
+      pack.number(short ? 1 : 0);
+      pack.text(short ? id.slice(device.length + 1) : id);
+    }
+    if (by !== ME) pack.number(numberOf(people, by));
+    if (!series) pack.raw(fromText(place.key)!);
+  }
+  return { log: pack.toString(), devices: [...devices.keys()], people: people.size > 0 ? [...people.keys()] : undefined };
+}
+
+/** What comes after damage is skipped. `rows` are in the order of the file,
+ * with null for one that can't be read. */
+function readLog(file: StateFile, rows: readonly (Row | null)[]): void {
+  const { log, devices, people } = file.raw;
+  const names = (list: unknown) => (Array.isArray(list) ? list : []);
+  const pack = new Unpacker(fromText(log) ?? new Uint8Array());
+  let time = 0;
+  try {
+    while (!pack.done) {
+      const first = pack.number();
+      const second = pack.number();
+      const has = (flag: number) => (second & flag) !== 0;
+      const device: unknown = names(devices)[Math.floor(second / 32)];
+      time += pack.number();
+      if (!isTime(time)) return;
+      const offset = has(HAS_OFFSET) ? pack.signed() : 0;
+      const count = has(HAS_COUNT) ? pack.number() : 0;
+      const made = has(WAS_CORRECTED) ? { time: time + pack.signed(), count: pack.number() } : { time, count };
+      let id: string;
+      if (has(HAS_OWN_ID)) id = (pack.number() === 1 ? `${String(device)}.` : "") + pack.text();
+      else {
+        const [high, low] = pack.raw(2) as unknown as [number, number];
+        id = changeId(String(device), made, high * 256 + low);
+      }
+      const by: unknown = has(HAS_BY) ? names(people)[pack.number()] : ME;
+      const row = first < 4 ? null : rows[Math.floor(first / 4) - 1];
+      const print = first < 4 ? toText(pack.raw(PRINT_BYTES)) : "";
+      const state = first % 4 === 3 ? null : stateOfCode(first % 4);
+      if (!isText(device) || !isText(by) || state === null || row === undefined || (first >= 4 && !row)) continue;
+      const place = row ? placeOfRow(row, time, offset) : { key: print, series: null, at: 0 };
+      if (place) put(file, { id, place, by, state, time, count, device });
+    }
+  } catch {
+    // Cut off, or not a log.
+  }
+}
+function placeOfRow({ item, track, person }: Row, time: number, offset: number): Place | null {
+  const at = (isByTime(track) ? time : Math.floor(time / DAY_MS)) + offset;
+  const limit = isByTime(track) ? MAX_AT : dayOf("9999-12-31") + 1;
+  if (!(at < limit && at >= (isByTime(track) ? -MAX_AT : dayOf("0000-01-01")))) return null;
+  return { key: JSON.stringify([item, occurrenceAt(track, at), person]), series: { item, track, person }, at };
+}
+
+/** `salt` is for a file that has none yet. Two that are compared need the
+ * same one. */
+export function emptyFile(salt = toBase64(randomBytes(SALT_BYTES))): StateFile {
   return {
     raw: {},
     revision: 0,
     clock: 0,
     foldedUntil: -1,
-    sections: new Map(),
+    salt,
+    rows: new Map(),
+    once: [],
+    log: new Map(),
+    latest: new Map(),
     archives: [],
-    odd: { sections: [], archives: [] },
+    odd: { repeats: [], once: [], archives: [] },
   };
 }
+
+/** A salt that every device makes the same way from the file's own key. */
+export const saltFrom = (eventKey: string) => shortHash("", `check-offs:${eventKey}`, SALT_BYTES);
 
 /**
  * The file as it was decrypted. `savedAt` is when the server stored this
@@ -274,53 +470,95 @@ export function emptyFile(): StateFile {
  * device that reads this version does the same, and a change made after
  * seeing it always wins.
  */
-export function readFile(contents: unknown, savedAt: number): StateFile {
-  const file = emptyFile();
+export function readFile(contents: unknown, savedAt: number, salt?: string): StateFile {
+  const file = emptyFile(salt);
   if (!isObject(contents)) return file;
   if (typeof contents.v === "number" && contents.v > FORMAT) throw new NewerFileError();
-  file.raw = contents;
+  const { sections: _, ...known } = contents;
+  const isOld = contents.v !== FORMAT;
+  file.raw = isOld ? known : contents;
   file.revision = isCount(contents.revision) ? contents.revision : 0;
   // Never back, in case the server's own clock is wrong for a while.
-  file.clock = Math.max(isCount(contents.clock) ? contents.clock : 0, savedAt);
+  file.clock = Math.max(isTime(contents.clock) ? contents.clock : 0, savedAt);
+  file.foldedUntil = isTime(contents.foldedUntil) ? contents.foldedUntil : -1;
   [file.archives, file.odd.archives] = sort(contents.archives, readArchive);
-  file.foldedUntil = isCount(contents.foldedUntil) ? contents.foldedUntil : -1;
-  [, file.odd.sections] = sort(contents.sections, (raw) => {
-    const section = readSection(raw);
-    // A second one for the same item isn't used, but it is kept.
-    if (!section || file.sections.has(section.item)) return null;
-    file.sections.set(section.item, section);
-    return section;
-  });
+  if (isOld) convert(file, contents);
+  else {
+    if (isSalt(contents.salt)) file.salt = contents.salt;
+    const rows = (Array.isArray(contents.repeats) ? contents.repeats : []).map((raw: unknown) => {
+      const row = isObject(raw) ? readRow(raw) : null;
+      // A second one for the same repeat isn't used, but it is kept.
+      if (!row || file.rows.has(rowKey(row))) {
+        file.odd.repeats.push(raw);
+        return null;
+      }
+      file.rows.set(rowKey(row), row);
+      return row;
+    });
+    [, file.odd.once] = sort(contents.once, (raw) => {
+      const group = readGroup(raw);
+      if (!group || file.once.some(({ year }) => year === group.year)) return null;
+      file.once.push(group);
+      return group;
+    });
+    sortGroups(file);
+    readLog(file, rows);
+  }
   capTimes(file);
   return file;
 }
 
+/** From the first format. */
+function convert(file: StateFile, contents: Fields): void {
+  const { years, listed, log } = readV1(contents, ME);
+  for (const { item, person, track, year, codes } of years) {
+    if (!isText(item) || !isText(person) || !isText(track)) continue;
+    // What comes after the last day of the year means nothing.
+    const days = inYear(dayOf(`${String(year).padStart(4, "0")}-12-31`)).index + 1;
+    yearIn(rowIn(file, { item, track, person }), year).set(codes.subarray(0, days));
+  }
+  for (const { item, person, occurrence, code } of listed) {
+    if (!isText(item) || !isText(person) || !isCode(code) || !(occurrence === "" || isText(occurrence))) continue;
+    setHistory(file, placeIn(file, item, occurrence, person), code, null);
+  }
+  for (const entry of log) {
+    const change = readChange(entry);
+    if (change) put(file, entryFor(file, change));
+  }
+}
+
 function capTimes(file: StateFile): void {
   const { clock } = file;
-  const early: LogEntry[] = [];
+  const early: Entry[] = [];
   let count = -1;
   file.foldedUntil = Math.min(file.foldedUntil, clock);
-  for (const section of file.sections.values()) {
-    for (const entry of section.log) {
-      if (entry.change.time > clock) early.push(entry);
-      else if (entry.change.time === clock) count = Math.max(count, entry.change.count);
-    }
+  for (const entry of file.log.values()) {
+    if (entry.time > clock) early.push(entry);
+    else if (entry.time === clock) count = Math.max(count, entry.count);
   }
-  // They keep their order among each other.
-  early.sort((a, b) => compare(a.change, b.change));
-  for (const entry of early) entry.change = { ...entry.change, time: clock, count: ++count };
+  // They keep their order among each other, and stay later than the rest.
+  for (const entry of early.sort(compare)) Object.assign(entry, { time: clock, count: ++count });
 }
 
 /** What to encrypt. */
 export function writeFile(file: StateFile): Fields {
+  const logged = new Set([...file.log.values()].map(({ place }) => place.series && rowKey(place.series)));
+  const rows = [...file.rows.values()].filter((row) => logged.has(rowKey(row)) || !isEmptyRow(row));
   return {
     ...file.raw,
     v: FORMAT,
     revision: file.revision,
     clock: file.clock,
     foldedUntil: file.foldedUntil < 0 ? undefined : file.foldedUntil,
+    salt: file.salt,
     archives: orNothing([...file.archives, ...file.odd.archives]),
-    sections: [...[...file.sections.values()].map(writeSection), ...file.odd.sections],
+    // The log counts on their order.
+    repeats: orNothing([...rows.map(writeRow), ...file.odd.repeats]),
+    once: orNothing([...file.once.filter((group) => !isEmptyGroup(group)).map(writeGroup), ...file.odd.once]),
+    devices: undefined,
+    people: undefined,
+    log: undefined,
+    ...writeLog(file, rows),
   };
 }
 
@@ -328,31 +566,10 @@ export function fileSize(file: StateFile): number {
   return new TextEncoder().encode(JSON.stringify(writeFile(file))).length;
 }
 
-// --- Days ------------------------------------------------------------------
-
-/**
- * The occurrence on a local day, `YYYY-MM-DD`. `track` tells apart what can
- * happen more than once a day, such as "09:00". Its place in the file follows
- * from the date alone, so nothing has to walk the series from its start.
- */
-export function dayKey(date: string, track: string): string {
-  return `${date}@${track}`;
-}
-
-function parseDay(occurrence: string): { year: number; day: number; track: string } | null {
-  const match = /^(\d{4})-(\d\d)-(\d\d)@(.+)$/s.exec(occurrence);
-  if (!match) return null;
-  const date = new Date(`${occurrence.slice(0, 10)}T00:00:00Z`);
-  // "2027-02-30" is another day, or none.
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== occurrence.slice(0, 10)) return null;
-  const start = new Date(`${match[1]}-01-01T00:00:00Z`);
-  return { year: Number(match[1]), day: (date.getTime() - start.getTime()) / 86_400_000, track: match[4]! };
-}
-
 // --- State -----------------------------------------------------------------
 
 /** Later changes come after earlier ones, the same way on every device. */
-function compare(a: Change, b: Change): number {
+function compare(a: Omit<Entry, "place">, b: Omit<Entry, "place">): number {
   const text = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
   return a.time - b.time || a.count - b.count || text(a.device, b.device) || text(a.id, b.id);
 }
@@ -366,47 +583,66 @@ export function nextStamp(now: number, file: StateFile, waiting: readonly Stamp[
   };
   // Later than what was folded: a change from that very moment is late.
   see({ time: file.foldedUntil + 1, count: 0 });
-  for (const { log } of file.sections.values()) {
-    for (const { change } of log) see(change);
-  }
+  for (const entry of file.log.values()) see(entry);
   waiting.forEach(see);
   return now > last.time ? { time: now, count: 0 } : { time: last.time, count: last.count + 1 };
 }
 
-function historyCode(section: Section | undefined, person: string, occurrence: string): number {
-  const day = parseDay(occurrence);
-  if (!day) return section?.list.find((l) => l.person === person && l.occurrence === occurrence)?.code ?? 0;
-  const bits = section?.tracks.find((t) => t.person === person && t.name === day.track)?.years.get(day.year);
-  return bits ? (bits[day.day >> 2]! >> ((day.day & 3) * 2)) & 3 : 0;
+function historyCode(file: StateFile, { key, series, at }: Place): number {
+  if (!series) return file.once.find(({ codes }) => codes.has(key))?.codes.get(key) ?? 0;
+  const row = file.rows.get(rowKey(series));
+  if (isByTime(series.track)) return row?.times.get(at) ?? 0;
+  const { year, index } = inYear(at);
+  return row?.years.get(year)?.[index] ?? 0;
 }
 
-function setHistory(section: Section, person: string, occurrence: string, code: number): void {
-  const day = parseDay(occurrence);
-  if (!day) {
-    const old = section.list.find((l) => l.person === person && l.occurrence === occurrence);
-    // The newest is last, so that the oldest can move on first.
-    section.list = section.list.filter((l) => l !== old);
-    if (code !== 0) section.list.push({ raw: old?.raw ?? {}, person, occurrence, code });
-    const listed = section.list.filter((l) => l.person === person);
-    if (listed.length > MAX_LISTED) section.list.splice(section.list.indexOf(listed[0]!), 1);
+/** `year` is when it was changed, for what doesn't repeat. */
+function setHistory(file: StateFile, { key, series, at }: Place, code: number, year: number | null): void {
+  if (!series) {
+    for (const { codes } of file.once) codes.delete(key);
+    if (code !== 0) groupIn(file, year).codes.set(key, code);
     return;
   }
-  let track = section.tracks.find((t) => t.person === person && t.name === day.track);
-  if (!track) section.tracks.push((track = { raw: {}, person, name: day.track, years: new Map() }));
-  const bits = track.years.get(day.year) ?? new Uint8Array(YEAR_BYTES);
-  const shift = (day.day & 3) * 2;
-  bits[day.day >> 2] = (bits[day.day >> 2]! & ~(3 << shift)) | (code << shift);
-  track.years.set(day.year, bits);
+  const row = rowIn(file, series);
+  if (!isByTime(series.track)) {
+    const day = inYear(at);
+    yearIn(row, day.year)[day.index] = code;
+    return;
+  }
+  // The newest is last, so that the oldest goes first.
+  row.times.delete(at);
+  if (code !== 0) row.times.set(at, code);
+  if (row.times.size > MAX_LISTED) row.times.delete(row.times.keys().next().value!);
 }
 
-function covers({ years, lists }: Pick<Archive, "years" | "lists">, occurrence: string): boolean {
-  const day = parseDay(occurrence);
-  return day ? years.includes(day.year) : lists;
+function rowIn(file: StateFile, series: Series): Row {
+  const key = rowKey(series);
+  let row = file.rows.get(key);
+  if (!row) file.rows.set(key, (row = { raw: {}, ...series, years: new Map(), times: new Map() }));
+  return row;
 }
+function groupIn(file: StateFile, year: number | null): Group {
+  let group = file.once.find((one) => one.year === year);
+  if (!group) {
+    file.once.push((group = { raw: {}, year, codes: new Map() }));
+    sortGroups(file);
+  }
+  return group;
+}
+const sortGroups = (file: StateFile) => file.once.sort((a, b) => (a.year ?? -1) - (b.year ?? -1));
+const isEmptyGroup = ({ raw, codes }: Group) =>
+  codes.size === 0 && Object.keys(raw).every((field) => field === "year" || isField(field));
+
+function covers({ years, lists }: Pick<Archive, "years" | "lists">, where: Pick<Place, "at"> & { track?: string }): boolean {
+  return where.track === undefined || isByTime(where.track) ? lists : years.includes(inYear(where.at).year);
+}
+const coversPlace = (archive: Pick<Archive, "years" | "lists">, { series, at }: Place) => covers(archive, { track: series?.track, at });
 
 /** The older files that may have something about this occurrence. */
 export function archivesFor(file: StateFile, occurrence: string): Archive[] {
-  return file.archives.filter((archive) => covers(archive, occurrence));
+  if (file.archives.length === 0) return [];
+  const where = parseOccurrence(occurrence) ?? { at: 0 };
+  return file.archives.filter((archive) => covers(archive, where));
 }
 
 /** Someone's state for an occurrence. `older` are the files that
@@ -418,15 +654,12 @@ export function stateIn(
   person = ME,
   older: readonly StateFile[] = []
 ): CheckState {
-  const section = file.sections.get(item);
-  let latest: Change | undefined;
-  for (const { change } of section?.log ?? []) {
-    if (change.person !== person || change.occurrence !== occurrence) continue;
-    if (!latest || compare(change, latest) > 0) latest = change;
-  }
+  const place = placeIn(file, item, occurrence, person);
+  const latest = file.latest.get(place.key);
   if (latest) return latest.state;
-  for (const source of [section, ...older.map((f) => f.sections.get(item))]) {
-    const code = historyCode(source, person, occurrence);
+  for (const source of [file, ...older]) {
+    // Each has its own salt, though an older file mostly has this one's.
+    const code = historyCode(source, source.salt === file.salt ? place : placeIn(source, item, occurrence, person));
     if (code !== 0) return stateOfCode(code);
   }
   return "none";
@@ -434,25 +667,57 @@ export function stateIn(
 
 // --- Changing --------------------------------------------------------------
 
+function entryFor(file: StateFile, { item, occurrence, person, ...rest }: Change): Entry {
+  const { id, by, state, time, count, device } = rest;
+  return { id, place: placeIn(file, item, occurrence, person), by, state, time, count, device };
+}
+
+/** In the log. */
+function put(file: StateFile, entry: Entry): void {
+  if (file.log.has(entry.id)) return;
+  if (entry.place.series) rowIn(file, entry.place.series);
+  file.log.set(entry.id, entry);
+  const latest = file.latest.get(entry.place.key);
+  if (!latest || compare(entry, latest) > 0) file.latest.set(entry.place.key, entry);
+}
+
+function apply(file: StateFile, entry: Entry): void {
+  if (file.log.has(entry.id)) return;
+  if (entry.time > file.foldedUntil) put(file, entry);
+  else applyLate(file, entry);
+}
+
 /** Applies changes. In any order, and again, gives the same. */
 export function applyChanges(file: StateFile, changes: readonly Change[]): void {
-  for (const change of changes) {
-    const section = sectionIn(file, change.item);
-    if (section.log.some((entry) => entry.change.id === change.id)) continue;
-    if (change.time > file.foldedUntil) section.log.push({ raw: {}, change });
-    else applyLate(file, section, change);
-  }
+  for (const change of changes) apply(file, entryFor(file, change));
+}
+
+/** Applies what only `from`'s log has, and returns how many that were.
+ * Without `late`, only what this file could still have in its log. */
+export function applyLogOf(file: StateFile, from: StateFile, late: boolean): number {
+  const missing = [...from.log.values()].filter(
+    ({ id, time, place }) =>
+      !file.log.has(id) && (late || time > file.foldedUntil) && (place.series !== null || from.salt === file.salt)
+  );
+  for (const entry of missing) apply(file, { ...entry });
+  return missing.length;
+}
+
+/** The year of a moment, for `setHistory`. */
+function yearOf(time: number): number | null {
+  const year = new Date(time).getUTCFullYear();
+  return isCount(year) ? year : null;
 }
 
 /** The history doesn't say when, so nothing tells which came last. The
  * stronger state stays: done, then dismissed, then not done. A check-off is
  * never lost this way. */
-function applyLate(file: StateFile, section: Section, { person, occurrence, state }: Change): void {
-  const current = historyCode(section, person, occurrence);
+function applyLate(file: StateFile, { place, state, time }: Entry): void {
+  const current = historyCode(file, place);
   // An older file may say "done", which would have to stay.
-  const unknown = current === 0 && archivesFor(file, occurrence).length > 0;
+  const unknown = current === 0 && file.archives.some((archive) => coversPlace(archive, place));
   if (state === "done" || (state === "dismissed" && stateOfCode(current) !== "done" && !unknown)) {
-    setHistory(section, person, occurrence, CODES[state]);
+    setHistory(file, place, CODES[state], yearOf(time));
   }
 }
 
@@ -464,35 +729,19 @@ export function fold(file: StateFile, keep = MAX_LOG): void {
 
 /** `moved` is history that is about to be in an older file. */
 function foldBesides(file: StateFile, keep: number, moved?: Moved): void {
-  const all = [...file.sections.values()].flatMap((section) => section.log.map((entry) => ({ section, entry })));
-  all.sort((a, b) => compare(a.entry.change, b.entry.change));
+  const all = [...file.log.values()].sort(compare);
   const cut = file.clock - LOG_MS;
-  const folded = new Set<LogEntry>();
-  all.forEach(({ section, entry }, i) => {
-    const { person, occurrence, state, time } = entry.change;
+  const older = moved ? [...file.archives, moved] : file.archives;
+  all.forEach((entry, i) => {
+    const { id, place, state, time } = entry;
     if (time >= cut && i >= all.length - keep) return;
     // An older file may still say "done".
-    const over =
-      state === "none" && (archivesFor(file, occurrence).length > 0 || (moved !== undefined && covers(moved, occurrence)));
-    setHistory(section, person, occurrence, over ? NOT_DONE_ANY_MORE : CODES[state]);
+    const over = state === "none" && older.some((archive) => coversPlace(archive, place));
+    setHistory(file, place, over ? NOT_DONE_ANY_MORE : CODES[state], yearOf(time));
     file.foldedUntil = Math.max(file.foldedUntil, Math.min(time, file.clock));
-    folded.add(entry);
+    file.log.delete(id);
+    if (file.latest.get(place.key) === entry) file.latest.delete(place.key);
   });
-  if (folded.size === 0) return;
-  for (const section of file.sections.values()) section.log = section.log.filter((entry) => !folded.has(entry));
-  dropEmpty(file);
-}
-
-/** Without this, every item that was ever checked off would take room. */
-function dropEmpty(file: StateFile): void {
-  const known = ["item", "tracks", "list", "log"];
-  for (const section of file.sections.values()) {
-    const { raw, item, tracks, list, log, odd } = section;
-    section.tracks = tracks.filter((track) => writeTrack(track) !== null);
-    if ([section.tracks, list, log, ...Object.values(odd)].some((part) => part.length > 0)) continue;
-    if (Object.keys(raw).some((field) => !known.includes(field))) continue;
-    file.sections.delete(item);
-  }
 }
 
 // --- Making room -----------------------------------------------------------
@@ -509,21 +758,18 @@ export interface Moved {
  * if all of it does. The caller stores that elsewhere *before* it saves the
  * file, and adds where to `archives`.
  *
- * First the years before this one go, the oldest first, then the oldest
- * items that aren't kept by day. Only then is the log shortened, because a
- * short log makes more changes "late". This year goes last.
+ * First the years before this one go, the oldest first, then what isn't kept
+ * by day, also by year. Only then is the log shortened, because a short log
+ * makes more changes "late". This year's days go last.
  */
 export function makeRoom(file: StateFile, limit = MAX_FILE_BYTES, roomy = Math.min(ROOMY_BYTES, limit)): Moved | null {
   if (fileSize(file) <= limit) return null;
-  const moved: Moved = { file: emptyFile(), years: [], lists: false };
-  const enough = () => {
-    dropEmpty(file);
-    return fileSize(file) <= roomy;
-  };
+  const moved: Moved = { file: emptyFile(file.salt), years: [], lists: false };
+  const enough = () => fileSize(file) <= roomy;
   const thisYear = new Date(file.clock).getUTCFullYear();
 
   const moveYears = (which: (year: number) => boolean) => {
-    const years = new Set([...file.sections.values()].flatMap((s) => s.tracks.flatMap((t) => [...t.years.keys()])));
+    const years = new Set([...file.rows.values()].flatMap((row) => [...row.years.keys()]));
     for (const year of [...years].filter(which).sort((a, b) => a - b)) {
       if (enough()) return;
       moveYear(file, moved, year);
@@ -535,62 +781,54 @@ export function makeRoom(file: StateFile, limit = MAX_FILE_BYTES, roomy = Math.m
   if (!enough()) foldBesides(file, 0, moved);
   while (!enough() && moveLists(file, moved));
   moveYears(() => true);
-  dropEmpty(file);
 
   if (fileSize(file) > limit) throw new Error("Your check-offs don't fit any more, so they weren't saved.");
   return moved.years.length > 0 || moved.lists ? moved : null;
 }
 
-function sectionIn(file: StateFile, item: string): Section {
-  let section = file.sections.get(item);
-  if (!section) {
-    const odd = { tracks: [], list: [], log: [] };
-    section = { raw: {}, item, tracks: [], list: [], log: [], odd };
-    file.sections.set(item, section);
-  }
-  return section;
-}
-
 function moveYear(file: StateFile, moved: Moved, year: number): void {
-  for (const section of file.sections.values()) {
-    for (const track of section.tracks) {
-      const bits = track.years.get(year);
-      if (!bits) continue;
-      track.years.delete(year);
-      const { person, name } = track;
-      sectionIn(moved.file, section.item).tracks.push({ raw: {}, person, name, years: new Map([[year, bits]]) });
-    }
+  for (const row of file.rows.values()) {
+    const codes = row.years.get(year);
+    if (!codes) continue;
+    row.years.delete(year);
+    const { item, track, person } = row;
+    rowIn(moved.file, { item, track, person }).years.set(year, codes);
   }
   if (!moved.years.includes(year)) moved.years.push(year);
 }
 
-/** The older half of the lists. False when there are none. */
+/** The oldest year of what doesn't repeat, or after those the lists of
+ * repeats by the hour. False when there is nothing left. */
 function moveLists(file: StateFile, moved: Moved): boolean {
-  const sections = [...file.sections.values()].filter((s) => s.list.length > 0);
-  for (const section of sections.slice(0, Math.ceil(sections.length / 2))) {
-    sectionIn(moved.file, section.item).list.push(...section.list);
-    section.list = [];
+  const group = file.once.find(({ codes }) => codes.size > 0);
+  const listed = group ? [] : [...file.rows.values()].filter((row) => row.times.size > 0);
+  if (group) {
+    for (const [print, code] of group.codes) groupIn(moved.file, group.year).codes.set(print, code);
+    group.codes.clear();
   }
-  moved.lists ||= sections.length > 0;
-  return sections.length > 0;
+  for (const { item, track, person, times } of listed) {
+    for (const [at, code] of times) rowIn(moved.file, { item, track, person }).times.set(at, code);
+    times.clear();
+  }
+  const some = group !== undefined || listed.length > 0;
+  moved.lists ||= some;
+  return some;
 }
 
-/** Adds moved history to an older file. What was moved is newer. */
-export function addHistory(older: StateFile, moved: Moved): void {
-  for (const { item, tracks, list } of moved.file.sections.values()) {
-    const section = sectionIn(older, item);
-    for (const { person, occurrence, code } of list) setHistory(section, person, occurrence, code);
-    for (const { person, name, years } of tracks) {
-      for (const [year, bits] of years) {
-        for (let day = 0; day < YEAR_BYTES * 4; day++) {
-          const code = (bits[day >> 2]! >> ((day & 3) * 2)) & 3;
-          if (code === 0) continue;
-          const date = new Date(Date.UTC(year, 0, 1 + day)).toISOString().slice(0, 10);
-          // Bits after the last day of the year mean nothing.
-          if (!date.startsWith(`${year}-`)) continue;
-          setHistory(section, person, dayKey(date, name), code);
-        }
-      }
+/** Adds moved history to an older file. What was moved is newer. False, and
+ * nothing is added, if its fingerprints can't be compared. */
+export function addHistory(older: StateFile, moved: Moved): boolean {
+  if (older.salt !== moved.file.salt) return false;
+  for (const { item, track, person, years, times } of moved.file.rows.values()) {
+    const row = rowIn(older, { item, track, person });
+    for (const [year, codes] of years) {
+      const into = yearIn(row, year);
+      codes.forEach((code, day) => code !== 0 && (into[day] = code));
     }
+    for (const [at, code] of times) setHistory(older, { key: "", series: row, at }, code, null);
   }
+  for (const { year, codes } of moved.file.once) {
+    for (const [key, code] of codes) setHistory(older, { key, series: null, at: 0 }, code, year);
+  }
+  return true;
 }

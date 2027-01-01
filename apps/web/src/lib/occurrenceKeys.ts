@@ -12,7 +12,7 @@ import {
   type SeriesFields,
   type SeriesRule,
 } from "./recurrence.js";
-import { dayKey } from "./stateFile.js";
+import { dayKey, timeKey } from "./stateFile.js";
 
 /**
  * Under which name the check-off of one occurrence is kept
@@ -183,7 +183,7 @@ function keyIn(era: HistoryEra, series: SeriesRule[], occurrence: Date, current:
   return dayKey(date.toISOString().slice(0, 10), `${era.id}${name}`);
 }
 
-const listKey = (era: HistoryEra, index: number) => `${era.id}~${index.toString(36)}`;
+const listKey = (era: HistoryEra, index: number) => timeKey(era.id, index);
 
 /** What is counted apart: a series, or each of its times of day. Null for an
  * item that doesn't repeat. */

@@ -1005,6 +1005,9 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - [x] Signing out with changes still waiting: it saves them first, or
         asks (`SignOutDialog.tsx`). What was kept is saved after signing in
         again.
+      - [x] A smaller format (#253): a busy person's file takes 11 KB after a
+        year and 28 KB after five, instead of 60 and 150. Files in the first
+        format are converted on the next save.
 - [ ] **Checking off**, and **missed counts**: a missed repeating task
       doesn't replace today's copy; today's copy shows a count ("Breakfast
       ×3").

@@ -7,6 +7,8 @@ import { loadSession, type Session } from "./session.js";
 import {
   addHistory,
   applyChanges,
+  applyLogOf,
+  changeId,
   emptyFile,
   fileSize,
   fold,
@@ -17,10 +19,12 @@ import {
   nextStamp,
   readChange,
   readFile,
+  saltFrom,
   writeFile,
   type Archive,
   type Change,
   type CheckState,
+  type Stamp,
   type StateFile,
 } from "./stateFile.js";
 
@@ -80,6 +84,12 @@ export function waitingChanges(session: Session): Change[] {
   });
 }
 
+/** Tells changes made in two tabs in the same millisecond apart. */
+const TAB = crypto.getRandomValues(new Uint16Array(1))[0]!;
+/** The last one this tab gave out, for each account. What a person looks at
+ * may not have the last change yet when that has just been saved. */
+const lastStamps = new Map<string, Stamp>();
+
 /**
  * Records a change on this device. Throws if that fails, so call it before
  * showing the change. `file` is what the person was looking at.
@@ -90,9 +100,11 @@ export function addChange(
   what: { item: string; occurrence?: string; state: CheckState }
 ): Change {
   try {
-    const stamp = nextStamp(Date.now(), file, waitingChanges(session));
+    const last = lastStamps.get(session.userId);
+    const stamp = nextStamp(Date.now(), file, [...waitingChanges(session), ...(last ? [last] : [])]);
+    lastStamps.set(session.userId, stamp);
     const device = deviceName(session.userId);
-    const id = `${device}.${random(8)}`;
+    const id = changeId(device, stamp, TAB);
     const change: Change = { id, occurrence: "", ...what, person: ME, by: ME, ...stamp, device };
     localStorage.setItem(
       waitingKey(session.userId, id),
@@ -287,7 +299,7 @@ async function trySync(session: Session): Promise<Checkoffs | null> {
     return null;
   }
 
-  const { file, restored } = newest(stored, copy?.eventId === item.eventId ? copy : null);
+  const { file, restored } = newest(stored, copy?.eventId === item.eventId ? copy : null, saltFrom(item.eventKey));
   const waiting = waitingChanges(session);
   if (waiting.length === 0 && !restored) {
     keepCopy(userId, { eventId: item.eventId, savedAt: stored.savedAt, contents: stored.contents });
@@ -320,18 +332,16 @@ async function trySync(session: Session): Promise<Checkoffs | null> {
   return { file: readFile(JSON.parse(JSON.stringify(contents)), savedAt), restored };
 }
 
-const changesIn = (file: StateFile): Change[] =>
-  [...file.sections.values()].flatMap((section) => section.log.map((entry) => entry.change));
-
 /** The server's version, unless this device has seen a newer one: then its
- * own, with the changes that only the server's has. */
-function newest(stored: Stored, copy: Copy | null): Checkoffs {
-  const own = () => readFile(copy!.contents, copy!.savedAt);
+ * own, with the changes that only the server's has. `salt` is for one in the
+ * first format, so that the two can be compared. */
+function newest(stored: Stored, copy: Copy | null, salt: string): Checkoffs {
+  const own = () => readFile(copy!.contents, copy!.savedAt, salt);
   if (stored.contents === undefined) {
     if (!copy) throw new Error("Your check-offs can't be read, so nothing was changed.");
     return { file: own(), restored: true };
   }
-  const file = readFile(stored.contents, stored.savedAt);
+  const file = readFile(stored.contents, stored.savedAt, salt);
   if (!copy) return { file, restored: false };
   let mine: StateFile;
   try {
@@ -341,16 +351,13 @@ function newest(stored: Stored, copy: Copy | null): Checkoffs {
     return { file, restored: false };
   }
   if (mine.revision > file.revision) {
-    applyChanges(mine, changesIn(file));
+    applyLogOf(mine, file, true);
     return { file: mine, restored: true };
   }
   // Another device may have saved on top of the older version since, and
   // then the count says nothing. But a change stays in the log until it is
   // folded, so one that is in neither was lost.
-  const there = new Set(changesIn(file).map(({ id }) => id));
-  const lost = changesIn(mine).filter(({ id, time }) => time > file.foldedUntil && !there.has(id));
-  applyChanges(file, lost);
-  return { file, restored: lost.length > 0 };
+  return { file, restored: applyLogOf(file, mine, false) > 0 };
 }
 
 /**
@@ -362,18 +369,17 @@ function newest(stored: Stored, copy: Copy | null): Checkoffs {
 async function moveHistory(session: Session, file: StateFile): Promise<{ added: Archive; replaced?: Archive } | null> {
   const moved = makeRoom(file);
   if (!moved) return null;
-  let older = emptyFile();
+  let older = emptyFile(file.salt);
   let { years, lists } = moved;
   let replaced = file.archives.at(-1);
   if (replaced) {
     const last = await readItem(session, replaced);
     if (last?.contents === undefined) replaced = undefined;
     else {
-      older = readFile(last.contents, last.savedAt);
-      addHistory(older, moved);
-      if (fileSize(older) > MAX_FILE_BYTES) {
+      older = readFile(last.contents, last.savedAt, file.salt);
+      if (!addHistory(older, moved) || fileSize(older) > MAX_FILE_BYTES) {
         replaced = undefined;
-        older = emptyFile();
+        older = emptyFile(file.salt);
       } else {
         years = [...new Set([...replaced.years, ...years])];
         lists ||= replaced.lists;
