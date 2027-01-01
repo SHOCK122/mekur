@@ -38,6 +38,9 @@ const under = (title: string) => {
   const list = screen.queryByRole("list", { name: `Under ${title}` });
   return list ? within(list).getAllByRole("listitem").map((item) => item.querySelector(".task-list-title")!.textContent) : null;
 };
+/** Shows what is under these. */
+const unfold = (...titles: string[]) =>
+  titles.forEach((title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+ under ${title}$`), expanded: false })));
 const arrange = (title: string) => {
   fireEvent.click(goals().getByRole("button", { name: `Arrange ${title}` }));
   return within(screen.getByRole("dialog", { name: `Arrange ${title}` }));
@@ -71,10 +74,10 @@ describe("nesting", () => {
     await show();
     const today = () => within(screen.getByRole("list", { name: /^Today/ }));
     const wake = () => today().getByRole("button", { name: /^Wake/ });
-    expect(wake()).toHaveAccessibleName("Wake");
-    fireEvent.click(today().getByRole("button", { name: "2 under Wake" }));
     expect(wake()).toHaveAccessibleName(/^Wake ?, ?Pay: Overdue: .*2020$/);
     expect(wake().querySelector(".overdue-mark")).toBeInTheDocument();
+    unfold("Wake");
+    expect(wake()).toHaveAccessibleName("Wake");
     expect(goals().getByRole("button", { name: /^Eat/ })).toBeInTheDocument();
   });
 
@@ -87,6 +90,8 @@ describe("nesting", () => {
     await put("Stretch", "Morning");
     await put("Shower", "Morning");
     await show();
+    expect(under("Morning")).toBeNull();
+    unfold("Morning");
     expect(under("Morning")).toEqual(["Stretch", "Shower"]);
     const list = within(screen.getByRole("region", { name: /^Today/ }));
     fireEvent.click(list.getByRole("checkbox", { name: "Done: Stretch" }));
@@ -165,6 +170,7 @@ describe("nesting", () => {
     const chain = ["Wake", "Teeth", "Eat", "Four", "Five"];
     for (let i = 1; i < chain.length; i++) await put(chain[i]!, chain[i - 1]!);
     await show();
+    unfold("Wake", "Teeth", "Eat", "Four");
     const dialog = arrange("Five");
     expect(dialog.queryByLabelText("New goal under this")).toBeNull();
     expect(dialog.getByText(/at most 5 levels deep/)).toBeInTheDocument();
@@ -174,6 +180,7 @@ describe("nesting", () => {
     await put("Teeth", "Wake");
     await put("Eat", "Wake");
     await show();
+    unfold("Wake");
     expect(under("Wake")).toEqual(["Teeth", "Eat"]);
     const dialog = arrange("Eat");
     expect(dialog.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Teeth", "Eat"]);
@@ -188,24 +195,65 @@ describe("nesting", () => {
     await put("Teeth", "Wake");
     const view = await show();
     const toggle = () => goals().getByRole("button", { name: "1 under Wake" });
-    expect(toggle()).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(toggle());
-    expect(under("Wake")).toBeNull();
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle());
+    expect(under("Wake")).toEqual(["Teeth"]);
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
     expect(toggle()).toHaveFocus();
     view.unmount();
-    await show();
+    let again = await show();
+    expect(under("Wake")).toEqual(["Teeth"]);
+    fireEvent.click(toggle());
+    again.unmount();
+    again = await show();
     expect(under("Wake")).toBeNull();
     const dialog = arrange("Eat");
     fireEvent.change(dialog.getByLabelText("Put under"), { target: { value: ids.Wake } });
     fireEvent.click(dialog.getByRole("button", { name: "Put under" }));
     await waitFor(() => expect(under("Wake")).toEqual(["Teeth", "Eat"]));
+    // That wasn't asked for, so it isn't remembered.
+    again.unmount();
+    await show();
+    expect(under("Wake")).toBeNull();
+  });
+
+  it("marks what comes next near the top, in words, in the place of the one before it", async () => {
+    await put("Teeth", "Wake");
+    await put("Eat", "Wake");
+    for (const title of ["Aaa", "Bbb"]) await createEvent(session, { title, important: true });
+    await show();
+    const list = within(screen.getByRole("region", { name: /^Today/ }));
+    const titles = () => list.getAllByRole("listitem").map((item) => item.querySelector(".task-list-title")!.textContent);
+    const check = (title: string) => {
+      const box = list.getByRole("checkbox", { name: `Done: ${title}` });
+      box.focus();
+      fireEvent.click(box);
+    };
+    const star = (title: string) => `Important: ★${title}`;
+    expect(titles()).toEqual([star("Aaa"), star("Bbb"), "Wake"]);
+    check("Wake");
+    expect(titles()).toEqual(["Next: Teeth", star("Aaa"), star("Bbb"), "Eat"]);
+    expect(list.getByRole("button", { name: /^Next ?: ?Teeth ?, ?under Wake$/ })).toBeInTheDocument();
+    expect(list.getByText("“Wake” is done. Next: Teeth.")).toHaveAttribute("role", "status");
+    check("Teeth");
+    expect(titles()).toEqual(["Next: Eat", star("Aaa"), star("Bbb")]);
+    expect(list.getByText("“Teeth” is done. Next: Eat.")).toBeInTheDocument();
+    expect(list.getByRole("checkbox", { name: "Done: Eat" })).toHaveFocus();
+    fireEvent.click(list.getByRole("button", { name: "Undo: Teeth" }));
+    expect(list.getByRole("button", { name: /^Next ?: ?Teeth/ })).toHaveFocus();
+    expect(titles().filter((title) => title!.startsWith("Next"))).toEqual(["Next: Teeth"]);
+    // And the one they are under.
+    fireEvent.click(list.getByRole("button", { name: /^▸|Done \(1\)/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: "Done: Wake" }));
+    expect(list.queryByText("Next")).toBeNull();
+    expect(list.getByRole("button", { name: "2 under Wake" })).toBeInTheDocument();
   });
 
   it("the arrow keys go through what is inside, in the order of the page", async () => {
     await put("Eat", "Wake");
     await show();
     const seen = [];
+    unfold("Wake");
     fireEvent.focus(goals().getByRole("button", { name: "Wake" }));
     goals().getByRole("button", { name: "Wake" }).focus();
     for (let i = 0; i < 3; i++) {
@@ -218,6 +266,7 @@ describe("nesting", () => {
   it("is in the details too, and doesn't offer what can't be", async () => {
     await put("Teeth", "Wake");
     await show();
+    unfold("Wake");
     fireEvent.click(goals().getByRole("button", { name: "Wake" }));
     let panel = within(screen.getByRole("dialog", { name: "Edit Wake" }));
     fireEvent.click(panel.getByRole("button", { name: /^Put under another item/ }));

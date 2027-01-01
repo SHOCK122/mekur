@@ -1,5 +1,5 @@
 import type { DecryptedEvent } from "./events.js";
-import type { GoalRow, TaskRow } from "./taskList.js";
+import type { DoneRow, GoalRow, ListRow, TaskRow } from "./taskList.js";
 
 /**
  * Items under other items. Each item says which one it is under and where
@@ -159,6 +159,53 @@ export function nestingAfter(items: readonly Placed[], change: NestingChange): P
         : under(parent, siblings.flatMap((other) => (other === id ? freed : [other])));
     }
   }
+}
+
+/**
+ * Marks what comes next. Once something is done, that is the first under it
+ * that isn't, and then the one after that. What is under one that was done
+ * comes before the one after it.
+ *
+ * For what repeats, this goes by the day: `done` has only today's. Passed
+ * over is what would keep the others waiting: what has no occurrence today,
+ * what repeats under something that is done for good, and what this person
+ * can't check off.
+ */
+export function withNext(
+  { tasks, goals, done }: { tasks: readonly TaskRow[]; goals: readonly GoalRow[]; done: readonly DoneRow[] },
+  events: readonly DecryptedEvent[]
+): { tasks: TaskRow[]; goals: GoalRow[] } {
+  const tree = treeOf(placedOf(events));
+  const repeating = new Set(events.filter((event) => event.recurrence).map((event) => event.id));
+  // Of one that is on more than once, the first.
+  const open = new Map([...tasks, ...goals].reverse().map((row) => [row.eventId, row]));
+  const finished = new Set(done.map((row) => row.eventId).filter((id) => !open.has(id)));
+
+  const passedOver = (row: TaskRow | GoalRow, parent: string) =>
+    !row.mayCheck || (repeating.has(row.eventId) && (!repeating.has(parent) || (row.kind === "task" && Boolean(row.carried))));
+  const firstLeft = (parent: string): TaskRow | GoalRow | undefined => {
+    for (const child of tree.children.get(parent) ?? []) {
+      const row = open.get(child);
+      const found = row ? (passedOver(row, parent) ? undefined : row) : finished.has(child) ? firstLeft(child) : undefined;
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const next = new Set([...finished].map(firstLeft));
+  const mark = <T extends TaskRow | GoalRow>(row: T): T => (next.has(row) ? { ...row, next: true } : row);
+  return { tasks: tasks.map(mark), goals: goals.map(mark) };
+}
+
+/** What comes next now that `id` is done: under it, or else after it. */
+export function nextAfter(rows: readonly ListRow[], id: string, events: readonly DecryptedEvent[]): ListRow | undefined {
+  const tree = treeOf(placedOf(events));
+  const parent = tree.parents.get(id);
+  for (const above of parent === undefined ? [id] : [id, parent]) {
+    const under = new Set(allUnder(tree, above));
+    const found = rows.find((row) => row.next && under.has(row.eventId));
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /**

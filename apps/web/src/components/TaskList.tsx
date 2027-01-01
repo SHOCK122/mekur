@@ -36,9 +36,11 @@ interface TaskListProps {
   /** Checks a row off, or undoes that. Also called when the person may not,
    * to say why. */
   onCheck?: (row: ListRow, done: boolean) => void;
-  /** The ids of items whose sub-items are folded away. */
-  folded?: ReadonlySet<string>;
+  /** The ids of items whose sub-items are shown. */
+  unfolded?: ReadonlySet<string>;
   onFold?: (eventIds: string[], away: boolean) => void;
+  /** Shows what is in these, without this being the person's choice. */
+  onShowIn?: (eventIds: string[]) => void;
   /** Opens where the item is among others. */
   onArrange?: (row: ListRow) => void;
   /** About what was just checked off. */
@@ -92,8 +94,9 @@ export function TaskList({
   hiddenToday = false,
   onOpen,
   onCheck = () => {},
-  folded = NOTHING,
+  unfolded = NOTHING,
   onFold = () => {},
+  onShowIn = () => {},
   onArrange,
   children,
 }: TaskListProps) {
@@ -130,11 +133,11 @@ export function TaskList({
   const { rows, indexOf } = useMemo(() => {
     const seen = (row: ListRow): ListRow[] => [
       row,
-      ...(folded.has(row.eventId) ? [] : (row.children ?? []).flatMap(seen)),
+      ...(unfolded.has(row.eventId) ? (row.children ?? []).flatMap(seen) : []),
     ];
     const rows = [...tasks, ...goals, ...(doneOpen ? done : [])].flatMap(seen);
     return { rows, indexOf: new Map(rows.map((row, index) => [row, index])) };
-  }, [tasks, goals, done, doneOpen, folded]);
+  }, [tasks, goals, done, doneOpen, unfolded]);
   const openCount = rows.length - (doneOpen ? done.length : 0);
   const isChecked = (at: At) =>
     at.done
@@ -160,7 +163,7 @@ export function TaskList({
       const path = above([...tasks, ...goals, ...(doneOpen ? done : [])]);
       if (!path) return false;
       // At once, so that the row is there to go to.
-      if (path.some((id) => folded.has(id))) flushSync(() => onFold(path, false));
+      if (path.some((id) => !unfolded.has(id))) flushSync(() => onShowIn(path));
       onCheckboxRef.current = false;
       sectionRef.current?.querySelector<HTMLElement>(`li[data-row="${CSS.escape(key)}"] button`)?.focus();
       return true;
@@ -201,7 +204,7 @@ export function TaskList({
   const draw = (row: ListRow, level = 1) => {
     const index = indexOf.get(row)!;
     const inside = row.children ?? [];
-    const isFolded = folded.has(row.eventId);
+    const isFolded = !unfolded.has(row.eventId);
     return (
       <li key={row.key} data-row={row.key}>
         {drawRow(row, index, level)}
@@ -219,7 +222,7 @@ export function TaskList({
       row={row}
       level={level}
       inside={rowsIn(row.children ?? []).length}
-      folded={folded.has(row.eventId)}
+      folded={!unfolded.has(row.eventId)}
       onFold={onFold}
       onArrange={onArrange}
       index={row.kind === "done" ? index - openCount : index}
@@ -227,7 +230,7 @@ export function TaskList({
       which={several.has(row.eventId) && row.kind !== "goal" && row.start ? startOf(row.start) : null}
       // What is done is no longer due.
       due={row.kind !== "done" ? dueOf(row) : null}
-      within={folded.has(row.eventId) ? mostUrgentIn(row) : null}
+      within={unfolded.has(row.eventId) ? null : mostUrgentIn(row)}
       tags={tags.filter((tag) => tagsOf?.get(row.eventId)?.includes(tag.id)).map((tag) => tag.name)}
       tabbable={index === stop}
       onFocus={setCurrent}
@@ -425,6 +428,12 @@ const Row = memo(
             </span>
           )}
           <span className="task-list-title">
+            {row.next && (
+              <>
+                <span className="next-mark">Next</span>
+                <span className="visually-hidden">:</span>{" "}
+              </>
+            )}
             {row.important && (
               <>
                 <span className="visually-hidden">Important: </span>
@@ -519,6 +528,7 @@ const Row = memo(
     a.due?.near === b.due?.near &&
     a.within?.text === b.within?.text &&
     a.row.important === b.row.important &&
+    a.row.next === b.row.next &&
     a.tags.join("\n") === b.tags.join("\n") &&
     a.tabbable === b.tabbable &&
     // The callbacks differ every time, but do the same for the same occurrence.

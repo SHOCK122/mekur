@@ -13,8 +13,8 @@ import type { Session } from "../lib/session.js";
 import { checkable, VIEW_ONLY, type Checkable } from "../lib/checkoffs.js";
 import { doneKey, rowsIn, taskKey, taskRows, todaysList, type ListRow } from "../lib/taskList.js";
 import { arranged } from "../lib/taskOrder.js";
-import { useFolded } from "../hooks/useFolded.js";
-import { nestRows, placedOf, treeOf, type NestingChange } from "../lib/nesting.js";
+import { useUnfolded } from "../hooks/useUnfolded.js";
+import { nestRows, nextAfter, placedOf, treeOf, withNext, type NestingChange } from "../lib/nesting.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
 import { useHiddenTags } from "../hooks/useHiddenTags.js";
 import { useCarryFrom } from "../hooks/useCarryFrom.js";
@@ -186,7 +186,7 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   const nextRank = () => rankAtEnd(events.map((e) => e.rank).filter((r): r is string => Boolean(r)));
 
-  const { folded, fold } = useFolded(session.userId);
+  const { unfolded, fold, unfoldForNow } = useUnfolded(session.userId);
   /** The item whose place among others is being changed, from the list. */
   const [arrangingId, setArrangingId] = useState<string | null>(null);
   const arranging = arrangingId ? events.find((e) => e.id === arrangingId) : undefined;
@@ -221,7 +221,8 @@ export function Schedule({ session, data }: ScheduleProps) {
   const carryFrom = useCarryFrom(session, read && !stale && !data.sessionEnded && events.length > 0, today.start);
   const { tasks, goals, done, doneToday, pastEvents } = useMemo(() => {
     const list = todaysList(shown, today, now, carryFrom, isDone);
-    return { ...list, ...arranged(nestRows(list.tasks, list.goals, events)) };
+    const next = withNext(list, events);
+    return { ...list, ...arranged(nestRows(next.tasks, next.goals, events)) };
   }, [events, shown, today, now, carryFrom, isDone]);
 
   /** Over or done: nothing new is put under these. What is still on the list
@@ -236,14 +237,14 @@ export function Schedule({ session, data }: ScheduleProps) {
 
   async function changeNesting(change: NestingChange): Promise<boolean> {
     const saved = await data.changeNesting(change);
-    if (saved && change.kind === "under") fold([change.parent], false);
+    if (saved && change.kind === "under") unfoldForNow([change.parent]);
     return saved;
   }
 
   async function addUnder(parent: string, title: string): Promise<"shown" | "hidden" | null> {
     const added = await data.create({ title, rank: nextRank() }, undefined, parent);
     if (!added) return null;
-    fold([parent], false);
+    unfoldForNow([parent]);
     // It has no tags yet.
     return isHidden([], hidden, allTags) ? "hidden" : "shown";
   }
@@ -402,8 +403,9 @@ export function Schedule({ session, data }: ScheduleProps) {
               pastEvents={pastEvents}
               hiddenToday={hiddenToday}
               onCheck={check}
-              folded={folded}
+              unfolded={unfolded}
               onFold={fold}
+              onShowIn={unfoldForNow}
               onArrange={(row) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -417,7 +419,12 @@ export function Schedule({ session, data }: ScheduleProps) {
                 setEditing({ eventId: row.eventId, origin, occurrenceStart: row.kind === "goal" ? undefined : row.recurrenceId });
               }}
             >
-              <DoneNote checked={justChecked} problem={notChecked ?? problem} onUndo={undoCheck} />
+              <DoneNote
+                checked={justChecked}
+                problem={notChecked ?? problem}
+                next={justChecked && nextAfter(rowsIn([...tasks, ...goals]), justChecked.eventId, events)?.title}
+                onUndo={undoCheck}
+              />
             </TaskList>
             <Timeline
               ref={timelineRef}

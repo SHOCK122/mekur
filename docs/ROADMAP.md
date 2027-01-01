@@ -1005,7 +1005,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
 - [ ] **One item model.** Start, end and repeat all optional. No times is a
       goal; start with no end is a moment (above); start and end is an
       event. Items can have a deadline.
-- [ ] **Nesting.** Items sit under other items; checking off a parent makes
+- [x] **Nesting.** Items sit under other items; checking off a parent makes
       its first child next.
       - [x] Putting items under others, ordering them and taking them out,
         and showing and folding that in the list (#141). The rules are in
@@ -1023,7 +1023,18 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
       - [x] Sending what is under an item along with an invitation (#147), at
         most 100 items, for viewing only. Not in event codes, which would
         become very long. Later changes to the arrangement aren't sent (#155).
-      - [ ] What checking off a parent does (#142).
+      - [x] Checking off a parent makes the first one left under it next, and
+        checking that off the one after it (#142, `withNext`). What is under
+        one that was done comes before the one after it.
+        - It says "Next" before the name, and when checking off. In the list it
+          comes after what is due today. It takes the place of the one before
+          it, also while the list is used.
+        - What is under an item is folded away until someone unfolds it, which
+          is remembered on the device. After putting something under an item,
+          that is unfolded until the page is opened again.
+        - For what repeats it goes by the day. Passed over: what has no
+          occurrence today, what repeats under something that is done for
+          good, and what this person can't check off.
 - [x] **The private check-off file** (#150, plan in
       `docs/plans/checkoffs.md`), in three parts.
       - [x] What is in it, which change wins, and how it stays small
