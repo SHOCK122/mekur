@@ -1603,8 +1603,26 @@ button[aria-disabled="true"]:not(.header-link) {
   order: -1;
 }
 
-.time-column {
+/* As wide as its column has faded in, which it clips. */
+.time-slot {
   position: relative;
+  flex: none;
+  overflow: hidden;
+}
+
+.time-column,
+.time-labels {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+}
+
+.time-labels {
+  display: flex;
+}
+
+.time-column {
+  box-sizing: border-box;
   overflow: hidden;
   border-left: 1px solid var(--border);
 }
