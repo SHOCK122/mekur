@@ -396,6 +396,14 @@ describe("several times a day", () => {
     // 21:15 in New York.
     expect(event("2027-06-08T01:15:00.000Z")).toBe(false);
   });
+
+  it("refuses an unknown zone or an unreadable start, without throwing", () => {
+    const start = "2027-06-07T11:30:00.000Z";
+    const event = (startTime: string, tzid: string) => EventContentSchema.safeParse({ title: "Teeth", startTime, recurrence: { ...rule, tzid } });
+    expect(event(start, "Nowhere/Nope").success).toBe(false);
+    expect(event("soon", rule.tzid).success).toBe(false);
+    expect(event(start, rule.tzid).success).toBe(true);
+  });
 });
 
 describe("inviteTitle", () => {

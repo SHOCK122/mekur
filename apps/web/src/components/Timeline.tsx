@@ -1166,9 +1166,9 @@ export function Timeline({ ref, events, doneIds = NOTHING_DONE, onEditEvent, onC
     const daysAfter = (change: TimelineChange): string => {
       const before = pending ? applyTimelineChange(latest, pending.preview, null) : latest;
       if (occurrence || !before.recurrence?.byDay || !["DAILY", "WEEKLY"].includes(before.recurrence.freq)) return "";
-      const { recurrence } = applyTimelineChange(latest, change, null);
+      const { recurrence, startTime } = applyTimelineChange(latest, change, null);
       if (!recurrence || weekdaysOf(recurrence, null).join() === weekdaysOf(before.recurrence, null).join()) return "";
-      return ` ${describeRecurrence(recurrence)}.`;
+      return ` ${describeRecurrence(recurrence, new Date(startTime))}.`;
     };
 
     const next = applyAdjustment(adjustment, event, name, targetName(event, null), current, settle, daysAfter);

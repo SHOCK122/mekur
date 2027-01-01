@@ -423,9 +423,14 @@ function usableExtraTimes(rule: RecurrenceRule): string[] | undefined {
   return times.size === raw.length ? (raw as string[]) : [...times.values()];
 }
 
+/** The rule's extra times, those that can be used. */
+export function extraTimesOf(rule: RecurrenceRule): string[] {
+  return usableRule(rule).extraTimes ?? [];
+}
+
 /** Whether a rule repeats by the day or slower, so that a time of day means
  * something to it. */
-function hasDays(freq: RecurrenceRule["freq"]): boolean {
+export function hasDays(freq: RecurrenceRule["freq"]): boolean {
   return freq !== "HOURLY" && freq !== "MINUTELY";
 }
 
@@ -1866,8 +1871,32 @@ function describeDays(days: Weekday[]): { names: string; areWeekdays: boolean } 
   return { names: areWeekdays ? "weekday" : list(days.map((day) => WEEKDAY_NAMES[day])), areWeekdays };
 }
 
+/** At which times of day a series with several repeats, in order: "at 7:30 AM
+ * and 9:15 PM". Names their time zone when this device is in another. */
+function describeTimes(rule: RecurrenceRule, start: Date): string {
+  const extra = extraTimesOf(rule);
+  const own = clockOffset(start, zoneOf(rule)) + start.getTime();
+  const all = new Set([own - startOfDay(own), ...extra.map((time) => parseLocalTime(time)!)]);
+  if (all.size < 2 || Number.isNaN(own)) return "";
+  const names = [...all].sort((a, b) => a - b).map(timeOfDayText);
+  const zone = otherZone(rule);
+  return ` at ${list([...new Set(names)])}${zone ? ` (${zone} time)` : ""}`;
+}
+
+/** A time of day in ms since midnight, as this device writes times. */
+export function timeOfDayText(ms: number): string {
+  return new Intl.DateTimeFormat(undefined, { timeStyle: "short", timeZone: "UTC" }).format(new Date(ms));
+}
+
+/** The name of the rule's time zone, if this device is in another one. */
+export function otherZone(rule: RecurrenceRule): string | null {
+  const zone = patternZone(rule);
+  return zone === patternZone(undefined) ? null : zone.replaceAll("_", " ");
+}
+
 /** Short human-readable summary of a recurrence rule, for display. With
- * the series' `start`, a weekly one without chosen days names its day. */
+ * the series' `start`, a weekly one without chosen days names its day, and
+ * one with several times of day names those. */
 export function describeRecurrence(rule: RecurrenceRule, start?: Date): string {
   // Older rules hold their days in UTC.
   const recurrence = start ? withLocalTime(rule, start) : rule;
@@ -1898,6 +1927,7 @@ export function describeRecurrence(rule: RecurrenceRule, start?: Date): string {
       }
     }
   }
+  if (start) described += describeTimes(recurrence, start);
   return recurrence.until
     ? `Repeats ${described} until ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(recurrence.until))}`
     : `Repeats ${described}`;

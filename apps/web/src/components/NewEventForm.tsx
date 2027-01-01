@@ -8,6 +8,7 @@ import { deadlineFromInput, NO_DEADLINE, type DeadlineInput } from "../lib/deadl
 import type { TagDefinition } from "../lib/itemDetails.js";
 import { draftChange, NO_TAGS, type TagChange, type TagDraft } from "../lib/tags.js";
 import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
+import { withDrafts, type TimeDraft } from "../lib/timeDrafts.js";
 import { toLocalInput, fromLocalInput, dateFromLocalInput, validateTimes } from "../lib/datetime.js";
 
 interface NewEventFormProps {
@@ -40,11 +41,13 @@ interface Draft {
   /** With no end an item is a moment unless this is ticked. */
   continuous: boolean;
   recurrence: RecurrenceRule | undefined;
+  /** Its times of day besides the start's. */
+  times: TimeDraft[];
   deadline: DeadlineInput;
   tags: TagDraft;
 }
 
-const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined, deadline: NO_DEADLINE, tags: NO_TAGS };
+const EMPTY: Draft = { title: "", end: "", continuous: false, recurrence: undefined, times: [], deadline: NO_DEADLINE, tags: NO_TAGS };
 const NONE: TagDefinition[] = [];
 
 /** What became of it: not saved, or saved, and then whether something was
@@ -240,7 +243,7 @@ function EventForm({
   inDialog = false,
   children,
 }: EventFormProps) {
-  const { title, end, continuous, recurrence } = draft;
+  const { title, end, continuous, recurrence, times } = draft;
   const repeats = !noTime && recurrence !== undefined;
   const deadline = repeats ? undefined : deadlineFromInput(draft.deadline);
   const [error, setError] = useState<string | null>(null);
@@ -274,7 +277,8 @@ function EventForm({
     // and with no end is a moment, or continuous if asked.
     const typed = { startTime: (startDate ?? new Date()).toISOString(), endTime: fromLocalInput(end) };
     const { startTime, endTime } = startingOnChosenDay(typed, recurrence);
-    const invalid = validateTimes(startTime, endTime) ?? validateRepeat(startTime, recurrence);
+    const repeat = recurrence && withDrafts(recurrence, new Date(startTime), times);
+    const invalid = validateTimes(startTime, endTime) ?? validateRepeat(startTime, repeat);
     if (invalid) {
       setError(invalid);
       return;
@@ -286,7 +290,7 @@ function EventForm({
       startTime,
       endTime,
       ...(!endTime && continuous ? { continuous: true } : {}),
-      recurrence,
+      recurrence: repeat,
       ...(deadline && { deadline }),
     }, chosen.change);
     setBusy(false);
@@ -376,7 +380,8 @@ function EventForm({
       {!noTime && (
         <RecurrenceFields
           value={recurrence}
-          onChange={(next, followed) => onDraft({ recurrence: next }, !followed)}
+          times={times}
+          onChange={(next, nextTimes, followed) => onDraft({ recurrence: next, times: nextTimes }, !followed)}
           start={startDate}
           movedStart={startsAt !== typedStart ? startsAt : undefined}
           hasEnd={Boolean(end)}
