@@ -55,7 +55,7 @@ planner in one, private without making a fuss about it. See
 - **Sharing** — invite someone by username, or by their one-time friend
   code (which keeps both of you anonymous to each other), or hand out an
   event code. Invitations are sealed so the server can't tell who sent
-  them. Connections and blocks stay on your device.
+  them. Connections and blocks stay on your device, and a block can be undone.
 - **Works offline for reading** — the app shell and your last-synced
   schedule load with no network. Offline *editing* is on the roadmap.
 - **Push notifications** — optional, deliberately generic ("You have

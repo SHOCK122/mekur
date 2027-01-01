@@ -165,8 +165,11 @@ function isUnknownKind(payload: unknown): boolean {
  * it opens with our own secret key alone -- no need to know, or guess, who
  * sent it. A message that fails to open is reported, not thrown, so one bad
  * message can't break the whole list.
+ *
+ * Messages from `undoable`, who was just blocked, aren't reported: undoing
+ * that brings them back.
  */
-export async function readInbox(session: Session): Promise<Inbox> {
+export async function readInbox(session: Session, undoable: string | null = null): Promise<Inbox> {
   const body = await apiFetch(session, "/inbox");
   const invitations: Invitation[] = [];
   const unreadable: string[] = [];
@@ -176,7 +179,7 @@ export async function readInbox(session: Session): Promise<Inbox> {
       const opened = openSealed(message.envelope, session.identitySecretKey);
       if (isUnknownKind(opened.payload)) {
         const sender = Base64KeySchema.nullable().parse(opened.senderPublicKey);
-        if (findConnection(session.userId, sender)?.state === "blocked") unreadable.push(message.id);
+        if (sender !== undoable && findConnection(session.userId, sender)?.state === "blocked") unreadable.push(message.id);
         else unknown.push({ id: message.id, at: new Date(message.createdAt).getTime() });
         continue;
       }
@@ -287,9 +290,17 @@ function readConnection(raw: Partial<Record<keyof Connection, unknown>> | null):
 }
 
 export function saveConnection(userId: string, connection: Connection): void {
-  const others = loadConnections(userId).filter((c) => c.publicKey !== connection.publicKey);
+  replaceConnection(userId, connection.publicKey, [connection]);
+}
+
+export function removeConnection(userId: string, publicKey: string): void {
+  replaceConnection(userId, publicKey, []);
+}
+
+function replaceConnection(userId: string, publicKey: string, by: Connection[]): void {
+  const others = loadConnections(userId).filter((c) => c.publicKey !== publicKey);
   try {
-    localStorage.setItem(CONNECTIONS_KEY(userId), JSON.stringify([...others, connection]));
+    localStorage.setItem(CONNECTIONS_KEY(userId), JSON.stringify([...others, ...by]));
   } catch {
     // Storage failures must not break the app.
   }
