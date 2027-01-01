@@ -1672,6 +1672,21 @@ button[aria-disabled="true"]:not(.header-link) {
   display: flex;
 }
 
+/* Dragged up and down, but a finger on the times scrolls the page. */
+.time-column {
+  cursor: ns-resize;
+  touch-action: pan-x pinch-zoom;
+}
+
+.time-column[data-column="time"] {
+  touch-action: auto;
+}
+
+.time-column:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .time-column {
   box-sizing: border-box;
   overflow: hidden;
