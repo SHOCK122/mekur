@@ -154,7 +154,8 @@ test("each step can be told apart and read, on a phone, with large text and in f
     await expectAccessible(page, at);
     // The system's font in the container has no bold.
     if (process.env.PICTURES) await page.addStyleTag({ content: ":root{font-family:'Liberation Sans'!important}.task-list-rows{max-height:none!important}" });
-    if (process.env.PICTURES) await page.waitForTimeout(300);
+    // All of it in view: a picture of more than that loses the forced colours.
+    if (process.env.PICTURES) await page.setViewportSize({ width, height: 3000 });
     if (process.env.PICTURES) await list(page).screenshot({ path: `${process.env.PICTURES}/urgency-${width}-${text}-${colors}.png` });
   }
 });
