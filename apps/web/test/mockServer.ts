@@ -94,6 +94,7 @@ export function stubCapabilityServer(session: Session, events: MockEvent[] = [])
 }
 
 /** Decrypts the keyring entries most recently written to the stub. */
+/** Without the entry that says since when things are carried along. */
 export function lastKeyringWrite(fetchMock: ReturnType<typeof vi.fn>, session: Session) {
   const puts = fetchMock.mock.calls.filter(
     (c) => c[0] === "/api/keyring" && (c[1] as RequestInit | undefined)?.method === "PUT"
@@ -101,7 +102,8 @@ export function lastKeyringWrite(fetchMock: ReturnType<typeof vi.fn>, session: S
   const last = puts[puts.length - 1];
   if (!last) return null;
   const body = JSON.parse((last[1] as RequestInit).body as string);
-  return decryptEnvelope<{ entries: { eventId: string }[] }>(body.envelope, session.encryptionKey).entries;
+  const { entries } = decryptEnvelope<{ entries: { eventId: string }[] }>(body.envelope, session.encryptionKey);
+  return entries.filter((entry) => entry.eventId !== "carry");
 }
 
 /** Decrypts the content of the most recent event update sent to the stub. */

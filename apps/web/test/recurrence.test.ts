@@ -1351,6 +1351,7 @@ describe("nextStart", () => {
     ],
     ["one every minute", { startTime, recurrence: rule("MINUTELY") }, "2027-03-10T12:00:00.000Z"],
     ["one on leap days", { startTime: "2024-02-29T09:00:00.000Z", recurrence: rule("YEARLY", { byMonth: [2], byMonthDay: [29] }) }, "2028-02-29T09:00:00.000Z"],
+    ["one later the same day", { startTime, recurrence: rule("DAILY", { extraTimes: ["21:15", "12:30"] }) }, "2027-03-10T12:30:00.000Z"],
     ["one that hasn't begun", { startTime: "2030-01-04T09:00:00.000Z", recurrence: rule("MINUTELY") }, "2030-01-04T09:00:00.000Z"],
     ["one that is over", { startTime, recurrence: rule("DAILY", { until: "2027-01-10T09:00:00.000Z" }) }, startTime],
   ])("is right for %s", (_, event, expected) => {

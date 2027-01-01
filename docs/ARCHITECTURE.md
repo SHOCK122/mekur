@@ -67,7 +67,8 @@ events an account has. That is the one leak accepted by design.
 An event's entry can also hold `details`: how this person organises it (its
 tags, the item it is under, and its place there). The names of the tags are in one entry of the
 kind `tags`, which isn't there until someone changes their tags: until then
-they have the default ones. None of it goes into an event, an invitation or a
+they have the default ones. One of the kind `carry` says since when what isn't
+done stays on the list. None of it goes into an event, an invitation or a
 code by itself (`lib/itemDetails.ts`). Someone can choose to copy two things
 out of it when they share an item (#147):
 
