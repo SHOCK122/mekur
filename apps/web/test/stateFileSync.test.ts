@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptEnvelope, encryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
 import { clearSession, type Session } from "../src/lib/session.js";
-import { dayKey, MAX_FILE_BYTES, type CheckState } from "../src/lib/stateFile.js";
+import { dayKey, MAX_FILE_BYTES, type Change, type CheckState } from "../src/lib/stateFile.js";
 import { keyringServer } from "./keyringServer.js";
+import { readable } from "./readable.js";
+import * as first from "./stateFileV1.js";
 import { testSession } from "./testSession.js";
 
 const DAY = 24 * 3_600_000;
@@ -153,7 +155,7 @@ describe("saving check-offs", () => {
     expect(await a.waiting()).toBe(1);
     await a.sync();
     expect(await a.waiting()).toBe(0);
-    expect(fileContents().sections.map((s: any) => s.log.length)).toEqual([1, 1]);
+    expect(readable(fileContents()).log).toHaveLength(2);
   });
 
   it("gives up after a few tries, with everything still waiting", async () => {
@@ -187,10 +189,85 @@ describe("saving check-offs", () => {
       expect(one.waitingChanges(session)).toEqual([]);
     });
     for (const item of ["a", "b", "c", "d"]) expect(await other.full(item)).toBe("done");
-    expect(fileContents().sections.map((s: any) => s.log.length)).toEqual([1, 1, 1, 1]);
+    expect(readable(fileContents()).log).toHaveLength(4);
     async function fresh() {
       vi.resetModules();
       return import("../src/lib/stateFileSync.js");
+    }
+  });
+});
+
+describe("changes in the same millisecond", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2027, 0, 10) }));
+
+  it("all count, also when what is on screen is older than the last save", async () => {
+    const [a, b] = [await device(), await device()];
+    const sync = await import("../src/lib/stateFileSync.js");
+    await a.on(async () => {
+      const shown = sync.knownCheckoffs(session);
+      for (const state of ["done", "none", "done", "none"] as const) {
+        sync.addChange(session, shown, { item: "x", state });
+        await sync.syncCheckoffs(session);
+      }
+    });
+    expect(readable(fileContents()).log).toHaveLength(4);
+    expect(await b.full("x")).toBe("none");
+  });
+
+  it("from two tabs are told apart", async () => {
+    const a = await device();
+    const ids = await a.on(async () => {
+      const made: string[] = [];
+      for (const item of ["x", "y"]) {
+        vi.resetModules();
+        const tab = await import("../src/lib/stateFileSync.js");
+        const { emptyFile } = await import("../src/lib/stateFile.js");
+        made.push(tab.addChange(session, emptyFile(), { item, state: "done" }).id);
+        // As if neither had seen the other's.
+        tab.discardWaiting(session.userId);
+      }
+      return made;
+    });
+    expect(ids[0]!.split(".").slice(0, 3)).toEqual(ids[1]!.split(".").slice(0, 3));
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("a file in the first format is converted while another device has changes waiting", async () => {
+    const [a, b] = [await device(), await device()];
+    await a.check("first");
+    await a.sync();
+    await b.sync();
+    const { eventId, eventKey } = pointers()[0]!.file;
+    // As the version before left things: its file, its copies and what waits.
+    const old = first.emptyFile();
+    old.clock = Date.now();
+    old.revision = 5;
+    const change = (id: string, item: string, state: CheckState, time: number): Change => ({
+      id: `phone123.${id}`, item, occurrence: "", person: "me", by: "me", state, time, count: 0, device: "phone123",
+    });
+    const unsaved = [change("aaaa", "x", "done", Date.now() + 300 * DAY), change("bbbb", "y", "done", Date.now() - 5)];
+    first.applyChanges(old, [change("cccc", "kept", "done", Date.now() - 9), unsaved[0]!]);
+    const contents = JSON.parse(JSON.stringify(first.writeFile(old)));
+    server.events.set(eventId, encryptEnvelope(contents, eventKey, "event"));
+    for (const d of [a, b]) {
+      await d.on(() => localStorage.setItem(`schedule-app:event-cache:${session.userId}:checkoffs`, JSON.stringify({ eventId, savedAt: Date.now(), contents })));
+    }
+    await a.on(() => {
+      for (const one of unsaved) {
+        localStorage.setItem(`schedule-app:waiting:${session.userId}:${one.id}`, JSON.stringify(encryptEnvelope(one, session.encryptionKey, "waiting")));
+      }
+    });
+    expect(await a.known("y")).toBe("done");
+    vi.setSystemTime(Date.now() + 1000);
+    await b.check("x", "none");
+    await b.sync();
+    expect(fileContents()).toMatchObject({ v: 2, revision: 6 });
+    expect((await a.sync()).restored).toBe(false);
+    expect(await a.waiting()).toBe(0);
+    expect(readable(fileContents()).log).toHaveLength(4);
+    for (const d of [a, b]) {
+      expect(await d.full("x")).toBe("none");
+      for (const item of ["y", "kept"]) expect(await d.full(item)).toBe("done");
     }
   });
 });
@@ -203,9 +280,10 @@ describe("the waiting list", () => {
     expect(left).toContain("waiting");
     expect(left).not.toContain("SECRET-ITEM");
     // What signing out removes doesn't include it, and does include the copy.
+    await a.check("SECRET-DAILY", "done", dayKey("2027-01-05", "09:00"));
     await a.sync();
     await a.check("SECRET-OTHER");
-    expect(JSON.stringify(a.storage())).toContain("SECRET-ITEM");
+    expect(JSON.stringify(a.storage())).toContain("SECRET-DAILY");
     await a.signOut();
     expect(JSON.stringify(a.storage())).not.toContain("SECRET");
     const mine = session;
@@ -353,7 +431,7 @@ describe("a server that has lost something", () => {
 
   it("a file from a newer version is left alone", async () => {
     const { a, id } = await save();
-    const newer = encryptEnvelope({ v: 2, sections: [] }, pointers()[0]!.file.eventKey, "event");
+    const newer = encryptEnvelope({ v: 3 }, pointers()[0]!.file.eventKey, "event");
     server.events.set(id, newer);
     await a.check("z");
     await expect(a.sync()).rejects.toThrow(/newer version/);
@@ -363,16 +441,16 @@ describe("a server that has lost something", () => {
 });
 
 describe("a full file", () => {
+  const ALL_YEAR = btoa("\xff".repeat(45));
   /** Puts years of check-offs in the file, just too many. */
   async function fill() {
     const a = await device();
     await a.check("first");
     await a.sync();
     const { eventId, eventKey } = pointers()[0]!.file;
-    const bits = btoa("\x55".repeat(91));
-    const y = Object.fromEntries([2020, 2021, 2022, 2023, 2024].map((year) => [year, bits]));
+    const done = Object.fromEntries([2020, 2021, 2022, 2023, 2024].map((year) => [year, ALL_YEAR]));
     const contents = fileContents();
-    contents.sections.push(...Array.from({ length: 160 }, (_, i) => ({ item: `daily${i}`, tracks: [{ t: "09:00", y }] })));
+    contents.repeats = Array.from({ length: 260 }, (_, i) => ({ item: `daily${i}`, track: "09:00", done }));
     server.events.set(eventId, encryptEnvelope(contents, eventKey, "event"));
     return a;
   }
@@ -400,16 +478,15 @@ describe("a full file", () => {
     await a.sync();
     const { eventId, eventKey } = pointers()[0]!.file;
     const ids = () => (fileContents().archives as { eventId: string }[]).map((archive) => archive.eventId);
-    const bits = btoa("\x55".repeat(91));
     const years = [2020, 2021, 2022, 2023, 2024];
     let [replaced, started] = [0, 0];
-    for (let year = 2019; year > 2010 && (!replaced || !started); year--) {
+    for (let year = 2019; year > 1990 && (!replaced || !started); year--) {
       // More years, as if it was in use for longer.
       const contents = fileContents();
-      for (let i = 0; i < 100; i++) {
-        const section = contents.sections.find((s: { item: string }) => s.item === `daily${i}`);
-        if (section) section.tracks[0].y[year] = bits;
-        else contents.sections.push({ item: `daily${i}`, tracks: [{ t: "09:00", y: { [year]: bits } }] });
+      for (let i = 0; i < 130; i++) {
+        const row = contents.repeats?.find(({ item }: { item: string }) => item === `daily${i}`);
+        if (row) row.done = { ...row.done, [year]: ALL_YEAR };
+        else (contents.repeats ??= []).push({ item: `daily${i}`, track: "09:00", done: { [year]: ALL_YEAR } });
       }
       server.events.set(eventId, encryptEnvelope(contents, eventKey, "event"));
       years.push(year);

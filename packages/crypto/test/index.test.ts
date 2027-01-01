@@ -3,6 +3,7 @@ import {
   generateKeyPair,
   deriveAuthAndEncryptionKeys,
   sha256Base64,
+  shortHash,
   generateSymmetricKey,
   sealToRecipient,
   openSealed,
@@ -89,6 +90,16 @@ describe("sha256Base64", () => {
     const a = toBase64(randomBytes(32));
     const b = toBase64(randomBytes(32));
     expect(sha256Base64(a)).not.toEqual(sha256Base64(b));
+  });
+});
+
+describe("shortHash", () => {
+  it("is the start of a SHA-256, and depends on the salt and the text", () => {
+    // Worked out with Python's hashlib.
+    expect(shortHash("salt", "text", 6)).toBe("JsiUpPuy");
+    expect(fromBase64(shortHash("salt", "text", 6))).toHaveLength(6);
+    const all = [["a", "b"], ["ab", ""], ["", "ab"], ["a", "c"], ["b", "b"]].map(([salt, text]) => shortHash(salt!, text!, 6));
+    expect(new Set(all).size).toBe(5);
   });
 });
 

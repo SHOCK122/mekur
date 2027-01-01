@@ -4,6 +4,21 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-31: Check-off files use a smaller format, before the MVP
+
+**Decision:** The check-off file (#150) gets a smaller format before the MVP
+is published (#253): packed bitmaps and a packed log inside ordinary JSON,
+without compression. For one-off items and list entries it keeps a short
+fingerprint instead of the id. So it can say whether something is done, but
+can't list those items by itself.
+
+**Reason:** A busy person's file would have grown to about 150 KB in five
+years, and this one stays under 32 KB. With the fixed schedule (#153) every
+file is sent every 5 minutes, so that is less data for everyone. Changing it
+is cheapest while only the owner has such a file. Nothing in the app lists
+what is in the file, and no planned issue needs it. Compression was left out,
+because sizes would then also depend on what is in the file.
+
 ## 2026-12-31: A second design only when there is much to gain
 
 **Decision:** The four design steps stay (see the entry below), with one
