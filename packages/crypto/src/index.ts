@@ -125,6 +125,52 @@ export function generateSymmetricKey(): string {
 }
 
 /**
+ * A key, or a name of `length` bytes, that whoever has `keyBase64` can make
+ * again. `context` says where it is used, so that the same key gives
+ * unrelated ones elsewhere, and `purpose` what for.
+ */
+export function deriveFrom(keyBase64: string, context: string, purpose: string, length = KEY_LENGTH): string {
+  const key = fromBase64(keyBase64);
+  if (key.length !== KEY_LENGTH) {
+    throw new Error(`Encryption key must be ${KEY_LENGTH} bytes`);
+  }
+  return toBase64(hkdf(sha256, key, context, `schedule-app:${purpose}:v1`, length));
+}
+
+const PART_LENGTH_BYTES = 4;
+const PART_OVERHEAD = NONCE_LENGTH + 16;
+
+/**
+ * Encrypts something that is kept with parts of others, so that its size says
+ * little: the result takes a multiple of `step` bytes, and at least `atLeast`.
+ * It is different each time, also when the contents are the same.
+ */
+export function encryptPart(payload: unknown, keyBase64: string, step: number, atLeast = 0): string {
+  const text = new TextEncoder().encode(JSON.stringify(payload));
+  const needed = Math.max(text.length + PART_LENGTH_BYTES + PART_OVERHEAD, atLeast);
+  const plaintext = new Uint8Array(Math.ceil(needed / step) * step - PART_OVERHEAD);
+  new DataView(plaintext.buffer).setUint32(0, text.length);
+  plaintext.set(text, PART_LENGTH_BYTES);
+  const nonce = randomBytes(NONCE_LENGTH);
+  const ciphertext = xchacha20poly1305(fromBase64(keyBase64), nonce).encrypt(plaintext);
+  const part = new Uint8Array(NONCE_LENGTH + ciphertext.length);
+  part.set(nonce);
+  part.set(ciphertext, NONCE_LENGTH);
+  return toBase64(part);
+}
+
+/** Opens what encryptPart made. Throws if the key is wrong or it was changed. */
+export function decryptPart<T = unknown>(part: string, keyBase64: string): T {
+  const bytes = fromBase64(part);
+  const plaintext = xchacha20poly1305(fromBase64(keyBase64), bytes.subarray(0, NONCE_LENGTH)).decrypt(
+    bytes.subarray(NONCE_LENGTH)
+  );
+  const length = new DataView(plaintext.buffer, plaintext.byteOffset).getUint32(0);
+  const text = plaintext.subarray(PART_LENGTH_BYTES, PART_LENGTH_BYTES + length);
+  return JSON.parse(new TextDecoder().decode(text)) as T;
+}
+
+/**
  * Encrypts an arbitrary JSON-serializable payload into an EncryptedEnvelope.
  * `keyId` is opaque metadata identifying which key was used (so the client
  * knows which key to use on decrypt); it carries no key material itself.
