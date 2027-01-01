@@ -62,17 +62,18 @@ test("past events: done, rescheduled, dismissed and undone, by keyboard, and on 
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
-    const m = await page.evaluate(() => {
+    // Right after the window changes, the page can be a few pixels too wide for
+    // a moment.
+    const measure = () => page.evaluate(() => {
       const buttons = Array.from(document.querySelectorAll(".task-list-rows button"));
       return {
-        cut: buttons.some((b) => b.scrollWidth > b.clientWidth + 1),
-        lowest: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)),
+        count: buttons.length,
+        cut: buttons.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => `${b.textContent}: ${b.scrollWidth} in ${b.clientWidth}`),
+        low: buttons.filter((b) => b.getBoundingClientRect().height < 24).map((b) => b.textContent),
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     });
-    expect(m.cut, at).toBe(false);
-    expect(m.lowest, at).toBeGreaterThanOrEqual(24);
-    expect(m.page, at).toBeLessThanOrEqual(0);
+    await expect.poll(measure, at).toEqual({ count: 17, cut: [], low: [], page: 0 });
     await expectAccessible(page, at);
     if (process.env.PICTURES) {
       await page.addStyleTag({ content: ":root{font-family:'Liberation Sans'!important}.task-list-rows{max-height:none!important}" });
