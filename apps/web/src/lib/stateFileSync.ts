@@ -241,6 +241,8 @@ export interface Checkoffs {
   restored: boolean;
   /** What is known of shared items, by id. Their state isn't in `file`. */
   shared: SharedStates;
+  /** Why some changes to shared items weren't saved. All else was. */
+  problem: string | null;
 }
 
 const SAVE_ATTEMPTS = 5;
@@ -258,9 +260,7 @@ export function syncCheckoffs(
     const items = await sharedItems(session, events);
     for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
       const result = await trySync(session, items);
-      if (!result) continue;
-      if (result.unsaved) throw new Error("The check-offs of a shared item can't be read, so they weren't saved.");
-      return result;
+      if (result) return result;
     }
     throw new Error("Your check-offs keep being changed on another device. They will be saved later.");
   });
@@ -270,7 +270,7 @@ export function syncCheckoffs(
 async function trySync(
   session: Session,
   items: readonly SharedItem[]
-): Promise<(Checkoffs & { unsaved: boolean }) | null> {
+): Promise<Checkoffs | null> {
   const { userId } = session;
   const done = (changes: readonly Change[]) => {
     for (const { id } of changes) localStorage.removeItem(waitingKey(userId, id));
@@ -284,7 +284,9 @@ async function trySync(
     file,
     restored: restored || shared.restored,
     shared: shared.states,
-    unsaved: waitingChanges(session).some(({ item }) => shared.unsaved.has(item)),
+    problem: waitingChanges(session).some(({ item }) => shared.unsaved.has(item))
+      ? "What you checked off in a shared item couldn't be saved. It is kept on this device. Reloading the page may help."
+      : null,
   });
 
   // Nobody gets a private file for what they share.

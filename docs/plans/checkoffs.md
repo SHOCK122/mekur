@@ -330,6 +330,11 @@ changed app could also alter or erase the file. Each device keeps its last
 good copy, so this is a nuisance rather than a loss. A signature for each
 change would prove who made it, but mekur has no signing keys yet.
 
+A file that can't be read or saved only holds up its own items: what was done
+to them keeps waiting on the device, and the app says so. Private check-offs
+and other files are saved as usual. Otherwise one person could stop another
+from saving anything.
+
 **Names** (#159) are what people call themselves. They must never reach
 someone who joined by code, because a one-time code promises that neither
 side learns who the other is.

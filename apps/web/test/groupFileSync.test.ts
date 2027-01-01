@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { decryptEnvelope, encryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
+import { decryptEnvelope, encryptEnvelope, encryptPart, generateSymmetricKey } from "@schedule-app/crypto";
 import type { EventContent } from "@schedule-app/shared";
 import type { Session } from "../src/lib/session.js";
 import { openSection, readGroup, sectionKeys } from "../src/lib/groupFile.js";
@@ -495,11 +495,36 @@ describe("what can go wrong with a file", () => {
     servers.ada.events.set(at.eventId, encryptEnvelope({}, generateSymmetricKey(), "event"));
     await a.check(PLANTS, DAY2);
     await a.check(LIST, "milk");
-    await expect(a.sync()).rejects.toThrow(/can't be read/);
+    expect((await a.sync()).problem).toMatch(/couldn't be saved/);
     expect(await a.waiting()).toBe(1);
     servers.ada.events.set(at.eventId, good);
     await a.sync();
     expect([await a.waiting(), inGroup(PLANTS, DAY2), inGroup(PLANTS, DAY1)]).toEqual([0, ["done"], ["done"]]);
+  });
+
+  it("can't be used to stop someone from saving their other check-offs", async () => {
+    const { a } = await both();
+    const at = fileOf(PLANTS);
+    const good = contentsOf(at);
+    const { tag, key } = sectionKeys(at.eventId, keys[PLANTS]!);
+    const full = "x".repeat(96 * 1024);
+    const spoiled: unknown[] = [
+      { ...good, v: 99 },
+      { ...good, sections: { ...good.sections, [tag]: encryptPart({ v: 99 }, key, 512) } },
+      { ...good, sections: { ...good.sections, other: full } },
+      { ...good, sections: { ...good.sections, [tag]: encryptPart({ movedTo: at }, key, 512) } },
+    ];
+    for (const [i, contents] of spoiled.entries()) {
+      put(at, contents);
+      await a.check(PLANTS, DAY2);
+      await a.check(LIST, `entry ${i}`);
+      const { problem } = await a.sync();
+      expect([problem !== null, await a.waiting(), await a.shows(LIST, `entry ${i}`)], String(i)).toEqual([true, 1, true]);
+      // Good again: nothing was lost.
+      put(at, good);
+      expect((await a.sync()).problem).toBeNull();
+      expect([await a.waiting(), inGroup(PLANTS, DAY2)]).toEqual([0, ["done"]]);
+    }
   });
 
   it("moves items out when the file grows too big", async () => {

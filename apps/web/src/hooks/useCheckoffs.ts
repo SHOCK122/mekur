@@ -92,7 +92,7 @@ export function useCheckoffs(session: Session, ready: boolean, events: readonly 
         if (openRef.current) setRead(true);
         return;
       }
-      const { file, shared } = await syncCheckoffs(session, eventsRef.current);
+      const { file, shared, problem } = await syncCheckoffs(session, eventsRef.current);
       // What was checked off meanwhile.
       const waiting = waitingChanges(session);
       applyChanges(file, waiting);
@@ -100,7 +100,7 @@ export function useCheckoffs(session: Session, ready: boolean, events: readonly 
       show({ file, shared });
       await readNeeded();
       if (!openRef.current) return;
-      setProblem(null);
+      setProblem(problem);
       setRead(true);
     } catch (err) {
       // They keep waiting, and signing out says so.

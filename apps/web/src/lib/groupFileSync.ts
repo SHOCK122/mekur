@@ -13,6 +13,7 @@ import {
   writeGroup,
   type GroupFile,
   type NewSection,
+  type Section,
 } from "./groupFile.js";
 import { believable, createItem, removeItem, savedTime, saveItem } from "./itemStore.js";
 import { groupFileFor, isEntryFor, knownKeyring, loadKeyring, setGroupFile, type KeyringEntry } from "./keyring.js";
@@ -162,8 +163,9 @@ interface Opened {
 interface Shared {
   files: Map<string, Loaded>;
   opened: Map<string, Opened>;
-  /** Can't be read, and this device has no copy either. What was done to
-   * these keeps waiting. */
+  /** Can't be read, and this device has no copy either, or can't be saved.
+   * What was done to these keeps waiting, and everything else goes on: others
+   * can write to these files, so one must not be able to stop the rest. */
   unreadable: Set<string>;
   /** Their file no longer exists. */
   gone: SharedItem[];
@@ -180,14 +182,27 @@ async function loadFiles(session: Session, pointers: readonly CheckoffFile[]): P
       contents = decryptEnvelope(envelope, at.eventKey);
     } catch {
       const copy = readCopy(copyPrefix(session.userId) + id);
-      const group = copy && readGroup(copy.contents);
-      found.set(id, group && { at, nonce: envelope.nonce, savedAt: copy.savedAt, group, restored: true });
+      const group = copy && groupIn(copy);
+      found.set(id, group ? { at, nonce: envelope.nonce, savedAt: copy.savedAt, group, restored: true } : null);
       continue;
     }
-    const savedAt = believable(saved, contents);
-    found.set(id, { at, nonce: envelope.nonce, savedAt, group: readGroup(contents), restored: false });
+    try {
+      const savedAt = believable(saved, contents);
+      found.set(id, { at, nonce: envelope.nonce, savedAt, group: readGroup(contents), restored: false });
+    } catch {
+      // From a newer version of the app, so the copy can't take its place.
+      found.set(id, null);
+    }
   }
   return found;
+}
+
+function groupIn(copy: Copy): GroupFile | null {
+  try {
+    return readGroup(copy.contents);
+  } catch {
+    return null;
+  }
 }
 
 /** Most files that one item is followed through. */
@@ -218,7 +233,14 @@ async function open(session: Session, items: readonly SharedItem[]): Promise<Sha
         else shared.gone.push(item);
         continue;
       }
-      const section = openSection(file.group, at.eventId, item.key, file.savedAt);
+      let section: Section;
+      try {
+        section = openSection(file.group, at.eventId, item.key, file.savedAt);
+      } catch {
+        // From a newer version of the app.
+        shared.unreadable.add(item.id);
+        continue;
+      }
       if (section.kind === "moved") {
         if (move < MAX_MOVES) next.push({ item, at: section.to });
         else shared.unreadable.add(item.id);
@@ -280,6 +302,12 @@ async function saveFile(
   return contents;
 }
 const TOO_BIG = Symbol("too big");
+/** Nothing that this device can do makes room. */
+class FullError extends Error {
+  constructor() {
+    super("Shared check-offs don't fit any more, so they weren't saved.");
+  }
+}
 
 /** A new file with these items, which nothing points to yet. */
 async function createFile(session: Session, sections: readonly NewSection[], closed: boolean): Promise<CheckoffFile> {
@@ -287,7 +315,7 @@ async function createFile(session: Session, sections: readonly NewSection[], clo
   const at = await createItem(session, writeGroup(emptyGroup(), "", []));
   try {
     const contents = writeGroup({ ...emptyGroup(), closed }, at.eventId, sections);
-    if (groupSize(contents) > MAX_FILE_BYTES) throw new Error("These check-offs don't fit in a file, so they weren't saved.");
+    if (groupSize(contents) > MAX_FILE_BYTES) throw new FullError();
     if (!(await saveItem(session, at, contents))) throw new Error("Could not save the check-offs. Try again.");
     return at;
   } catch (err) {
@@ -312,7 +340,7 @@ async function moveItems(session: Session, shared: Shared, file: Loaded, moving:
   const saved = await saveFile(session, shared, file, notes);
   if (saved === null || saved === TOO_BIG) {
     await removeItem(session, to);
-    if (saved === TOO_BIG) throw new Error("Shared check-offs don't fit any more, so they weren't saved.");
+    if (saved === TOO_BIG) throw new FullError();
     return false;
   }
   await pointTo(session, moving.map(({ item }) => item), to);
@@ -339,7 +367,7 @@ async function makeRoom(session: Session, shared: Shared, file: Loaded): Promise
     if (groupSize(writeGroup(file.group, file.at.eventId, sections)) > MAX_FILE_BYTES) continue;
     return moveItems(session, shared, file, biggest.slice(0, count));
   }
-  throw new Error("Shared check-offs don't fit any more, so they weren't saved.");
+  throw new FullError();
 }
 
 /** Changes that wait on this device, and what the private file still has. */
@@ -392,7 +420,15 @@ export async function syncShared(
     if (!mine.some(({ changed }) => changed)) continue;
     restored ||= file.restored;
     const result = await saveFile(session, shared, file);
-    if (result === TOO_BIG) await makeRoom(session, shared, file);
+    if (result === TOO_BIG) {
+      try {
+        await makeRoom(session, shared, file);
+      } catch (err) {
+        if (!(err instanceof FullError)) throw err;
+        for (const { item } of mine) shared.unreadable.add(item.id);
+        continue;
+      }
+    }
     if (result === null || result === TOO_BIG) return null;
     const ids = new Set(mine.map(({ item }) => item.id));
     saved(waiting.filter((change) => ids.has(change.item)));
