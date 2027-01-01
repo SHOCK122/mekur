@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
 import { ensureTemporal } from "../src/lib/temporal.js";
 
 // Node 22 has no Temporal.
@@ -41,3 +42,9 @@ if (typeof HTMLDialogElement.prototype.showModal === "undefined") {
     this.querySelector<HTMLElement>("input:enabled, button:enabled")?.focus();
   };
 }
+
+// What one test stores is not for the next.
+afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
