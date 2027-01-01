@@ -4,6 +4,30 @@ Settled decisions, newest first. One entry per decision: date, decision,
 reason. To change one, add a new entry that supersedes it; don't edit the
 old one.
 
+## 2026-12-31: Substantial designs start from the least they could need
+
+**Decision:** For storage, syncing, encryption and major screens, four steps
+come before the search for how others solved it:
+
+1. Write down the floor: the least it could need in storage, requests,
+   waiting and taps. What is already known needn't be stored or asked.
+2. Measure the obvious solution with five years of realistic use, and
+   compare it with the floor.
+3. Get a second design from a fresh agent that knows the problem, the
+   constraints and the floor, but not the first design. It is asked to borrow
+   from another field.
+4. Compare, combine, and try once more if the gap is still large. Stop when
+   closing it adds more complexity than it is worth.
+
+Small work is exempt. The first trial is the log in the check-off file. Its
+result says whether the steps are kept or trimmed.
+
+**Reason:** The owner found the bitmap for check-offs by asking what actually
+has to be remembered: the dates follow from the repeat, so each day only
+needs a mark. The plan had been to store a list of dates. Agents should find
+such ideas themselves. The steps use more of the allowance, so they are only
+for designs that are costly to change later.
+
 ## 2026-12-28: Until the MVP, less waits for the owner
 
 **Decision:** Until the MVP is published, or someone other than the owner gets
