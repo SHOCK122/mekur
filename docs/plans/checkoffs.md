@@ -385,7 +385,8 @@ also finds what a device saved there that didn't know yet.
 people are told first that others will see them. So a shared item can have
 something in both files. Undoing a dismissal is saved in both, and stays in
 the private one until it is folded. Otherwise another device, whose copy still
-has the dismissal, would put it back.
+has the dismissal, would put it back. Not covered: undoing one from a year that
+has already moved to an older private file (#154 should look at it).
 
 **Items shared before #151** get a file when someone who can edit them shares
 them again. Checking them off doesn't do it: nothing says that they are
