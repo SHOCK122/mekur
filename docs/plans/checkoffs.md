@@ -173,10 +173,10 @@ the items daily, two fifths weekly and the rest once:
 
 | | Least it could take | Sections of 1, 2, 4, 8 KB | 1 KB, then steps of 512 bytes |
 |---|---|---|---|
-| 12 items, 2 people | 1 KB | 26 KB | 22 KB |
-| 30 items, 4 people | 4 KB | 83 KB | 69 KB |
+| 12 items, 2 people | 1 KB | 27 KB | 22 KB |
+| 30 items, 4 people | 4 KB | 81 KB | 69 KB |
 | 10 items, 12 people | 2 KB | 70 KB | 45 KB |
-| 80 items, 4 people | 11 KB | 221 KB | 183 KB |
+| 80 items, 4 people | 11 KB | 215 KB | 183 KB |
 
 How often others could see a section grow in those five years, and on which
 day first, for an item that 4 people share:
