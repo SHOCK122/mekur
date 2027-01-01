@@ -87,7 +87,8 @@ the code doesn't know.
 
 **One occurrence** is identified by the item's id and its `recurrenceId`,
 as for skips and moves. Check-offs, missed counts and the timeline all use
-that pair.
+that pair. The files use a name made from it (`lib/occurrenceKeys.ts`), which
+stays the same when the series is moved.
 
 **Decrypted content isn't trusted.** Check each field when reading it, and
 drop what is wrong without losing the item.
@@ -99,7 +100,8 @@ drop what is wrong without losing the item.
 | What is on today's list, and in what order | `lib/taskList.ts` | #130, then #131, #135, #136, #142 |
 | Drawing the list | `components/TaskList.tsx` | #130 |
 | Deadlines: when due, how near, overdue | `lib/deadline.ts` | #132, #146 |
-| Done, undone, dismissed, missed counts | `lib/checkoffs.ts` | #133, #134, #135, #145, #152, #154 |
+| Done, undone, dismissed | `lib/checkoffs.ts` | #133, #134, #145, #152, #154 |
+| Missed counts | `lib/missed.ts` | #135, #145 |
 | Reading and saving check-off files | `lib/stateFile.ts` | #150, #151, #153, #159 |
 | Tags and which are shown | `lib/tags.ts` | #138, #139 |
 | Nesting | `lib/nesting.ts` | #141, #142 |

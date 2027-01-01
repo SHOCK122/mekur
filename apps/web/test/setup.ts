@@ -1,27 +1,37 @@
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
 import { ensureTemporal } from "../src/lib/temporal.js";
 
 // Node 22 has no Temporal.
 await ensureTemporal();
 
-// jsdom has no PointerEvent, so `fireEvent.pointerMove(el, { clientX })`
-// dispatched a plain Event and the coordinates were silently dropped:
-// handlers read `undefined`, and drag/pan tests computed with NaN. A
-// MouseEvent carries the coordinates; that is all the handlers read.
-if (typeof globalThis.PointerEvent === "undefined") {
-  class PointerEventPolyfill extends MouseEvent {
-    readonly pointerId: number;
-    readonly pointerType: string;
-    readonly isPrimary: boolean;
-    constructor(type: string, init: PointerEventInit = {}) {
-      super(type, init);
-      this.pointerId = init.pointerId ?? 1;
-      this.pointerType = init.pointerType ?? "mouse";
-      this.isPrimary = init.isPrimary ?? true;
-    }
+// A pointer event made by a test is from the mouse unless it says otherwise.
+// The defaults of the standard are no type and not primary, which no real
+// press has.
+globalThis.PointerEvent = class extends globalThis.PointerEvent {
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, ...init });
   }
-  globalThis.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
-}
+};
+
+// jsdom throws for a pointer that isn't pressed, and doesn't count one that
+// only exists in a test's events. Real capture is covered in e2e/.
+Element.prototype.setPointerCapture = () => {};
+
+// Reduced motion, so that zooms and scrolls arrive at once. Tests of the
+// motion itself stub this.
+globalThis.matchMedia = (query) =>
+  Object.assign(new EventTarget(), {
+    matches: query === "(prefers-reduced-motion: reduce)",
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+  });
+
+// Testing Library drops a space at the edge of an inline element from an
+// accessible name ("Due:Card"), which browsers keep. Tests of such a name
+// make that space optional.
 
 // jsdom has <dialog> but not showModal. This opens it and moves focus to
 // the first control, as browsers do. Positioning, the inert page behind it
@@ -32,3 +42,9 @@ if (typeof HTMLDialogElement.prototype.showModal === "undefined") {
     this.querySelector<HTMLElement>("input:enabled, button:enabled")?.focus();
   };
 }
+
+// What one test stores is not for the next.
+afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});

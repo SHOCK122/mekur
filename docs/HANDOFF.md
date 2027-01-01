@@ -12,6 +12,11 @@ roadmap is the long-lived record.
 - `main` is green: 503 tests pass (crypto 22, shared 29, api 62,
   web 390), typecheck is clean, and both production builds work.
   Verified on Node 22.22 with PostgreSQL 16.
+- **Newer Node and the web tests:** Node 25 and later have a global
+  `localStorage` of their own, which used to hide jsdom's and break about
+  42 web tests. vitest 5 puts jsdom's in place, and
+  `apps/web/test/storage.test.ts` checks it. The web tests pass on Node
+  26.15 (2027-01-01). Moving to Node 26 is #62.
 - **Working end to end:** registration and login; encrypted events on a
   timeline (minutes-to-years zoom, four orientations, drag and keyboard
   editing, undo); recurrence including monthly/yearly patterns, time
@@ -40,35 +45,20 @@ roadmap is the long-lived record.
    repo. Treat TypeScript as settled, and ask the owner before proposing
    another language migration.
 
-All PRs except #1 are merged. Branches named `claude/*` on the remote are
+PR #1 was closed without merging: #2 replaced most of it, and its last two
+fixes are covered by #88 and #75. Branches named `claude/*` on the remote are
 leftovers from squash-merged PRs: their commits *look* unmerged but their
 content is on `main`. They can be deleted.
 
 ## First tasks
 
-1. **Port the remaining fix from PR #1, then close it.** PR #1
-   (`cleanup/dead-code-and-stale-openapi`, commit `7a32722`) predates the
-   capability-model refactor. Most of it was superseded by #2, and its
-   `CLAUDE.md` describes code that no longer exists (don't merge it). One
-   fix in it never reached `main`:
-   - **Web tests vs. newer Node.** On some Node versions, Node's own
-     experimental global `localStorage` shadows jsdom's, and ~42 web
-     tests failed silently in PR #1's testing. The fix there is an
-     in-memory `Storage` polyfill in `apps/web/test/setup.ts`. Do this
-     first if the server runs anything newer than Node 22.
-
-   Its other fix, for `EventEditPanel` taking focus 180ms after opening, is
-   no longer needed: the title now gets focus at once (#88).
-
-   Port it by hand (the files have changed since), with a test, then close
-   #1 with a note that the rest was superseded by #2.
-2. **Confirm before deleting.** "Delete" on a one-off event in the edit
+1. **Confirm before deleting.** "Delete" on a one-off event in the edit
    panel deletes it for *everyone* it's shared with, with no
    confirmation. Found in the #2 review, never picked up.
-3. **Phase 8's last item:** decide how a view-only event looks on the
+2. **Phase 8's last item:** decide how a view-only event looks on the
    timeline (today it differs only by lacking resize handles).
-4. Dependabot's PRs as they arrive.
-5. Then Phase 9 (sync efficiency and offline writes) per the roadmap.
+3. Dependabot's PRs as they arrive.
+4. Then Phase 9 (sync efficiency and offline writes) per the roadmap.
 
 ## Setting up the server
 

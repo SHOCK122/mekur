@@ -14,7 +14,7 @@ import { readDetails, type ItemDetails, type TagDefinition } from "./itemDetails
 import { isForEvent } from "./itemKind.js";
 import type { TagChange } from "./tags.js";
 import { entriesAfter, type EntryChange } from "./lists.js";
-import { ChangedElsewhereError, mergeChanges } from "./mergeChanges.js";
+import { ChangedElsewhereError, mergeChanges, withHistory } from "./mergeChanges.js";
 import type { Session } from "./session.js";
 import {
   knownKeyring,
@@ -240,16 +240,17 @@ export async function changeEntries(session: Session, listId: string, changes: E
 
 /** Saves what `changesTo` gives for the event as it is stored now. Null
  * leaves it as it is. */
-async function save<T extends Partial<EventContent> | null>(
+async function save(
   session: Session,
   eventId: string,
-  changesTo: (latest: DecryptedEvent) => T
-): Promise<T> {
+  changesTo: (latest: DecryptedEvent) => Partial<EventContent> | null
+): Promise<Partial<EventContent>> {
   const entry = await editableEntry(session, eventId, "edit");
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
     const { event: latest, nonce } = await readEvent(session, eventId);
-    const merged = changesTo(latest);
-    if (merged === null) return merged;
+    const changed = changesTo(latest);
+    if (changed === null) return {};
+    const merged = withHistory(changed, latest, new Date());
     const content = toContent(latest, merged);
     try {
       await apiFetch(session, `/events/${eventId}`, {
