@@ -167,7 +167,7 @@ describe("the task list in the schedule", () => {
     ]);
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(await screen.findByRole("button", { name: /, One$/ }));
+    await user.click(await screen.findByRole("button", { name: /, ?One$/ }));
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
     await waitFor(() => expect(list().queryByRole("button", { name: /^(?!Arrange ).*One$/ })).toBeNull());
     expect(list().getByRole("button", { name: /^(?!Arrange ).*Two$/ })).toHaveFocus();
