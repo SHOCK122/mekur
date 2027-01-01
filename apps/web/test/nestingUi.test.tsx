@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Schedule } from "../src/components/Schedule.js";
 import { useEvents } from "../src/hooks/useEvents.js";
 import { createEvent } from "../src/lib/events.js";
-import { changeNesting, clearKeyringCache } from "../src/lib/keyring.js";
+import { carryingFrom, changeNesting, clearKeyringCache } from "../src/lib/keyring.js";
 import { saveSession, type Session } from "../src/lib/session.js";
 import { keyringServer } from "./keyringServer.js";
 import { testSession } from "./testSession.js";
@@ -103,6 +103,8 @@ describe("nesting", () => {
 
   it("makes new goals under an item, one after another, with their place in one save", async () => {
     await put("Teeth", "Wake");
+    // Saved the first time an account is opened, which would be counted.
+    await carryingFrom(session, new Date());
     await show();
     const dialog = arrange("Wake");
     const field = dialog.getByLabelText("New goal under this");
