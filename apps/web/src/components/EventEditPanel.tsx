@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_OCCURRENCE_OVERRIDES, START_FIELDS, type EventContent, type RecurrenceRule } from "@schedule-app/shared";
 import { mayCheckOff, VIEW_ONLY } from "../lib/checkoffs.js";
-import { deadlineFromInput, deadlineText, deadlineToInput } from "../lib/deadline.js";
+import {
+  deadlineFromInput,
+  deadlineOf,
+  deadlineText,
+  deadlineToInput,
+  dueAfterFrom,
+  dueAfterFromInput,
+  dueAfterText,
+  dueAfterToInput,
+  type DeadlineInput,
+  type DueAfterInput,
+} from "../lib/deadline.js";
 import { hasStart } from "../lib/eventContent.js";
 import type { DecryptedEvent } from "../lib/events.js";
 import { DeadlineFields } from "./DeadlineFields.js";
+import { DueAfterFields } from "./DueAfterFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
 import { FoldedPart } from "./FoldedPart.js";
@@ -126,7 +138,8 @@ export function EventEditPanel({
   const [continuous, setContinuous] = useState(Boolean(event.continuous));
   const [recurrence, setRecurrence] = useState<RecurrenceRule | undefined>(event.recurrence);
   const [initialDeadline] = useState(() => deadlineToInput(event.deadline));
-  const [deadline, setDeadline] = useState(initialDeadline);
+  const [typedDeadline, setDeadline] = useState<DeadlineInput | null>(null);
+  const [typedDueAfter, setDueAfter] = useState<DueAfterInput | null>(null);
   const repeats = !noTime && recurrence !== undefined;
   const [tagDraft, setTagDraft] = useState({ ...NO_TAGS, chosen: event.privateDetails?.tags ?? [] });
   // They can be saved while the rest isn't, and the panel then stays open.
@@ -153,6 +166,8 @@ export function EventEditPanel({
     const override = findOverride(moved, occurrence);
     return { series, current: override ? { startTime: override.startTime, endTime: override.endTime } : series };
   });
+  /** Of something that repeats: that of the occurrence that was opened. */
+  const shownDeadline = deadlineOf(event, occurrenceTimes ? new Date(occurrenceTimes.current.startTime) : undefined);
   const [initialOccurrenceStart] = useState(() =>
     occurrenceTimes ? toLocalInput(new Date(occurrenceTimes.current.startTime)) : ""
   );
@@ -180,6 +195,20 @@ export function EventEditPanel({
     start !== initialStart && timed && recurrence?.extraTimes && hasExtraTimes(timed)
       ? movingStart(timed, times, recurrence)
       : null;
+  // A deadline that wasn't typed stays as far from the start when the item
+  // begins to repeat, or no longer does.
+  const firstStart = new Date(startsAt || opened.startTime || Date.now());
+  const deadline =
+    typedDeadline ??
+    (opened.recurrence && !recurrence ? deadlineToInput(deadlineOf(opened, firstStart)) : initialDeadline);
+  const dueAfter =
+    recurrence &&
+    (typedDueAfter?.unit === dueAfterToInput(undefined, recurrence).unit
+      ? typedDueAfter
+      : dueAfterToInput(
+          opened.dueAfter ?? (deadlineFromInput(deadline) ? dueAfterFrom(deadlineFromInput(deadline)!, firstStart, recurrence) : undefined),
+          recurrence
+        ));
   const newTimes = startsAt ? withNewStart({ startTime: startsAt }) : null;
   const meetsOther = timed && newTimes !== null && timesPerDay({ ...timed, ...newTimes }) < timesPerDay(timed);
   const [busy, setBusy] = useState(false);
@@ -241,6 +270,11 @@ export function EventEditPanel({
       setError("Give the event a title.");
       return;
     }
+    const due = repeats && dueAfter ? dueAfterFromInput(dueAfter) : undefined;
+    if (typeof due === "string") {
+      setError(due);
+      return;
+    }
     if (noTime) {
       await saveChanges({ ...changedApartFromTimes(), ...(hasStart(opened) ? withoutStart() : {}) });
       return;
@@ -300,7 +334,10 @@ export function EventEditPanel({
     // As with times, one that wasn't touched here stays exactly as it was.
     const touched = deadline.date !== initialDeadline.date || deadline.time !== initialDeadline.time;
     const nextDeadline = repeats ? undefined : touched ? deadlineFromInput(deadline) : opened.deadline;
+    const due = repeats && dueAfter ? dueAfterFromInput(dueAfter) : undefined;
+    const nextDue = typeof due === "string" ? opened.dueAfter : due;
     return {
+      ...(JSON.stringify(nextDue) !== JSON.stringify(opened.dueAfter) ? { dueAfter: nextDue } : {}),
       ...(nextDeadline !== opened.deadline ? { deadline: nextDeadline } : {}),
       ...(title !== (opened.title ?? "") ? { title: title.trim() } : {}),
       ...(important !== Boolean(opened.important) ? { important } : {}),
@@ -571,20 +608,16 @@ export function EventEditPanel({
             )}
 
             {readOnly
-              ? event.deadline && <p>Due {deadlineText(event.deadline)}</p>
-              : !onlyThisOne && (
-                  <>
-                    {!repeats && <DeadlineFields value={deadline} onChange={setDeadline} />}
-                    <div role="status" className="field-hint">
-                      {repeats && deadline.date && (
-                        <p>
-                          Something that repeats can’t have a deadline yet.{" "}
-                          {opened.deadline ? "Saving removes it." : "It won’t be saved."}
-                        </p>
-                      )}
-                    </div>
-                  </>
-                )}
+              ? (shownDeadline || event.dueAfter) && (
+                  <p>Due {shownDeadline ? deadlineText(shownDeadline) : dueAfterText(event.dueAfter!)}</p>
+                )
+              : !onlyThisOne &&
+                (repeats && dueAfter ? (
+                  <DueAfterFields value={dueAfter} onChange={setDueAfter} start={firstStart} timeZone={recurrence.tzid} />
+                ) : (
+                  <DeadlineFields value={deadline} onChange={setDeadline} />
+                ))}
+            {onlyThisOne && shownDeadline && <p>Due {deadlineText(shownDeadline)}</p>}
           </fieldset>
 
           {!onlyThisOne && (
