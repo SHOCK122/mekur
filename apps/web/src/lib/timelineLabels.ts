@@ -10,9 +10,9 @@ import type { GridLevelId, GridLevelLines, GridView } from "./timelineGrid.js";
 // ---------------------------------------------------------------------------
 
 /** Text is hidden while its line is weaker than this. */
-const TEXT_FROM = 0.85;
+export const TEXT_FROM = 0.85;
 /** From here on text is easy to read. */
-const TEXT_READABLE_FROM = 0.9;
+export const TEXT_READABLE_FROM = 0.9;
 /** The strengths the curve runs between, over that range. */
 const FAINTEST_TEXT = 0.01;
 export const READABLE_TEXT = 0.95;
@@ -35,7 +35,7 @@ export function isHalfFaded(line: number): boolean {
 
 /** Where a label that was half-faded has got to since the zoom stopped. */
 export interface Settled {
-  level: GridLevelId;
+  id: string;
   /** Its line's strength when the zoom stopped. */
   line: number;
   text: number;

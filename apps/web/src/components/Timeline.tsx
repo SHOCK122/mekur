@@ -34,7 +34,6 @@ import { TimelineLabels } from "./TimelineLabels.js";
 import { TimelineNames, lineAt } from "./TimelineNames.js";
 import { placeNames, type NamePlacement } from "../lib/timelineNames.js";
 import { inTimeOrder, rolodexRows, wheelSteps, type RolodexEntry, type WheelSum } from "../lib/rolodex.js";
-import { columnsAt } from "../lib/timeColumns.js";
 import { loadLayout, saveLayout } from "../lib/timelineLayout.js";
 import { motionAllowed } from "../lib/motion.js";
 import { useRolodex } from "../hooks/useRolodex.js";
@@ -1902,7 +1901,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         }}
       >
         {vertical && columnsOpen ? (
-          <TimeColumns id={columnsId} columns={columnsAt(msPerPx)} levels={grid} view={gridView} />
+          <TimeColumns id={columnsId} levels={grid} view={gridView} />
         ) : (
           <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
         )}

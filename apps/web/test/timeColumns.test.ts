@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { columnsAt, columnsThatFit, MIN_EVENTS_PX, DAY_FROM_DAY_PX, MONTH_FROM_DAY_PX, TIME_FROM_DAY_PX, valuesAround } from "../src/lib/timeColumns.js";
+import {
+  columnFades,
+  DAY_FROM_DAY_PX,
+  FADE_ZOOM,
+  labelsStandAlone,
+  MIN_BESIDE_LABELS_PX,
+  MIN_EVENTS_PX,
+  MONTH_FROM_DAY_PX,
+  monthGoesWithDay,
+  TIME_FROM_DAY_PX,
+  valuesAround,
+} from "../src/lib/timeColumns.js";
+import { isHalfFaded, labelCurve, READABLE_TEXT } from "../src/lib/timelineLabels.js";
 
 const DAY = 86_400_000;
 const at = (iso: string) => Temporal.ZonedDateTime.from(iso).epochMilliseconds;
@@ -8,28 +20,47 @@ const days = (iso: string, zone: string, unit: "day" | "month" | "year" = "day",
     Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone).toPlainDateTime().toString({ smallestUnit: "minute" })
   );
 
-describe("which columns there are", () => {
-  it("goes from the time to only the year while zooming out", () => {
-    expect(columnsAt(DAY / 5000)).toEqual(["time", "day", "month"]);
-    expect(columnsAt(DAY / TIME_FROM_DAY_PX)).toEqual(["time", "day", "month"]);
-    expect(columnsAt(DAY / (TIME_FROM_DAY_PX - 1))).toEqual(["day", "month"]);
-    expect(columnsAt(DAY / (DAY_FROM_DAY_PX - 0.1))).toEqual(["month"]);
-    expect(columnsAt(DAY / (MONTH_FROM_DAY_PX - 0.1))).toEqual(["year"]);
+describe("how far in each column is", () => {
+  const curve = (dayPx: number) => columnFades(DAY / dayPx).map(({ strength }) => labelCurve(strength));
+  it("goes from all to none, one at a time, while zooming out", () => {
+    const from = [TIME_FROM_DAY_PX, DAY_FROM_DAY_PX, MONTH_FROM_DAY_PX];
+    from.forEach((px, i) => {
+      const before = Array(i).fill(0);
+      const after = Array(2 - i).fill(1);
+      expect(curve(px)).toEqual([...before, 0, ...after]);
+      const [now] = curve(px * FADE_ZOOM ** 0.5).slice(i);
+      expect(now).toBeGreaterThan(0.3);
+      expect(now).toBeLessThan(0.7);
+      expect(curve(px * FADE_ZOOM * 1.001)[i]).toBeGreaterThanOrEqual(READABLE_TEXT);
+    });
+    for (let px = 5000; px > 0.1; px /= 1.01) {
+      const halfway = columnFades(DAY / px).filter(({ strength }) => isHalfFaded(strength));
+      expect(halfway.length).toBeLessThanOrEqual(1);
+    }
+  });
+  it("never jumps", () => {
+    let last = curve(5000);
+    for (let px = 5000; px > 0.1; px /= 1.002) {
+      const next = curve(px);
+      next.forEach((value, i) => expect(Math.abs(value - last[i]!)).toBeLessThan(0.03));
+      last = next;
+    }
   });
 });
 
-describe("which columns fit", () => {
-  const widths = { time: 60, day: 34, month: 40, year: 36 };
-  const fitting = (room: number, dayPx = 200) => columnsThatFit(columnsAt(DAY / dayPx), widths, MIN_EVENTS_PX + room);
-  it("folds the month into the day, but always keeps the time and the day", () => {
-    expect(fitting(134)).toEqual(["time", "day", "month"]);
-    expect(fitting(133)).toEqual(["time", "day"]);
-    expect(fitting(0)).toEqual(["time", "day"]);
-    expect(fitting(73, 20)).toEqual(["day"]);
+describe("where the month goes", () => {
+  it("is with the day when its own column would leave too little room", () => {
+    const widths = { time: 60, labels: 80, day: 34, month: 40 };
+    expect(monthGoesWithDay(widths, MIN_EVENTS_PX + 154)).toBe(false);
+    expect(monthGoesWithDay(widths, MIN_EVENTS_PX + 153)).toBe(true);
   });
-  it("keeps a month or a year that is alone", () => {
-    expect(fitting(0, 2)).toEqual(["month"]);
-    expect(fitting(0, 0.1)).toEqual(["year"]);
+});
+
+describe("the labels", () => {
+  it("stand alone when the day beside them would leave next to nothing", () => {
+    const widths = { labels: 160, day: 58 };
+    expect(labelsStandAlone(widths, MIN_BESIDE_LABELS_PX + 218)).toBe(false);
+    expect(labelsStandAlone(widths, MIN_BESIDE_LABELS_PX + 217)).toBe(true);
   });
 });
 
