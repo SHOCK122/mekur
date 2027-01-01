@@ -1901,7 +1901,13 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         }}
       >
         {vertical && columnsOpen ? (
-          <TimeColumns id={columnsId} levels={grid} view={gridView} />
+          <TimeColumns
+            id={columnsId}
+            levels={grid}
+            view={gridView}
+            onMoveBy={(ms) => moveView((current) => current + ms)}
+            onMoveTo={moveView}
+          />
         ) : (
           <TimelineLabels levels={grid} view={gridView} axis={orientation.axis} />
         )}

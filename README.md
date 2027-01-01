@@ -33,7 +33,7 @@ planner in one, private without making a fuss about it. See
   event's edges to change its times, drag it away from the base to raise its
   priority. In vertical layouts, names that don't all fit become a list that
   moves the timeline with it, and columns for the time, day, month and year
-  open from the right edge.
+  open from the right edge and move the timeline too.
 - **Today's list** — what is on today, the most urgent first, beside the
   timeline or above it on a phone. It stays still while you use it.
 - **Deadlines** — a day, or a day and a time. Something with only a
@@ -177,9 +177,11 @@ It starts its own servers and never touches the development ones: an API
 on port 3100 (plus an invite-mode API on 3101) using the
 `scheduleapp_e2e` database, created and migrated if missing, and a web
 dev server on 5273. Set `E2E_DATABASE_URL` to use another PostgreSQL;
-the database name must stay `scheduleapp_e2e`. Outside CI, servers
-already running on those ports are reused. Failures leave a trace in
-`test-results/`; open it with `npx playwright show-trace <path>`.
+the database name must stay `scheduleapp_e2e`. Only one run at a time
+fits on a machine: a second one stops at once and says that a port is
+already used. Wait for the first to end, then start it again. Failures
+leave a trace in `test-results/`; open it with
+`npx playwright show-trace <path>`.
 
 ## Project structure
 

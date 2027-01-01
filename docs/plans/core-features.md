@@ -35,7 +35,7 @@ Built after #114 to #116 and #119 to #121 (`timeline.md`).
 | 23 | #155 Shared nesting that updates for everyone | #147, #151 |
 | 24 | #159 Names in group files, hidden from people who join by code | #151 |
 | 25 | #152 Check off shared items for everyone | #159 |
-| 26 | #153 Save check-off files on a fixed schedule and at a fixed size, with "Update now" | #152 |
+| 26 | #153 Save check-off files on a fixed schedule and at a fixed size, with "Update now" | #152, #253 |
 | 27 | #154 Dismissing shared items: tell the others | #145, #152 |
 
 This is the order the builder reaches them in: the oldest issue whose needs

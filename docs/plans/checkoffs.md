@@ -31,7 +31,7 @@ way, change this plan in the same PR, except for what the owner decided.
 | Question | Found | What mekur does with it |
 |---|---|---|
 | How is completion shared? | iCalendar and JSCalendar store progress for each participant. JSCalendar calls a task completed when *all* participants have completed it [1][2]. Todoist allows one person per task, and suggests copying the task for each person if several must do it [3]. | Store it per person, as the standards do. The rule on top is ours: anyone counts for everyone. "One each" is JSCalendar's rule, so it fits later. |
-| Which states? | Loop Habit Tracker, an open-source habit app, stores a small number per day, with separate values for no, yes and skipped [4]. | The same idea, in 2 bits. |
+| Which states? | Loop Habit Tracker, an open-source habit app, stores a small number per day, with separate values for no, yes and skipped [4]. | The same idea, with a bit for each day. |
 | How do devices merge? | Replicache keeps unconfirmed changes on the device and replays them on the server's newest version [5]. Actual Budget merges messages ordered by a hybrid logical clock [6]. | Replay, because saves can be made to follow one another (see "Saving"). There is no need to merge two bitmaps, and a full CRDT library would be large for three states. The clock idea is useful for ordering. |
 | How do logs stay small? | Actual keeps every change. The way to shrink its file is a "sync reset", which discards changes other devices haven't synced yet [7]. Secsync, for encrypted documents, uses snapshots with the updates since then [8]. | Snapshot and updates in one file: the bitmap is the snapshot. A late device keeps its changes, which is where the reset fails. |
 | Forgetting too early? | Cassandra, a distributed database, documents deleted data coming back as "zombies" when a machine returns after the deletion marker has expired [9]. | After folding, the bitmap still holds the result, so an old change can be compared with it. |
@@ -41,37 +41,57 @@ way, change this plan in the same PR, except for what the owner decided.
 
 ## The file
 
-Both kinds have the same shape and are saved as an ordinary item, with the
-same `keyId`, so the database doesn't mark them.
+Both kinds are saved as an ordinary item, with the same `keyId`, so the
+database doesn't mark them. The private file is ordinary JSON with packed
+parts (#253):
 
 ```
 file
   v, revision          format, and a count that only goes up
+  clock                the latest time the server is known to have had
   foldedUntil          log entries before this are in the history
-  sections[]           private file: one for each item
-                       group file: one for each item, encrypted separately
-section
-  item                 private file: the item's id
-                       group file: a tag only holders of the item can make
-  people[]             random id for this section
-  names                group file only: names and contact details, encrypted
-                       with a key that people who join by code don't get
-  history[]            bitmaps, or a list
-  log[]                whose state, changed by whom, occurrence, state,
-                       when, device
-  nesting              group file only: shared sub-items, in order
+  salt                 part of every fingerprint
+  archives[]           older files, with the years they hold
+  repeats[]            one for each repeat and time of day
+    item, track          the item's id, and which time of day
+    person               left out for the file's owner
+    done                 for each year, a bit for each day
+    dismissed, undone    the same. Rarely there
+    times                of a repeat by the hour or minute, a list instead
+  once[]               one for each year: what doesn't repeat
+    year                 when it was checked off. Left out for the oldest
+    done                 fingerprints, sorted
+    dismissed, undone    the same. Rarely there
+  log                  one packed text, and the names it refers to:
+  devices[], people[]
 ```
 
+A group file (#151) has one section for each item, encrypted separately, and
+each section has this shape. In place of the item's id it has a tag that only
+holders of the item can make. It also has:
+
+```
+  people[]             random id for this section
+  names                names and contact details, encrypted with a key that
+                       people who join by code don't get
+  nesting              shared sub-items, in order
+```
+
+Fields that an app doesn't know are kept when it saves. A change to what is
+inside a packed text needs a new `v`: an older app then refuses to save, and
+asks to reload.
+
 **Bitmaps.** One for each person and time of day. Each local day, in the
-repeat's own time zone, has a fixed position of 2 bits.
+repeat's own time zone, has a fixed position.
 
 - The position follows from the date alone, so nothing walks the series from
   its start. Weekly and monthly repeats leave gaps, which cost little: a
-  year is 92 bytes.
+  year is 46 bytes.
 - One year is one piece, so old years can move on by themselves.
-- `0` not done, `1` done, `2` dismissed. `3` is not done as well, but also
-  when an older file says otherwise. Without it, undoing something from a
-  year that has moved on would not last.
+- A day without a bit is not done. Dismissed days have a bitmap of their own,
+  which is only there when there are some. So do days that are `undone`: not
+  done, also when an older file says otherwise. Without that, undoing
+  something from a year that has moved on would not last.
 - A changed repeat starts a new bitmap from that moment. The old one stays
   readable without knowing the old repeat.
 - As built (#134), the day is the one that the occurrence would have if the
@@ -80,29 +100,57 @@ repeat's own time zone, has a fixed position of 2 bits.
   but not what anyone checked off. A monthly or yearly repeat uses the first
   day of the month or year, because "the first Monday" moved by a day moves
   each month by another number of days.
-- Ten years of a daily item take 1.5 KB, and 3.7 KB with the log of the last
-  30 days. At 12 times a day it is 16 KB and 45 KB. All before encryption.
-- One-off items, list entries, and repeats by the hour or minute use a list.
+- Repeats by the hour or minute keep a list of their latest 200.
+
+**Fingerprints.** For one-off items and entries of lists, the file has the
+first 6 bytes of a salted SHA-256 of the item's id, the entry and the person.
+Whoever asks whether something is done has its id. So the file can't list
+what is in it, and nothing needs that.
+
+- They are in one sorted group for each year, so that the oldest can move to
+  an older file first. What comes from the first format has no year, and
+  counts as the oldest.
+- Two of them can be the same, and then one item would show as done. For one
+  file with 5,000 of them, the chance is about 1 in 20 million.
 
 **Whose and by whom.** Each log entry says whose state it changes and who
 changed it. These differ when Sam unchecks what Ada did. Unchecking for
 everyone is one entry for "everyone", so it also covers a check-off that
 arrives late from someone else's device but was made earlier.
 
+**A change** is known by its device, the time and count it was made with, and
+a random number that each tab picks. So one that is sent twice counts once,
+also when its time was corrected because of a wrong clock: then the original
+is kept with it. Two tabs can record something in the same millisecond, as
+recording takes no lock.
+
 **The log** keeps about 30 days, and at most 1,000 changes in the
 private file or 200 for one shared item. Older ones are folded into the
-history, which keeps who and what, but not when.
+history, which keeps who and what, but not when. Each change takes about 8
+bytes: its state, which repeat, which device, the milliseconds since the one
+before, and the tab's number. Anything else is there only if it is needed.
 
-**Size.** A test with 20 daily items, 20 check-offs a day and 300 one-off
-items took about 25 KB after a year and 62 KB after five, before encryption.
-A list of dates would need about 250 KB a year. As built (#150), the same
-takes 68 KB after a year and 79 KB after five: the log of 30 days is most of
-it. Compressing it before encryption would help, if #153 needs smaller files.
+**Size.** Measured with the real code, before encryption (#253):
+
+| | After 1 year | After 5 years |
+|---|---|---|
+| Light: 5 daily, 3 weekly, 100 one-offs a year | 3 KB | 9 KB |
+| Busy: 20 daily, 5 weekly, 300 one-offs a year | 11 KB | 28 KB |
+| Heavy: 30 daily (5 of them 4 times a day), 10 weekly, 1,000 one-offs or list ticks a year | 26 KB | 73 KB |
+
+So light and busy use stay within the smallest step of #153, 32 KB, for five
+years. The first format (#150) took 48, 150 and 425 KB after five years. Ten
+years of a daily item take under 1 KB, besides the log.
+
+**Files in the first format** are read, and turned into this one on the next
+save. Their changes keep the ids they had until they are folded, at most 30
+days later. So a change that still waits on another device in the old form is
+known again. There is no way back: an app from before #253 asks to reload.
 
 An item holds just under 96 KB (128 KB as base64, encryption included). When
 the private file is full, its oldest years move to a second file, which is
-read only when someone scrolls back that far. One-off items that were checked
-off longest ago move as well. Because an old item can still be on screen, a
+read only when someone scrolls back that far. One-off items move as well, the
+oldest year first. Because an old item can still be on screen, a
 file with such items is read along with the first. The log is shortened only
 when that isn't enough, and this year's bitmaps move last. The older file is
 saved before the first one, so an interruption leaves history in both, not in

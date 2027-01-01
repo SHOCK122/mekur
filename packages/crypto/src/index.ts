@@ -109,6 +109,16 @@ export function sha256Base64(keyBase64: string): string {
   return toBase64(sha256(fromBase64(keyBase64)));
 }
 
+/**
+ * The first `length` bytes of a salted SHA-256 of `text`, in base64: a short
+ * name for something that the reader already knows. It doesn't hide a text
+ * that can be guessed from someone who has the salt, so keep it encrypted.
+ */
+export function shortHash(salt: string, text: string, length: number): string {
+  const input = new TextEncoder().encode(JSON.stringify([salt, text]));
+  return toBase64(sha256(input).subarray(0, length));
+}
+
 /** Generates a fresh random 32-byte symmetric key, e.g. a per-event key. */
 export function generateSymmetricKey(): string {
   return toBase64(randomBytes(KEY_LENGTH));

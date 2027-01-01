@@ -7,6 +7,8 @@ interface TagManagerProps {
   tags: TagDefinition[];
   /** How many items have a tag, by its id. */
   counts: ReadonlyMap<string, number>;
+  /** Whether some item has tags that everyone who has it sees. */
+  someShared: boolean;
   /** These resolve to whether it was saved. If not, `saveError` says why. */
   onAdd: (name: string) => Promise<boolean>;
   onRename: (id: string, name: string) => Promise<boolean>;
@@ -21,6 +23,7 @@ interface TagManagerProps {
 export function TagManager({
   tags,
   counts,
+  someShared,
   onAdd,
   onRename,
   onDelete,
@@ -130,7 +133,10 @@ export function TagManager({
     <ModalDialog label="Your tags" onClose={onClose} returnFocus={returnFocus}>
       <div className="tag-manager" ref={contentRef}>
         <h2 id={headingId}>Your tags</h2>
-        <p className="field-hint">Only you see these, also on items that are shared.</p>
+        <p className="field-hint">
+          Only you see these, unless you share an item&rsquo;s tags.
+          {someShared && " Renaming or deleting one here doesn’t change it where it is shared."}
+        </p>
         {tags.length > 0 && (
           <ul role="list" aria-labelledby={headingId}>
             {tags.map((tag) => (
