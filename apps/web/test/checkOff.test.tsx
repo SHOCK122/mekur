@@ -126,12 +126,6 @@ describe("checking off in the list", () => {
     expect(timelineName("Dentist")).not.toHaveTextContent("✓");
   });
 
-  it("isn't offered for something that repeats", async () => {
-    await open(task("Breakfast", 8, { recurrence: { freq: "DAILY", interval: 1 } }));
-    expect(row("Breakfast")).toBeInTheDocument();
-    expect(list().queryByRole("checkbox")).toBeNull();
-  });
-
   it("someone who can only view it can't, and is told why", async () => {
     const { ids, unmount } = await open(task("Party", 18));
     unmount();
@@ -279,10 +273,146 @@ describe("checking off in the details", () => {
     await waitFor(() => expect(box("Pills")).toBeInTheDocument());
   });
 
-  it("isn't there for something that repeats, or will", async () => {
+  it("isn't there for something that will repeat", async () => {
     await open(task("Pills", 8));
     fireEvent.click(row("Pills"));
     fireEvent.click(dialog().getByRole("button", { name: /repeat/i }));
     expect(dialog().queryByRole("checkbox", { name: "Done" })).toBeNull();
+  });
+});
+
+describe("checking off something that repeats", () => {
+  const daily: EventContent["recurrence"] = { freq: "DAILY", interval: 1, tzid: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  const breakfast = (more: Partial<EventContent> = {}) => ({ title: "Breakfast", startTime: at(8, 7), recurrence: daily, ...more });
+  const dialog = () => within(screen.getByRole("dialog"));
+  const save = async () => {
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  const nextDay = () => act(async () => {
+    vi.setSystemTime(new Date(2027, 2, 11, 12));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+  });
+
+  it("counts for today only", async () => {
+    await open(breakfast(), task("Dentist", 14));
+    fireEvent.click(box("Breakfast"));
+    expect(titles()).toEqual(["Dentist"]);
+    expect(note()).toHaveTextContent("“Breakfast” is done.");
+    fireEvent.click(doneToggle()!);
+    expect(doneList().getByRole("button", { name: /Breakfast/ })).toHaveTextContent(/8:00/);
+    await nextDay();
+    expect(titles()).toEqual(["Breakfast"]);
+    expect(box("Breakfast")).not.toBeChecked();
+    expect(doneToggle()).toBeNull();
+  });
+
+  it("can be undone, and unchecked in Done", async () => {
+    await open(breakfast(), task("Dentist", 14));
+    fireEvent.click(box("Breakfast"));
+    fireEvent.click(list().getByRole("button", { name: "Undo: Breakfast" }));
+    expect(row("Breakfast")).toHaveFocus();
+    fireEvent.click(box("Breakfast"));
+    fireEvent.click(doneToggle()!);
+    fireEvent.click(doneList().getByRole("checkbox"));
+    expect(titles()).toEqual(["Breakfast", "Dentist"]);
+    // Undoing that goes to where it is now.
+    fireEvent.click(list().getByRole("button", { name: "Undo: Breakfast" }));
+    expect(doneList().getByRole("checkbox")).toBeChecked();
+    expect(doneList().getByRole("button", { name: /Breakfast/ })).toHaveFocus();
+  });
+
+  it("each time of the day on its own, and says which", async () => {
+    await open(breakfast({ title: "Teeth", recurrence: { ...daily!, extraTimes: ["21:15"] } }), task("Dentist", 14));
+    const both = list().getAllByRole("checkbox", { name: /^Done: Teeth, / });
+    expect(both.map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/8:00/), expect.stringMatching(/9:15/)]);
+    both[0]!.focus();
+    fireEvent.click(both[0]!);
+    expect(titles()).toEqual(["Dentist", expect.stringMatching(/^Teeth, 9:15/)]);
+    // The next one down, not the evening's.
+    expect(box("Dentist")).toHaveFocus();
+  });
+
+  it("stays checked when the series is moved, to another day or time", async () => {
+    await open(breakfast());
+    fireEvent.click(box("Breakfast"));
+    fireEvent.click(doneToggle()!);
+    fireEvent.click(doneList().getByRole("button", { name: /Breakfast/ }));
+    // Another time of day keeps it.
+    fireEvent.change(dialog().getByLabelText("Starts"), { target: { value: "2027-03-07T10:00" } });
+    await save();
+    await waitFor(() => expect(doneList().getByRole("button", { name: /Breakfast/ })).toHaveTextContent(/10:00/));
+    fireEvent.click(doneList().getByRole("button", { name: /Breakfast/ }));
+    // A day later, it is tomorrow's.
+    fireEvent.change(dialog().getByLabelText("Starts"), { target: { value: "2027-03-08T10:00" } });
+    await save();
+    await waitFor(() => expect(box("Breakfast")).not.toBeChecked());
+    await nextDay();
+    await waitFor(() => expect(doneToggle()).toBeInTheDocument());
+  });
+
+  it("in the details, of the one that was opened, also together with moving only that one", async () => {
+    await open(breakfast());
+    fireEvent.click(row("Breakfast"));
+    expect(dialog().getByRole("checkbox", { name: /^Done on .*Mar 10|^Done on .*10 Mar/ })).not.toBeChecked();
+    fireEvent.click(dialog().getByRole("radio", { name: /only this one/i }));
+    fireEvent.change(dialog().getByLabelText("Starts"), { target: { value: "2027-03-10T09:30" } });
+    fireEvent.click(dialog().getByRole("checkbox", { name: /^Done on/ }));
+    await save();
+    fireEvent.click(doneToggle()!);
+    expect(doneList().getByRole("button", { name: /Breakfast/ })).toHaveTextContent(/9:30/);
+    fireEvent.click(doneList().getByRole("button", { name: /Breakfast/ }));
+    expect(dialog().getByRole("checkbox", { name: /^Done on/ })).toBeChecked();
+  });
+
+  it("stays checked today when the repeat is changed", async () => {
+    await open(breakfast());
+    fireEvent.click(box("Breakfast"));
+    fireEvent.click(doneToggle()!);
+    fireEvent.click(doneList().getByRole("button", { name: /Breakfast/ }));
+    fireEvent.change(dialog().getByLabelText(/^Every$|interval/i), { target: { value: "3" } });
+    await save();
+    // Every three days from the 7th: today still.
+    expect(doneList().getByRole("checkbox")).toBeChecked();
+    const [event] = (await listEvents(session)).events;
+    expect(event!.history).toMatchObject([{ id: 0 }, { id: 1, since: new Date().toISOString() }]);
+  });
+
+  it("marks the occurrences on the timeline that are done", async () => {
+    await open(breakfast());
+    fireEvent.click(box("Breakfast"));
+    expect(timelineName("Breakfast")).toHaveTextContent("Done: ✓Breakfast");
+  });
+
+  it("someone who can only view it is told why not", async () => {
+    const { unmount } = await open(breakfast());
+    unmount();
+    viewOnly();
+    clearKeyringCache();
+    render(<Harness />);
+    const checkbox = await waitFor(() => box("Breakfast"));
+    fireEvent.click(checkbox);
+    expect(note()).toHaveTextContent("Only people who can edit this can check it off.");
+    expect(waitingChanges(session)).toEqual([]);
+  });
+
+  it("reads an older file once something from then is on screen", async () => {
+    const { unmount } = await open(breakfast({ startTime: at(8, 1) }));
+    fireEvent.click(box("Breakfast"));
+    await waitFor(() => expect(waitingChanges(session)).toEqual([]));
+    unmount();
+    const { file } = server.contents<any>().entries.find((e: any) => e.itemKind === "checkoffs");
+    const main = readFile(decryptEnvelope(server.events.get(file.eventId)!, file.eventKey), Date.now());
+    // All of it moves to an older file.
+    main.clock += 40 * 86_400_000;
+    fold(main);
+    const older = { ...main, raw: {} };
+    const archive = { eventId: "00000000-0000-4000-b000-000000000002", viewToken: "v", editToken: "e", eventKey: file.eventKey };
+    server.events.set(archive.eventId, encryptEnvelope(writeFile(older), file.eventKey, "event"));
+    const next = { ...emptyFile(), revision: main.revision + 1, clock: Date.now(), archives: [{ ...archive, years: [2027], lists: false }] };
+    server.events.set(file.eventId, encryptEnvelope(writeFile(next), file.eventKey, "event"));
+    for (const key of Object.keys(localStorage)) if (/checkoff/i.test(key)) localStorage.removeItem(key);
+    render(<Harness />);
+    await waitFor(() => expect(doneToggle()).toHaveTextContent("Done (1)"));
   });
 });

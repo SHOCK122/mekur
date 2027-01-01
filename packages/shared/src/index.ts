@@ -211,6 +211,38 @@ function localTimeAt(instant: Date, timeZone: string): number {
   return (read("hour") * 3600 + read("minute") * 60 + read("second")) * 1000 + instant.getUTCMilliseconds();
 }
 
+const whole = z.number().int();
+
+/**
+ * How to find what was checked off of a repeating item. Check-offs are kept
+ * by day, in files of their own, one for each person. Whoever moves the item
+ * can't change those of others, so the item says how far it was moved. An
+ * item that was never moved, and whose repeat never changed, needs none of
+ * this.
+ *
+ * Each entry is for the time since the repeat was last changed. Numbers count
+ * the entry's `unit`: days, months or years since 1970, or milliseconds.
+ */
+export const HistoryEraSchema = z.object({
+  /** Part of the name that check-offs are kept under. Never used again. */
+  id: whole.min(0),
+  /** When this repeat was chosen. Absent for the first one. */
+  since: IsoDateTimeSchema.optional(),
+  unit: z.enum(["day", "month", "year", "time"]),
+  /** The series' first start when this repeat was chosen. */
+  from: whole,
+  /** How much later the series is now. */
+  moved: whole.optional(),
+  /** For "every few weeks", how many. */
+  weeks: whole.min(2).optional(),
+  /** Several times a day: each keeps the name it had first. */
+  times: z.array(z.object({ at: z.string(), name: z.string().max(20), moved: whole.optional() })).max(MAX_EXTRA_TIMES + 1).optional(),
+});
+export type HistoryEra = z.infer<typeof HistoryEraSchema>;
+
+/** Most changes of the repeat that are remembered. */
+export const MAX_HISTORY_ERAS = 10;
+
 /**
  * When an item is due: an instant or, without a time, a date. A date is due
  * by the end of that day, local time. It is stored as a date so that it
@@ -225,6 +257,7 @@ export const START_FIELDS = [
   "recurrence",
   "skippedOccurrences",
   "occurrenceOverrides",
+  "history",
 ] as const;
 
 /** One entry of a list. Its id is what ticking it refers to. Fields that a
@@ -301,6 +334,7 @@ export const EventContentSchema = z
         "an occurrence can only be moved once"
       )
       .optional(),
+    history: z.array(HistoryEraSchema).max(MAX_HISTORY_ERAS).optional(),
   })
   .refine(
     // Only meaningful when an end exists; an open-ended event cannot end

@@ -64,6 +64,26 @@ describe("nesting", () => {
     expect(under("Wake")).toEqual(["Eat"]);
   });
 
+  it("checks off one occurrence under another, and undoing it unfolds the way to its row", async () => {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    noon.setDate(noon.getDate() - 3);
+    const daily = { startTime: noon.toISOString(), recurrence: { freq: "DAILY" as const, interval: 1 } };
+    for (const title of ["Morning", "Stretch", "Shower"]) ids[title] = (await createEvent(session, { title, ...daily })).id;
+    await put("Stretch", "Morning");
+    await put("Shower", "Morning");
+    await show();
+    expect(under("Morning")).toEqual(["Stretch", "Shower"]);
+    const list = within(screen.getByRole("region", { name: /^Today/ }));
+    fireEvent.click(list.getByRole("checkbox", { name: "Done: Stretch" }));
+    expect(under("Morning")).toEqual(["Shower"]);
+    fireEvent.click(list.getByRole("button", { name: "1 under Morning" }));
+    expect(under("Morning")).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "Undo: Stretch" }));
+    expect(under("Morning")).toEqual(["Stretch", "Shower"]);
+    expect(document.activeElement).toHaveTextContent(/Stretch.*under Morning/);
+  });
+
   it("makes new goals under an item, one after another, with their place in one save", async () => {
     await put("Teeth", "Wake");
     await show();

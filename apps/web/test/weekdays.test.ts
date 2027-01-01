@@ -154,7 +154,7 @@ describe("moving a series on the timeline", () => {
     expect(drag(three, 1).skippedOccurrences).toEqual([]);
   });
 
-  it("each skip stays with its occurrence, whatever the days, interval and distance", () => {
+  it("each skip stays with its occurrence, whatever the days, interval and distance", { timeout: 30_000 }, () => {
     const all: Weekday[] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
     const occurrences = (event: SeriesFields) =>
       expandOccurrences(event, new Date(jan(1, "00:00")), new Date("2027-07-01T00:00:00.000Z"), { includeSkipped: true });

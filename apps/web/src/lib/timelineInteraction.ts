@@ -9,6 +9,7 @@ import {
   withoutOverride,
   type SeriesFields,
 } from "./recurrence.js";
+import { historyFollowing } from "./occurrenceKeys.js";
 import { movingOccurrence } from "./seriesTimes.js";
 
 /**
@@ -417,6 +418,7 @@ const CHANGED_FIELDS = [
   "recurrence",
   "skippedOccurrences",
   "occurrenceOverrides",
+  "history",
 ] as const;
 
 /**
@@ -430,7 +432,7 @@ const CHANGED_FIELDS = [
  * (movedWithStart). A daily or weekly series gains its time zone, if it had
  * none. Skips and moves follow too
  * (exceptionsFollowingStart), so moving a series doesn't quietly undo
- * them. Moved past its end, a series keeps one occurrence (movedSeries).
+ * them, and so does what was checked off (historyFollowing). Moved past its end, a series keeps one occurrence (movedSeries).
  *
  * In a series with several times of day, `change.grabbed` says which
  * occurrence was moved, and so which of the times (movingOccurrence).
@@ -464,7 +466,9 @@ export function applyTimelineChange<T extends TimelineFields>(
   }
   const moved = { ...ranked, startTime: change.startTime, endTime: change.endTime };
   if (!event.recurrence || (change.startTime === event.startTime && !change.recurrence)) return moved;
-  return { ...moved, ...movedSeries(event, change.startTime, change.recurrence) };
+  const next = { ...moved, ...movedSeries(event, change.startTime, change.recurrence) };
+  const history = historyFollowing(event, next, new Date());
+  return history === event.history ? next : { ...next, history };
 }
 
 /** The times one occurrence has: where it was moved to, or else where the
