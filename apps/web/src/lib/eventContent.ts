@@ -7,7 +7,7 @@ import {
   type ListEntry,
   type OccurrenceOverride,
 } from "@schedule-app/shared";
-import { isDeadline } from "./deadline.js";
+import { isDeadline, isDueAfter } from "./deadline.js";
 import { readableRule } from "./recurrence.js";
 import { isTagName } from "./tags.js";
 
@@ -117,8 +117,8 @@ export function readEventContent(raw: unknown): EventContent | null {
     continuous: start ? optional(raw.continuous, isBoolean) : undefined,
     important: optional(raw.important, isBoolean),
     rank: optional(raw.rank, isRank),
-    // Something that repeats has none in this version.
     deadline: recurrence ? undefined : optional(raw.deadline, isDeadline),
+    dueAfter: recurrence ? optional(raw.dueAfter, isDueAfter) : undefined,
     tags: usableTags(raw.tags),
     entries: usableEntries(raw.entries),
     recurrence,
@@ -154,7 +154,7 @@ export function storedContent(content: EventContent, changes: Partial<EventConte
   const next: Record<string, unknown> = { ...shown, ...changes };
   const otherStart = hasStart(content) !== (next.startTime !== undefined);
   for (const [field, value] of Object.entries(stored)) {
-    if (field === "deadline" && (content.recurrence === undefined) !== (next.recurrence === undefined)) continue;
+    if ((field === "deadline" || field === "dueAfter") && (content.recurrence === undefined) !== (next.recurrence === undefined)) continue;
     if (otherStart && (START_FIELDS as readonly string[]).includes(field)) continue;
     const before = (shown as Record<string, unknown>)[field];
     if (JSON.stringify(next[field]) === JSON.stringify(before)) next[field] = value;

@@ -1,4 +1,4 @@
-import { DeadlineSchema, type EventContent } from "@schedule-app/shared";
+import { DeadlineSchema, DueAfterSchema, type DueAfter, type EventContent } from "@schedule-app/shared";
 import type {} from "./temporal.js";
 import { hasStart } from "./eventContent.js";
 import type { DecryptedEvent, ScheduledEvent } from "./events.js";
@@ -16,7 +16,40 @@ export function isDeadline(value: unknown): value is string {
   return DeadlineSchema.safeParse(value).success;
 }
 
+export function isDueAfter(value: unknown): value is DueAfter {
+  return DueAfterSchema.safeParse(value).success;
+}
+
 const MINUTE_MS = 60_000;
+
+/**
+ * The deadline of an occurrence that starts at `start`, as an item that
+ * doesn't repeat would have it. It goes along when the occurrence is moved.
+ *
+ * Days and times are those of the series' time zone, so that 17:00 stays 17:00
+ * when clocks change. Never before the start: an occurrence can be moved to
+ * after its time.
+ */
+export function deadlineAfter(after: DueAfter, start: Date, timeZone = here()): string {
+  if ("minutes" in after) return new Date(start.getTime() + after.minutes * MINUTE_MS).toISOString();
+  const day = Temporal.Instant.fromEpochMilliseconds(start.getTime())
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate()
+    .add({ days: after.days });
+  if (after.time === undefined) return day.toString();
+  const due = day.toZonedDateTime({ timeZone, plainTime: after.time }).epochMilliseconds;
+  return new Date(Math.max(due, start.getTime())).toISOString();
+}
+
+/** When an item is due or, if it repeats, its occurrence that starts at
+ * `start`. */
+export function deadlineOf(
+  item: Pick<EventContent, "deadline" | "dueAfter" | "recurrence">,
+  start?: Date
+): string | undefined {
+  if (!item.recurrence) return item.deadline;
+  return item.dueAfter && start && deadlineAfter(item.dueAfter, start, item.recurrence.tzid);
+}
 
 /** Where a deadline is on the timeline. One without a time is a minute
  * before its day ends, so that it is still in that day. */

@@ -1,5 +1,5 @@
 import type { DoneLookup } from "./checkoffs.js";
-import { howNear, isSoon, type Near } from "./deadline.js";
+import { deadlineOf, howNear, isSoon, type Near } from "./deadline.js";
 import type { DecryptedEvent, ScheduledEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { MAX_MISSED, missedBefore, type Missed } from "./missed.js";
@@ -92,7 +92,7 @@ export function taskRows(events: DecryptedEvent[], day: Day): TaskRow[] {
       rows.push({
         kind: "task",
         key: taskKey(event, recurrenceId),
-        ...rowBase(event),
+        ...rowBase(event, start),
         recurrenceId,
         start,
         end,
@@ -153,14 +153,14 @@ export function todaysList(
   const doneOccurrences: TaskRow[] = [];
   let doneToday = false;
   const past: TaskRow[] = [];
-  const nearOf = ({ deadline, recurrence }: DecryptedEvent) =>
-    deadline === undefined || recurrence ? undefined : howNear(deadline, day.start, now);
+  const nearOf = ({ deadline }: { deadline?: string }) =>
+    deadline === undefined ? undefined : howNear(deadline, day.start, now);
 
-  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number, to = event.endTime ? past : tasks) =>
+  const carry = (event: ScheduledEvent, recurrenceId: Date, start: Date, count: number, to = event.endTime ? past : tasks, first = start) =>
     to.push({
       kind: "task",
       key: taskKey(event, recurrenceId),
-      ...rowBase(event),
+      ...rowBase(event, first),
       recurrenceId,
       start,
       end: null,
@@ -181,19 +181,19 @@ export function todaysList(
       open = upToNow(open, done, now);
     } else if ((event.canEdit || event.endTime) && parts && carryFrom) {
       const left: Missed[] = [];
-      for (const [time, { latest, count }] of missedBefore(event, day.start, carryFrom, isSettled)) {
+      for (const [time, { latest, first, count }] of missedBefore(event, day.start, carryFrom, isSettled)) {
         const sameTime = (row: TaskRow) => parts.timeOf(row.recurrenceId) === time;
         // One check clears them all.
         if (done.some(sameTime)) continue;
         const copy = open.find(sameTime);
-        if (copy) open = open.map((row) => (row === copy && event.canEdit ? { ...row, count: count + 1 } : row));
-        else if (!event.endTime) carry(event, latest.recurrenceId, latest.start, count);
-        else left.push({ latest, count });
+        if (copy) open = open.map((row) => (row === copy && event.canEdit ? { ...row, count: count + 1, deadline: deadlineOf(event, first.start) } : row));
+        else if (!event.endTime || (event.canEdit && isSoon(nearOf({ deadline: deadlineOf(event, first.start) })))) carry(event, latest.recurrenceId, latest.start, count, tasks, first.start);
+        else left.push({ latest, first, count });
       }
       // An event that has several times is one event.
       if (left.length > 0) {
         const [last, ...others] = left.sort((a, b) => b.latest.start.getTime() - a.latest.start.getTime());
-        carry(event, last!.latest.recurrenceId, last!.latest.start, left.reduce((sum, { count }) => sum + count, 0));
+        carry(event, last!.latest.recurrenceId, last!.latest.start, left.reduce((sum, { count }) => sum + count, 0), past);
         if (others.length > 0) past.at(-1)!.also = others.map(({ latest }) => latest.recurrenceId);
       }
     } else if ((event.canEdit || event.endTime) && !event.recurrence && rows.length === 0 && !isSettled(event)) {
@@ -204,9 +204,8 @@ export function todaysList(
     }
     tasks.push(...open);
   }
-  const byId = new Map(events.map((event) => [event.id, event]));
   const withNear = <T extends ListRow>(row: T): T => {
-    const near = nearOf(byId.get(row.eventId)!);
+    const near = nearOf(row);
     return near ? { ...row, near } : row;
   };
 
@@ -219,7 +218,7 @@ export function todaysList(
       doneOccurrences
     ),
     doneToday,
-    past: past.sort((a, b) => inTimeOrder(b, a)),
+    past: past.sort((a, b) => inTimeOrder(b, a)).map(withNear),
   };
 }
 
@@ -230,7 +229,7 @@ function upToNow(open: TaskRow[], done: TaskRow[], now: Date): TaskRow[] {
   const past = open.filter((row) => row.start <= now && row.start.getTime() > lastDone);
   const later = open.filter((row) => row.start > now);
   const latest = past.at(-1);
-  return latest ? [{ ...latest, ...(past.length > 1 && { count: past.length }) }, ...later] : later;
+  return latest ? [{ ...latest, ...(past.length > 1 && { count: past.length }), deadline: past[0]!.deadline }, ...later] : later;
 }
 
 /** A count in words, for screen readers, and as it is drawn. */
@@ -278,10 +277,11 @@ export function doneRows(events: DecryptedEvent[], occurrences: TaskRow[] = []):
   return [...whole, ...single].sort((a, b) => time(b) - time(a));
 }
 
-const rowBase = (event: DecryptedEvent) => ({
+/** `start` is that of the occurrence whose deadline it has. */
+const rowBase = (event: DecryptedEvent, start?: Date) => ({
   eventId: event.id,
   title: event.title,
-  deadline: event.deadline,
+  deadline: deadlineOf(event, start),
   important: Boolean(event.important),
   mayCheck: event.canEdit,
 });

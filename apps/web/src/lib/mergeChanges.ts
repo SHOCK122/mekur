@@ -36,6 +36,7 @@ const FIELD_NAMES: Partial<Record<keyof EventContent, string>> = {
   startTime: "start",
   endTime: "end",
   deadline: "deadline",
+  dueAfter: "deadline",
   tags: "shared tags",
   entries: "entries",
   recurrence: "repeat",
@@ -162,9 +163,10 @@ function timesChangedApart(base: Scheduled, changes: Partial<EventContent>, late
   return !same(times(base), times(mine)) || !same(times(base), times(latest));
 }
 
-/** One device gave it a repeat and the other a deadline. */
+/** One device gave it a repeat, or took that away, and the other a
+ * deadline. */
 function checkDeadline(result: EventContent) {
-  if (result.deadline && result.recurrence) throw new ChangedElsewhereError();
+  if ((result.deadline && result.recurrence) || (result.dueAfter && !result.recurrence)) throw new ChangedElsewhereError();
 }
 
 /**
