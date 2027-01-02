@@ -16,7 +16,8 @@ import { applyTimelineChange, changedFields } from "../src/lib/timelineInteracti
 import { ChangedElsewhereError, mergeChanges } from "../src/lib/mergeChanges.js";
 
 /** On a device in New York: clocks forward on 2027-03-14, back on
- * 2027-11-07. */
+ * 2027-11-07. Both are still to come: should the rules there change, take a
+ * past year. */
 const NEW_YORK = "America/New_York";
 const deviceZone = process.env.TZ;
 beforeAll(() => {

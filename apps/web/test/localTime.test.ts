@@ -13,7 +13,8 @@ import { applyTimelineChange, changedFields, moveEvent, resizeEvent } from "../s
 import { mergeChanges } from "../src/lib/mergeChanges.js";
 
 /** Daily and weekly repeats on a device in New York, where the clocks go
- * forward on 2027-03-14 and back on 2027-11-07. */
+ * forward on 2027-03-14 and back on 2027-11-07. Both are still to come:
+ * should the rules there change, take a past year. */
 const NEW_YORK = "America/New_York";
 const deviceZone = process.env.TZ;
 beforeAll(() => {

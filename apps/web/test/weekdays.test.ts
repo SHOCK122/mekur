@@ -90,7 +90,8 @@ describe("starting on a chosen day", () => {
 
   it("keeps the local time and the duration when the clocks change in between", () => {
     const rule = weekly(["MO"], { tzid: "America/New_York" });
-    // From Friday 2027-03-12 09:00 to Monday the 15th, 09:00.
+    // From Friday 2027-03-12 09:00 to Monday the 15th, 09:00. That is still to
+    // come: should the rules there change, take a past year.
     expect(
       startingOnChosenDay({ startTime: "2027-03-12T14:00:00.000Z", endTime: "2027-03-12T15:00:00.000Z" }, rule)
     ).toEqual({ startTime: "2027-03-15T13:00:00.000Z", endTime: "2027-03-15T14:00:00.000Z" });

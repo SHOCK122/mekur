@@ -96,7 +96,7 @@ describe("a day, month or year later", () => {
     expect(later("2026-12-31T12:00", "month", 2)).toBe("2027-02-28T12:00");
     expect(later("2028-02-29T12:00", "year", 1)).toBe("2029-02-28T12:00");
     // Cuba skips midnight on this day.
-    expect(later("2026-03-07T00:00", "day", 1, "America/Havana")).toBe("2026-03-08T01:00");
+    expect(later("2025-03-08T00:00", "day", 1, "America/Havana")).toBe("2025-03-09T01:00");
   });
 });
 
@@ -123,12 +123,12 @@ describe("the values around the middle", () => {
 
   it("start when the day does, also when the clocks skip midnight or repeat it", () => {
     // Cuba: midnight is skipped in March, and comes twice in November.
-    expect(days("2026-03-08T12:00", "America/Havana", "day", 1)).toEqual([
-      "2026-03-07T00:00",
-      "2026-03-08T01:00",
-      "2026-03-09T00:00",
+    expect(days("2025-03-09T12:00", "America/Havana", "day", 1)).toEqual([
+      "2025-03-08T00:00",
+      "2025-03-09T01:00",
+      "2025-03-10T00:00",
     ]);
-    const [, first, next] = valuesAround("day", at("2026-11-01T12:00[America/Havana]"), "America/Havana", 1);
+    const [, first, next] = valuesAround("day", at("2025-11-02T12:00[America/Havana]"), "America/Havana", 1);
     expect(next!.ms - first!.ms).toBe(25 * 3_600_000);
   });
 

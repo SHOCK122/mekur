@@ -36,8 +36,8 @@ describe("the local day", () => {
   };
   it("runs from midnight to midnight, also when the clocks change", () => {
     expect(hours("2027-03-10T23:59:59")).toEqual([0, 0, 24]);
-    expect(hours("2027-03-14T12:00")).toEqual([0, 0, 23]);
-    expect(hours("2027-11-07T00:00")).toEqual([0, 0, 25]);
+    expect(hours("2025-03-09T12:00")).toEqual([0, 0, 23]);
+    expect(hours("2025-11-02T00:00")).toEqual([0, 0, 25]);
   });
 });
 
