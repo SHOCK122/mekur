@@ -48,8 +48,8 @@ describe("roundToZoom", () => {
     // Kathmandu is 5:45 ahead, so its hours start at a quarter past in UTC.
     expect(round("2027-01-05T15:22:00Z", 7 * DAY, "Asia/Kathmandu")).toBe("2027-01-05T15:15:00.000Z");
     // Clocks went forward at 02:00 that night.
-    expect(round("2027-03-14T15:40:00Z", 14 * DAY, "America/New_York")).toBe("2027-03-14T16:00:00.000Z");
-    expect(round("2027-03-14T15:40:00Z", 365 * DAY, "America/New_York")).toBe("2027-03-14T05:00:00.000Z");
+    expect(round("2025-03-09T15:40:00Z", 14 * DAY, "America/New_York")).toBe("2025-03-09T16:00:00.000Z");
+    expect(round("2025-03-09T15:40:00Z", 365 * DAY, "America/New_York")).toBe("2025-03-09T05:00:00.000Z");
   });
 });
 
@@ -202,7 +202,7 @@ describe("the form for a time picked on the timeline", () => {
   it("tells a repeated hour's second pass from its first", async () => {
     const { show, user, onCreate } = setup();
     // 01:30 for the second time that night.
-    const second = new Date("2027-11-07T06:30:00.000Z");
+    const second = new Date("2025-11-02T06:30:00.000Z");
     show(second);
     await user.keyboard("Reading{Enter}");
     expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ startTime: second.toISOString() }));

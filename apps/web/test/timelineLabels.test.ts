@@ -74,10 +74,10 @@ describe("labels", () => {
   });
 
   it("follows the clock on the nights it changes", () => {
-    expect(place(view("2027-03-14T00:00-05:00", 4), { locale: "en-GB" }).texts.filter((t) => t.endsWith(":00"))).toEqual([
+    expect(place(view("2025-03-09T00:00-05:00", 4), { locale: "en-GB" }).texts.filter((t) => t.endsWith(":00"))).toEqual([
       "1:00", "3:00", "4:00",
     ]);
-    expect(place(view("2027-11-07T00:00-04:00", 4), { locale: "en-GB" }).texts.filter((t) => t.endsWith(":00"))).toEqual([
+    expect(place(view("2025-11-02T00:00-04:00", 4), { locale: "en-GB" }).texts.filter((t) => t.endsWith(":00"))).toEqual([
       "1:00", "1:00", "2:00",
     ]);
   });

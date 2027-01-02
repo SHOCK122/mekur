@@ -26,6 +26,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// Summer time in 2027 is still to come: should the rules there change, take a
+// past year.
 const winterStart = "2027-01-04T12:00:00.000Z"; // 07:00; at 08:00 in summer.
 const pills = {
   id: "e1",

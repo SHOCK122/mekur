@@ -26,32 +26,32 @@ describe("a deadline without a time", () => {
 
   it("is at the end of its day when clocks change, also at midnight", () => {
     // 23 and 25 hours long.
-    for (const day of ["2027-03-14", "2027-11-07"]) expect(reads(dueAt(day, NY), NY)).toBe(`${day}T23:59`);
+    for (const day of ["2025-03-09", "2025-11-02"]) expect(reads(dueAt(day, NY), NY)).toBe(`${day}T23:59`);
     // The day after has no midnight: its clocks go from 0:00 to 1:00.
     const cairo = "Africa/Cairo";
-    expect(reads(dueAt("2027-04-29", cairo), cairo)).toBe("2027-04-29T23:59");
-    expect(dueAt("2027-04-29", cairo).getTime() + 60_000).toBe(
-      Temporal.PlainDate.from("2027-04-30").toZonedDateTime(cairo).epochMilliseconds
+    expect(reads(dueAt("2025-04-24", cairo), cairo)).toBe("2025-04-24T23:59");
+    expect(dueAt("2025-04-24", cairo).getTime() + 60_000).toBe(
+      Temporal.PlainDate.from("2025-04-25").toZonedDateTime(cairo).epochMilliseconds
     );
   });
 
   it("goes to the nearest end of a day when it is dragged", () => {
-    const from = dueAt("2027-03-13", NY).getTime();
+    const from = dueAt("2025-03-08", NY).getTime();
     const moved = (hours: number) => reads(nearestDueDay(new Date(from + hours * 3_600_000).toISOString(), NY), NY);
-    expect(moved(0)).toBe("2027-03-13T23:59");
-    expect(moved(11)).toBe("2027-03-13T23:59");
-    // The 14th has 23 hours.
-    expect(moved(12)).toBe("2027-03-14T23:59");
-    expect(moved(23)).toBe("2027-03-14T23:59");
-    expect(moved(-11)).toBe("2027-03-13T23:59");
-    expect(moved(-13)).toBe("2027-03-12T23:59");
+    expect(moved(0)).toBe("2025-03-08T23:59");
+    expect(moved(11)).toBe("2025-03-08T23:59");
+    // The 9th has 23 hours.
+    expect(moved(12)).toBe("2025-03-09T23:59");
+    expect(moved(23)).toBe("2025-03-09T23:59");
+    expect(moved(-11)).toBe("2025-03-08T23:59");
+    expect(moved(-13)).toBe("2025-03-07T23:59");
   });
 
   it("moves by whole days, across clock changes", () => {
-    const from = dueAt("2027-03-13", NY).toISOString();
-    expect(reads(dueDaysLater(from, 1, NY), NY)).toBe("2027-03-14T23:59");
-    expect(reads(dueDaysLater(from, 30, NY), NY)).toBe("2027-04-12T23:59");
-    expect(reads(dueDaysLater(from, -14, NY), NY)).toBe("2027-02-27T23:59");
+    const from = dueAt("2025-03-08", NY).toISOString();
+    expect(reads(dueDaysLater(from, 1, NY), NY)).toBe("2025-03-09T23:59");
+    expect(reads(dueDaysLater(from, 30, NY), NY)).toBe("2025-04-07T23:59");
+    expect(reads(dueDaysLater(from, -14, NY), NY)).toBe("2025-02-22T23:59");
   });
 });
 

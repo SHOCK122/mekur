@@ -9,6 +9,8 @@ import { applyTimelineChange, occurrenceTimes } from "../src/lib/timelineInterac
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+// The clock changes of 2027 in London and New York are still to come: should
+// the rules there change, take a past year.
 const NOW = new Date("2027-03-10T15:00:00Z");
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
 afterEach(() => void vi.useRealTimers());

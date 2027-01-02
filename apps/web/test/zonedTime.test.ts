@@ -44,18 +44,18 @@ describe("wallClockAsUtc / instantFromWallClock", () => {
 describe("fixed results around clock changes", () => {
   it.each([
     // Zones more than 12 hours from UTC, on the night clocks change.
-    ["Pacific/Auckland", "2027-09-26T02:00", "2027-09-25T14:00:00.000Z", "skipped, so 03:00"],
-    ["Pacific/Auckland", "2027-09-26T01:59", "2027-09-25T13:59:00.000Z", "just before the skip"],
-    ["Pacific/Auckland", "2027-09-26T03:00", "2027-09-25T14:00:00.000Z", "just after the skip"],
-    ["Pacific/Auckland", "2027-04-04T02:30", "2027-04-03T13:30:00.000Z", "twice, so the earlier"],
-    ["Pacific/Chatham", "2027-09-26T03:00", "2027-09-25T14:15:00.000Z", "skipped, so 04:00"],
-    ["Antarctica/McMurdo", "2027-09-26T02:00", "2027-09-25T14:00:00.000Z", "as Auckland"],
-    ["America/New_York", "2027-03-14T02:30", "2027-03-14T07:30:00.000Z", "skipped, so 03:30"],
-    ["America/New_York", "2027-11-07T01:30", "2027-11-07T05:30:00.000Z", "twice, so the earlier"],
-    ["America/New_York", "2027-11-07T02:00", "2027-11-07T07:00:00.000Z", "just after the repeat"],
+    ["Pacific/Auckland", "2025-09-28T02:00", "2025-09-27T14:00:00.000Z", "skipped, so 03:00"],
+    ["Pacific/Auckland", "2025-09-28T01:59", "2025-09-27T13:59:00.000Z", "just before the skip"],
+    ["Pacific/Auckland", "2025-09-28T03:00", "2025-09-27T14:00:00.000Z", "just after the skip"],
+    ["Pacific/Auckland", "2025-04-06T02:30", "2025-04-05T13:30:00.000Z", "twice, so the earlier"],
+    ["Pacific/Chatham", "2025-09-28T03:00", "2025-09-27T14:15:00.000Z", "skipped, so 04:00"],
+    ["Antarctica/McMurdo", "2025-09-28T02:00", "2025-09-27T14:00:00.000Z", "as Auckland"],
+    ["America/New_York", "2025-03-09T02:30", "2025-03-09T07:30:00.000Z", "skipped, so 03:30"],
+    ["America/New_York", "2025-11-02T01:30", "2025-11-02T05:30:00.000Z", "twice, so the earlier"],
+    ["America/New_York", "2025-11-02T02:00", "2025-11-02T07:00:00.000Z", "just after the repeat"],
     // Part-hour offsets, and a change of half an hour.
     ["Asia/Kathmandu", "2027-06-01T09:00", "2027-06-01T03:15:00.000Z", "UTC+5:45"],
-    ["Australia/Lord_Howe", "2027-10-03T02:15", "2027-10-02T15:45:00.000Z", "skipped, so 02:45"],
+    ["Australia/Lord_Howe", "2025-10-05T02:15", "2025-10-04T15:45:00.000Z", "skipped, so 02:45"],
   ])("%s %s is %s (%s)", (timeZone, wall, instant) => {
     const reading = new Date(`${wall}:00Z`);
     expect(instantFromWallClock(reading, timeZone).toISOString()).toBe(instant);

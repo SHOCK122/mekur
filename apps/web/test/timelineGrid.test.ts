@@ -23,54 +23,54 @@ describe("fadeStrength", () => {
 
 describe("clockTimes", () => {
   it("skips a reading that doesn't exist when clocks go forward", () => {
-    const night = [at("2027-03-14T00:00-05:00"), at("2027-03-14T05:00-04:00")] as const;
+    const night = [at("2025-03-09T00:00-05:00"), at("2025-03-09T05:00-04:00")] as const;
     expect(local(clockTimes(HOUR, ...night, NY), NY)).toEqual([
-      "2027-03-14T00:00-05:00",
-      "2027-03-14T01:00-05:00",
-      "2027-03-14T03:00-04:00",
-      "2027-03-14T04:00-04:00",
-      "2027-03-14T05:00-04:00",
+      "2025-03-09T00:00-05:00",
+      "2025-03-09T01:00-05:00",
+      "2025-03-09T03:00-04:00",
+      "2025-03-09T04:00-04:00",
+      "2025-03-09T05:00-04:00",
     ]);
     expect(local(clockTimes(6 * HOUR, night[0], night[0] + DAY, NY), NY)).toEqual([
-      "2027-03-14T00:00-05:00",
-      "2027-03-14T06:00-04:00",
-      "2027-03-14T12:00-04:00",
-      "2027-03-14T18:00-04:00",
-      "2027-03-15T00:00-04:00",
+      "2025-03-09T00:00-05:00",
+      "2025-03-09T06:00-04:00",
+      "2025-03-09T12:00-04:00",
+      "2025-03-09T18:00-04:00",
+      "2025-03-10T00:00-04:00",
     ]);
   });
 
   it("has a reading twice when clocks go back", () => {
-    expect(local(clockTimes(HOUR, at("2027-11-07T00:00-04:00"), at("2027-11-07T03:00-05:00"), NY), NY)).toEqual([
-      "2027-11-07T00:00-04:00",
-      "2027-11-07T01:00-04:00",
-      "2027-11-07T01:00-05:00",
-      "2027-11-07T02:00-05:00",
-      "2027-11-07T03:00-05:00",
+    expect(local(clockTimes(HOUR, at("2025-11-02T00:00-04:00"), at("2025-11-02T03:00-05:00"), NY), NY)).toEqual([
+      "2025-11-02T00:00-04:00",
+      "2025-11-02T01:00-04:00",
+      "2025-11-02T01:00-05:00",
+      "2025-11-02T02:00-05:00",
+      "2025-11-02T03:00-05:00",
     ]);
   });
 
   it("has a repeated midnight once at steps longer than an hour, wherever the view starts", () => {
-    // Havana goes back from 01:00 to 00:00 on 2027-11-07.
+    // Havana goes back from 01:00 to 00:00 on 2025-11-02.
     const zone = "America/Havana";
-    const second = at("2027-11-07T00:00-05:00");
+    const second = at("2025-11-02T00:00-05:00");
     expect(clockTimes(HOUR, second - HOUR, second + HOUR, zone)).toEqual([second - HOUR, second, second + HOUR]);
     expect(clockTimes(12 * HOUR, second - HOUR, second + HOUR, zone)).toEqual([second - HOUR]);
     expect(clockTimes(12 * HOUR, second - 1000, second + HOUR, zone)).toEqual([]);
   });
 
   it("follows a change of half an hour", () => {
-    // Lord Howe goes from 02:00 to 02:30 on 2027-10-03.
+    // Lord Howe goes from 02:00 to 02:30 on 2025-10-05.
     const zone = "Australia/Lord_Howe";
-    expect(local(clockTimes(HOUR, at("2027-10-03T01:00+10:30"), at("2027-10-03T04:00+11:00"), zone), zone)).toEqual([
-      "2027-10-03T01:00+10:30",
-      "2027-10-03T03:00+11:00",
-      "2027-10-03T04:00+11:00",
+    expect(local(clockTimes(HOUR, at("2025-10-05T01:00+10:30"), at("2025-10-05T04:00+11:00"), zone), zone)).toEqual([
+      "2025-10-05T01:00+10:30",
+      "2025-10-05T03:00+11:00",
+      "2025-10-05T04:00+11:00",
     ]);
   });
 
   it("gives the same lines however the view moves over a change", () => {
-    const from = at("2027-11-06T00:00-04:00");
+    const from = at("2025-11-01T00:00-04:00");
     const all = clockTimes(HOUR, from, from + 3 * DAY, NY);
     for (let start = from + 2 * DAY; start >= from; start -= 17 * 60_000) {
       expect(clockTimes(HOUR, start, start + 5 * HOUR, NY)).toEqual(
@@ -82,14 +82,14 @@ describe("clockTimes", () => {
 
 describe("calendarUnits", () => {
   it.each([
-    ["America/Havana", "2027-03-13T12:00-05:00", "2027-03-14T01:00-04:00"],
-    ["Africa/Cairo", "2027-04-29T12:00+02:00", "2027-04-30T01:00+03:00"],
+    ["America/Havana", "2025-03-08T12:00-05:00", "2025-03-09T01:00-04:00"],
+    ["Africa/Cairo", "2025-04-24T12:00+02:00", "2025-04-25T01:00+03:00"],
   ])("starts a day without a midnight at its first moment (%s)", (zone, noonBefore, first) => {
     expect(local(calendarUnits("day", at(noonBefore), at(noonBefore) + DAY, zone), zone)).toEqual([first]);
   });
 
   it("finds midnights on both sides of a clock change", () => {
-    const starts = calendarUnits("day", at("2027-03-14T00:00-05:00"), at("2027-03-16T00:00-04:00"), NY);
+    const starts = calendarUnits("day", at("2025-03-09T00:00-05:00"), at("2025-03-11T00:00-04:00"), NY);
     expect(starts.slice(1).map((ms, i) => (ms - starts[i]!) / HOUR)).toEqual([23, 24]);
   });
 
