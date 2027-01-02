@@ -152,11 +152,13 @@ test.describe("by touch", () => {
     expect(await said(page, "Day")).toBe(after);
 
     // A tap isn't a swipe: it goes to the time.
-    const mark = page.locator(".time-column-mark").nth(2);
-    const time = (await mark.textContent())!;
-    const box = (await mark.boundingBox())!;
+    // Which mark is far enough from the top depends on the time of day.
     const viewTop = (await page.locator(".timeline-viewport").boundingBox())!.y;
-    expect(box.y - viewTop).toBeGreaterThan(30);
+    const marks = await page.locator(".time-column-mark").all();
+    const boxes = await Promise.all(marks.map((mark) => mark.boundingBox()));
+    const index = boxes.findIndex((box) => box!.y - viewTop > 30);
+    const time = (await marks[index]!.textContent())!;
+    const box = boxes[index]!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect
       .poll(() =>
