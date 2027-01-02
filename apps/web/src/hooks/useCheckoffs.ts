@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { doneLookup, isChecked, itemKey, type Checkable, type Checkoffs, type DoneLookup } from "../lib/checkoffs.js";
+import { itemKey, lookups, stateOf, type Checkable, type Checkoffs, type DoneLookup } from "../lib/checkoffs.js";
 import { ApiError } from "../lib/http.js";
 import type { Session } from "../lib/session.js";
-import { applyChanges, archivesFor, type Archive } from "../lib/stateFile.js";
+import { applyChanges, archivesFor, type Archive, type CheckState } from "../lib/stateFile.js";
 import {
   addChange,
   isCheckoffKey,
@@ -18,16 +18,19 @@ export interface CheckoffsState {
   checkoffs: Checkoffs;
   /** Whether an item, or an occurrence of it, is done. */
   isDone: DoneLookup;
-  isChecked: (what: Checkable) => boolean;
+  /** Whether it is done or dismissed. */
+  isSettled: DoneLookup;
+  stateOf: (what: Checkable) => CheckState;
   /** Whether they were read from the server since the page was opened. Until
    * then, what is done may not look it. */
   read: boolean;
   /** Why check-offs can't be read or saved. Not set for being offline: they
    * are kept on this device then, and saved later. */
   problem: string | null;
-  /** Checks something off, or undoes that. It counts at once, and is saved in
-   * the background. Returns why it couldn't, or null. */
-  setDone: (what: Checkable, done: boolean) => string | null;
+  /** Checks something off, dismisses it, or undoes that. It counts at once,
+   * and is saved in the background. Returns why it couldn't, or null.
+   * `occurrences` is [""] for an item as a whole. */
+  setState: (eventId: string, occurrences: string[], state: CheckState) => string | null;
   /** The same for entries of a list. */
   setTicked: (listId: string, entryIds: string[], ticked: boolean) => string | null;
 }
@@ -115,14 +118,13 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
     if (ready) void sync();
   }, [ready, sync]);
 
-  /** `occurrences` is [""] for an item as a whole. */
-  const set = useCallback(
-    (eventId: string, occurrences: string[], done: boolean) => {
+  const setState = useCallback(
+    (eventId: string, occurrences: string[], state: CheckState) => {
       const { file } = latestRef.current;
       let failure: string | null = null;
       try {
         for (const occurrence of occurrences) {
-          const what = { item: itemKey(eventId), occurrence, state: done ? "done" : "none" } as const;
+          const what = { item: itemKey(eventId), occurrence, state };
           applyChanges(file, [addChange(session, file, what)]);
         }
       } catch (err) {
@@ -134,18 +136,18 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
     },
     [session, show, sync]
   );
-  const setDone = useCallback(
-    ({ eventId, occurrence }: Checkable, done: boolean) => set(eventId, [occurrence], done),
-    [set]
+  const setTicked = useCallback(
+    (listId: string, entryIds: string[], ticked: boolean) => setState(listId, entryIds, ticked ? "done" : "none"),
+    [setState]
   );
 
   return {
     checkoffs,
-    isDone: useMemo(() => doneLookup(checkoffs, need), [checkoffs, need]),
-    isChecked: useCallback((what) => isChecked(checkoffs, what), [checkoffs]),
+    ...useMemo(() => lookups(checkoffs, need), [checkoffs, need]),
+    stateOf: useCallback((what) => stateOf(checkoffs, what), [checkoffs]),
     read,
     problem,
-    setDone,
-    setTicked: set,
+    setState,
+    setTicked,
   };
 }

@@ -38,14 +38,14 @@ function latestFirst(event: ScheduledEvent, start: number, end: number): Occurre
 }
 
 /**
- * What wasn't done before `before`, back to the last time that it was: one
- * check clears all that came before it. Each time of day counts by itself.
+ * What wasn't done before `before`, back to the last time that it was, or was
+ * dismissed: either clears all that came before it. Each time of day counts by itself.
  *
  * Nothing before `from` counts, nor before the repeat was last changed. An
  * occurrence that was moved counts where it is now. It stops looking once
  * everything is known, so it doesn't matter when the series began.
  */
-export function missedBefore(event: ScheduledEvent, before: Date, from: Date, isDone: DoneLookup): Map<string, Missed> {
+export function missedBefore(event: ScheduledEvent, before: Date, from: Date, isSettled: DoneLookup): Map<string, Missed> {
   const missed = new Map<string, Missed>();
   const parts = countedApart(event);
   if (!event.recurrence || !parts || parts.withinDay) return missed;
@@ -65,7 +65,7 @@ export function missedBefore(event: ScheduledEvent, before: Date, from: Date, is
       const time = parts.timeOf(recurrenceId);
       if (known.has(time)) continue;
       const so = missed.get(time);
-      if (isDone(event, recurrenceId) || (so?.count ?? 0) > MAX_MISSED) known.add(time);
+      if (isSettled(event, recurrenceId) || (so?.count ?? 0) > MAX_MISSED) known.add(time);
       else missed.set(time, { latest: so?.latest ?? occurrence, count: (so?.count ?? 0) + 1 });
     }
   }

@@ -114,7 +114,7 @@ describe("nesting", () => {
     await createEvent(session, { title: "Call the bank", startTime: at(-1, 9) });
     await createEvent(session, { title: "Dinner", startTime: at(-1, 19), endTime: at(-1, 20) });
     await show();
-    await screen.findByRole("button", { name: /^(?!Arrange ).*Call the bank/ });
+    await screen.findByRole("button", { name: /^(?!(?:Arrange|Reschedule|Dismiss) ).*Call the bank/ });
     const options = within(arrange("Teeth").getByLabelText("Put under")).getAllByRole("option").map((o) => o.textContent);
     expect(options.some((o) => o!.includes("Call the bank"))).toBe(true);
     expect(options.some((o) => o!.includes("Dinner"))).toBe(false);

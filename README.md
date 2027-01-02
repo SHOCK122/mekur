@@ -35,7 +35,9 @@ planner in one, private without making a fuss about it. See
   moves the timeline with it, and columns for the time, day, month and year
   open from the right edge and move the timeline too.
 - **Today's list** — what is on today, the most urgent first, beside the
-  timeline or above it on a phone. It stays still while you use it.
+  timeline or above it on a phone. It stays still while you use it. What
+  wasn't done stays until you check it off, reschedule or dismiss it. Past
+  events wait in a group of their own, "Did these happen?".
 - **Deadlines** — a day, or a day and a time. Something with only a
   deadline is on the timeline when it is due. In the list it rises and
   stands out more as that nears.

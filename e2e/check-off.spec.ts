@@ -50,7 +50,7 @@ test("checking off by keyboard, undoing, and another device seeing it", async ({
   for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
   await expect(list(page).getByRole("button", { name: "Undo: Pills" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(list(page).getByRole("button", { name: /^(?!Arrange ).*Pills$/ })).toBeFocused();
+  await expect(list(page).getByRole("button", { name: /^(?!(?:Arrange|Reschedule|Dismiss) ).*Pills$/ })).toBeFocused();
   await expect(timelineItem(page, "Pills")).not.toContainText("✓");
 
   // Without a connection it counts too, and is saved once there is one.
@@ -175,7 +175,7 @@ test("what wasn't done stays on the list, and one check clears a count", async (
   const breakfast = list(page).getByRole("button", { name: /Breakfast.*3 not done$/ });
   await expect(breakfast).toContainText("×3");
   await expect(box(page, "Dentist")).toBeVisible();
-  await expect(list(page).getByText("1 past event not done")).toBeVisible();
+  await expect(list(page).getByRole("button", { name: "Did these happen? (1)" })).toBeVisible();
 
   for (const [width, text, colors] of [
     [320, 100, "none"],
@@ -207,5 +207,5 @@ test("what wasn't done stays on the list, and one check clears a count", async (
   await page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/events/") && r.ok());
   await page.clock.setFixedTime(new Date(inTwoDays.getTime() + 86_400_000));
   await page.reload();
-  await expect(list(page).getByRole("button", { name: /^(?!Arrange ).*Breakfast/ })).not.toContainText("×");
+  await expect(list(page).getByRole("button", { name: /^(?!(?:Arrange|Reschedule|Dismiss) ).*Breakfast/ })).not.toContainText("×");
 });

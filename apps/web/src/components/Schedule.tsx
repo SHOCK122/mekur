@@ -11,8 +11,9 @@ import { isList } from "../lib/lists.js";
 import { hiddenWithout, isHidden, NO_TAG, withSharedTags, type TagChange } from "../lib/tags.js";
 import type { Session } from "../lib/session.js";
 import { checkable, VIEW_ONLY, type Checkable } from "../lib/checkoffs.js";
-import { doneKey, rowsIn, taskKey, taskRows, todaysList, type ListRow } from "../lib/taskList.js";
+import { doneKey, rowsIn, taskKey, taskRows, todaysList, type ListRow, type TaskRow } from "../lib/taskList.js";
 import { arranged } from "../lib/taskOrder.js";
+import type { CheckState } from "../lib/stateFile.js";
 import { useUnfolded } from "../hooks/useUnfolded.js";
 import { nestRows, nextAfter, placedOf, treeOf, withNext, type NestingChange } from "../lib/nesting.js";
 import { useCheckoffs } from "../hooks/useCheckoffs.js";
@@ -23,6 +24,7 @@ import { startingAgain } from "../lib/occurrenceKeys.js";
 import { TaskList, type TaskListHandle } from "./TaskList.js";
 import { Timeline, type TimelineHandle } from "./Timeline.js";
 import { NewEventForm } from "./NewEventForm.js";
+import { RescheduleDialog } from "./RescheduleDialog.js";
 import { DoneNote, type JustChecked } from "./DoneNote.js";
 import { AddedNote, when } from "./AddedNote.js";
 import { EventEditPanel } from "./EventEditPanel.js";
@@ -147,7 +149,7 @@ export function Schedule({ session, data }: ScheduleProps) {
   const wentRef = useRef<Added | null>(null);
 
   async function saveOpened(event: DecryptedEvent, changes: Partial<EventContent>, shown: DecryptedEvent) {
-    const saved = await data.change(event.id, changes, shown);
+    const saved = await changeEvent(event.id, changes, shown);
     if (saved) {
       const next = { ...shown, ...changes };
       const at = firstTime(next);
@@ -200,7 +202,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     return { shown: events.filter((e) => !isOut(e)), hiddenOnes: events.filter(isOut) };
   }, [events, hidden, allTags, tagsOf]);
   const onTimeline = useMemo(() => timelineItems(shown), [shown]);
-  const { checkoffs, isDone, isChecked, read, problem, setDone, setTicked } = useCheckoffs(session, !loading);
+  const { checkoffs, isDone, isSettled, stateOf, read, problem, setState, setTicked } = useCheckoffs(session, !loading);
   const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   // Only what repeats within a day, or is due at a time today, changes as the
   // day goes on.
@@ -219,11 +221,11 @@ export function Schedule({ session, data }: ScheduleProps) {
     [hiddenOnes, today, now, isDone]
   );
   const carryFrom = useCarryFrom(session, read && !stale && !data.sessionEnded && events.length > 0, today.start);
-  const { tasks, goals, done, doneToday, pastEvents } = useMemo(() => {
-    const list = todaysList(shown, today, now, carryFrom, isDone);
+  const { tasks, goals, done, doneToday, past } = useMemo(() => {
+    const list = todaysList(shown, today, now, carryFrom, isDone, isSettled);
     const next = withNext(list, events);
     return { ...list, ...arranged(nestRows(next.tasks, next.goals, events)) };
-  }, [events, shown, today, now, carryFrom, isDone]);
+  }, [events, shown, today, now, carryFrom, isDone, isSettled]);
 
   /** Over or done: nothing new is put under these. What is still on the list
    * from an earlier day isn't over. */
@@ -274,29 +276,53 @@ export function Schedule({ session, data }: ScheduleProps) {
   const [notChecked, setNotChecked] = useState<string | null>(null);
   // Gone once it is no longer true.
   const justChecked =
-    checked && shown.some((e) => e.id === checked.eventId) && isChecked(checked) === checked.done ? checked : null;
+    checked &&
+    shown.some((e) => e.id === checked.eventId) &&
+    checked.occurrences.every((occurrence) => stateOf({ eventId: checked.eventId, occurrence }) === checked.state)
+      ? checked
+      : null;
+  /** What was just rescheduled, in words. */
+  const [moved, setMoved] = useState<string | null>(null);
 
-  const whatIs = (row: ListRow): Checkable =>
-    checkable(byId.get(row.eventId)!, row.kind === "goal" ? undefined : row.recurrenceId);
-
-  function check(row: ListRow, finished: boolean) {
-    const what = whatIs(row);
-    const failure = row.mayCheck ? setDone(what, finished) : VIEW_ONLY;
+  /** Checks a row off, dismisses it, or undoes that. */
+  function settle(row: ListRow, state: CheckState) {
+    const event = byId.get(row.eventId)!;
+    const occurrences = [
+      row.kind === "goal" ? undefined : row.recurrenceId,
+      ...(row.kind === "task" ? (row.also ?? []) : []),
+    ].map((start) => checkable(event, start).occurrence);
+    const failure = row.mayCheck || state === "dismissed" ? setState(row.eventId, occurrences, state) : VIEW_ONLY;
     setNotChecked(failure);
-    const key = finished ? row.key : row.key.slice(doneKey("").length);
-    setChecked(failure ? null : { ...what, row: key, title: row.title, done: finished, canUndo: true });
+    setMoved(null);
+    const key = row.kind === "done" ? row.key.slice(doneKey("").length) : row.key;
+    setChecked(failure ? null : { eventId: row.eventId, occurrences, row: key, title: row.title, state, canUndo: true });
   }
 
-  function undoCheck({ eventId, occurrence, row, title, done: finished }: JustChecked) {
+  function undoCheck({ eventId, occurrences, row, title, state }: JustChecked) {
+    const before = state === "none" ? "done" : "none";
     // At once, so that its row is there to go to.
     flushSync(() => {
-      const failure = setDone({ eventId, occurrence }, !finished);
+      const failure = setState(eventId, occurrences, before);
       setNotChecked(failure);
-      setChecked(failure ? null : { eventId, occurrence, row, title, done: !finished, canUndo: false });
+      setChecked(failure ? null : { eventId, occurrences, row, title, state: before, undid: state, canUndo: false });
     });
     const list = taskListRef.current;
     if (!(list?.show(row) || list?.show(doneKey(row)))) list?.focus();
   }
+
+  const [rescheduling, setRescheduling] = useState<TaskRow | null>(null);
+  const reschedulingEvent = rescheduling ? byId.get(rescheduling.eventId) : undefined;
+
+  /** Something dismissed that gets another time is asked about again. */
+  async function changeEvent(eventId: string, changes: Partial<EventContent>, shown?: DecryptedEvent) {
+    const saved = await data.change(eventId, changes, shown);
+    const what = { eventId, occurrence: "" };
+    if (saved && changes.startTime && !byId.get(eventId)?.recurrence && stateOf(what) === "dismissed") {
+      setState(eventId, [what.occurrence], "none");
+    }
+    return saved;
+  }
+
   /** As above, for what was checked off in the event's panel. */
   const checkedInPanelRef = useRef<JustChecked | null>(null);
 
@@ -400,9 +426,16 @@ export function Schedule({ session, data }: ScheduleProps) {
               tagsOf={tagsOf}
               done={done}
               doneToday={doneToday}
-              pastEvents={pastEvents}
+              past={past}
               hiddenToday={hiddenToday}
-              onCheck={check}
+              onCheck={(row, finished) => settle(row, finished ? "done" : "none")}
+              onDismiss={(row) => settle(row, "dismissed")}
+              onReschedule={(row) => {
+                data.clearError();
+                openerRef.current = document.activeElement as HTMLElement | null;
+                openedFromListRef.current = true;
+                setRescheduling(row);
+              }}
               unfolded={unfolded}
               onFold={fold}
               onShowIn={unfoldForNow}
@@ -423,6 +456,7 @@ export function Schedule({ session, data }: ScheduleProps) {
                 checked={justChecked}
                 problem={notChecked ?? problem}
                 next={justChecked && nextAfter(rowsIn([...tasks, ...goals]), justChecked.eventId, events)?.title}
+                said={moved}
                 onUndo={undoCheck}
               />
             </TaskList>
@@ -436,7 +470,7 @@ export function Schedule({ session, data }: ScheduleProps) {
                 openedFromListRef.current = false;
                 setEditing({ eventId, origin, occurrenceStart });
               }}
-              onChangeEvent={(eventId, changes) => data.change(eventId, changes)}
+              onChangeEvent={(eventId, changes) => changeEvent(eventId, changes)}
               onNewEvent={(start) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;
@@ -516,7 +550,7 @@ export function Schedule({ session, data }: ScheduleProps) {
         focusAfterRemove={() => scheduleRef.current?.querySelector<HTMLElement>(".timeline-viewport")?.focus()}
       />
 
-      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !sharingEvent && !isListOpen && (
+      {error && !editingEvent && !pickedStart && !managingTags && !arranging && !rescheduling && !sharingEvent && !isListOpen && (
         <p className="auth-error" role="alert">
           {error}
         </p>
@@ -604,6 +638,28 @@ export function Schedule({ session, data }: ScheduleProps) {
         </ModalDialog>
       )}
 
+      {rescheduling && reschedulingEvent && hasStart(reschedulingEvent) && (
+        <RescheduleDialog
+          event={reschedulingEvent}
+          recurrenceId={rescheduling.recurrenceId}
+          onSave={async (changes, start) => {
+            const saved = await changeEvent(reschedulingEvent.id, changes, reschedulingEvent);
+            if (saved) {
+              setChecked(null);
+              setNotChecked(null);
+              setMoved(`“${itemName(reschedulingEvent)}” is now on ${when(start)}.`);
+            }
+            return saved;
+          }}
+          saveError={error}
+          onClose={() => {
+            setRescheduling(null);
+            data.clearError();
+          }}
+          returnFocus={returnFocus}
+        />
+      )}
+
       {managingTags && (
         <TagManager
           tags={data.tags}
@@ -662,10 +718,18 @@ export function Schedule({ session, data }: ScheduleProps) {
           done={isDone(editingEvent, editing.occurrenceStart)}
           onDone={(finished) => {
             const what = checkable(editingEvent, editing.occurrenceStart);
-            const failure = setDone(what, finished);
+            const state = finished ? "done" : "none";
+            const failure = setState(what.eventId, [what.occurrence], state);
             if (!failure) {
               const row = taskKey(editingEvent, editing.occurrenceStart);
-              checkedInPanelRef.current = { ...what, row, title: editingEvent.title, done: finished, canUndo: true };
+              checkedInPanelRef.current = {
+                eventId: what.eventId,
+                occurrences: [what.occurrence],
+                row,
+                title: editingEvent.title,
+                state,
+                canUndo: true,
+              };
             }
             return failure;
           }}

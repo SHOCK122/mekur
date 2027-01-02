@@ -1374,10 +1374,52 @@ button[aria-disabled="true"]:not(.header-link) {
   background: var(--text);
 }
 
-.task-list-past {
-  margin: 0.75rem 0 0;
-  color: var(--text-muted);
+/* Under the name, for what is left from earlier days. */
+.task-list .task-list-row .task-list-actions {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  padding-block-end: 0.25rem;
+  padding-inline-start: max(2.25rem, 24px);
+}
+
+.task-list .task-list-row .task-list-actions button {
+  align-items: center;
+  flex: none;
+  min-height: max(1.75rem, 24px);
+  padding: 0;
   font-size: 0.85rem;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.reschedule {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.reschedule h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.reschedule p {
+  margin: 0;
+}
+
+.reschedule input {
+  width: 100%;
+  min-width: 0;
+}
+
+.reschedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
 }
 
 /* On a phone the title needs the room more: a start and an end go on two

@@ -60,7 +60,7 @@ const viewOnly = () =>
 
 const list = () => within(screen.getByRole("region", { name: /^Today/ }));
 const box = (title: string) => list().getByRole("checkbox", { name: `Done: ${title}` });
-const row = (title: string) => list().getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}$`) });
+const row = (title: string) => list().getByRole("button", { name: new RegExp(`^(?!(?:Arrange|Reschedule|Dismiss) ).*${title}$`) });
 const note = () => list().getByRole("status");
 const doneToggle = () => list().queryByRole("button", { name: /Done \(/ });
 const doneList = () => within(list().getByRole("list", { name: "Done" }));
@@ -428,7 +428,7 @@ describe("what wasn't done on earlier days", () => {
     since(1);
     await open(task("Dentist", 14), { title: "Post", startTime: at(9, 8) }, { title: "Breakfast", startTime: at(8, 8), recurrence: daily });
     expect(await waitFor(() => row("Post"))).toHaveAccessibleName(/(Mar 8|8 Mar) ?, ?Post$/);
-    const breakfast = list().getByRole("button", { name: /^(?!Arrange ).*Breakfast/ });
+    const breakfast = list().getByRole("button", { name: /^(?!(?:Arrange|Reschedule|Dismiss) ).*Breakfast/ });
     expect(breakfast).toHaveAccessibleName(/Breakfast\s*, 3 not done$/);
     expect(breakfast).toHaveTextContent("Breakfast ×3");
     // What was missed most is first.
@@ -451,11 +451,141 @@ describe("what wasn't done on earlier days", () => {
     expect(list().getByRole("button", { name: /Bins\s*, 2 not done$/ })).toHaveFocus();
   });
 
-  it("says how many past events there are", async () => {
+  describe("past events", () => {
+    const weekly = { ...daily, freq: "WEEKLY" } as const;
+    const meeting = { title: "Team meeting", startTime: at(9, 1), endTime: at(10, 1), recurrence: weekly };
+    const party = { title: "Party", startTime: at(19, 8), endTime: at(22, 8) };
+    const toggle = () => list().queryByRole("button", { name: /Did these happen\?/ });
+    const names = () =>
+      within(list().getByRole("list", { name: "Did these happen?" })).getAllByRole("listitem").map((li) => li.querySelector(".task-list-title")!.textContent);
+    const opened = async (...contents: EventContent[]) => {
+      since(1);
+      const view = await open(...contents);
+      fireEvent.click(await list().findByRole("button", { name: /Did these happen/ }));
+      return view;
+    };
+
+    it("wait in a group that is folded, and isn't there when it is empty", async () => {
+      since(1);
+      await open(meeting, party);
+      expect(await list().findByRole("button", { name: /Did these happen/ })).toHaveTextContent("Did these happen? (2)");
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+      expect(titles()).toEqual([]);
+      fireEvent.click(toggle()!);
+      expect(names()).toEqual(["Party", "Team meeting ×2, 2 not done"]);
+
+      box("Team meeting").focus();
+      fireEvent.click(box("Team meeting"));
+      expect(toggle()).toHaveTextContent("(1)");
+      expect(note()).toHaveTextContent("“Team meeting” is done.");
+      expect(box("Party")).toHaveFocus();
+      fireEvent.click(box("Party"));
+      expect(toggle()).toBeNull();
+      fireEvent.click(list().getByRole("button", { name: "Undo: Party" }));
+      expect(row("Party")).toHaveFocus();
+    });
+
+    it("can be dismissed, which can be undone, and isn't the same as done", async () => {
+      await opened(party);
+      fireEvent.click(list().getByRole("button", { name: "Dismiss Party" }));
+      expect(toggle()).toBeNull();
+      expect(doneToggle()).toBeNull();
+      expect(note()).toHaveTextContent("“Party” is dismissed. It isn’t marked done.");
+      await waitFor(() => expect(waitingChanges(session)).toEqual([]));
+      expect(await saved()).toEqual([]);
+      fireEvent.click(list().getByRole("button", { name: "Undo: Party" }));
+      expect(note()).toHaveTextContent("“Party” is back on the list.");
+      expect(row("Party")).toHaveFocus();
+    });
+
+    it("one check clears every time of day", async () => {
+      await opened({ ...meeting, recurrence: { ...weekly, extraTimes: ["15:00"] } });
+      expect(names()).toEqual(["Team meeting ×4, 4 not done"]);
+      fireEvent.click(box("Team meeting"));
+      expect(toggle()).toBeNull();
+      fireEvent.click(list().getByRole("button", { name: "Undo: Team meeting" }));
+      expect(names()).toEqual(["Team meeting ×4, 4 not done"]);
+    });
+
+    it("can be rescheduled, and last as long as before", async () => {
+      await opened(party);
+      fireEvent.click(list().getByRole("button", { name: "Reschedule Party" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Reschedule Party" }));
+      const field = dialog.getByLabelText("New start");
+      // The same time, today.
+      expect(field).toHaveValue("2027-03-10T19:00");
+      fireEvent.change(field, { target: { value: "" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      expect(dialog.getByRole("alert")).toHaveTextContent("Choose a day and a time.");
+      fireEvent.change(field, { target: { value: "2027-03-12T20:30" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const [event] = (await listEvents(session)).events;
+      expect([event!.startTime, event!.endTime]).toEqual([new Date(2027, 2, 12, 20, 30), new Date(2027, 2, 12, 23, 30)].map((d) => d.toISOString()));
+      expect(toggle()).toBeNull();
+      expect(note()).toHaveTextContent(/^“Party” is now on .*12.*8:30/);
+    });
+
+    it("of what repeats, only that one is rescheduled", async () => {
+      await opened(meeting);
+      fireEvent.click(list().getByRole("button", { name: "Reschedule Team meeting" }));
+      const dialog = within(screen.getByRole("dialog"));
+      expect(dialog.getByText(/Only this one moves\.$/)).toBeInTheDocument();
+      // 9:00 has passed today.
+      expect(dialog.getByLabelText("New start")).toHaveValue("2027-03-11T09:00");
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const [event] = (await listEvents(session)).events;
+      expect(event!.startTime).toBe(at(9, 1));
+      expect(event!.occurrenceOverrides).toEqual([{ occurrence: at(9, 8), startTime: at(9, 11), endTime: at(10, 11) }]);
+      // The one before it is still left.
+      expect(names()).toEqual(["Team meeting"]);
+    });
+
+    it("says so in the dialog when it can't be saved", async () => {
+      await opened(party);
+      fireEvent.click(list().getByRole("button", { name: "Reschedule Party" }));
+      online = false;
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      expect(await dialog.findByRole("alert")).toBeInTheDocument();
+      expect(dialog.getByLabelText("New start")).toHaveValue("2027-03-10T19:00");
+    });
+
+    it("that can only be viewed can be dismissed, and nothing else", async () => {
+      since(1);
+      const first = await open(party);
+      viewOnly();
+      first.unmount();
+      clearKeyringCache();
+      render(<Harness />);
+      fireEvent.click(await list().findByRole("button", { name: /Did these happen/ }));
+      await waitFor(() => expect(box("Party")).toHaveAttribute("aria-disabled", "true"));
+      fireEvent.click(box("Party"));
+      expect(note()).toHaveTextContent("Only people who can edit this can check it off.");
+      expect(list().queryByRole("button", { name: "Reschedule Party" })).toBeNull();
+      fireEvent.click(list().getByRole("button", { name: "Dismiss Party" }));
+      expect(toggle()).toBeNull();
+    });
+  });
+
+  it("a task can be dismissed too, and is asked about again once it gets another time", async () => {
     since(1);
-    await open({ title: "Party", startTime: at(9, 8), endTime: at(10, 8) });
-    expect(await waitFor(() => list().getByText("1 past event not done"))).toBeInTheDocument();
+    const { ids, unmount } = await open({ title: "Post", startTime: at(9, 8) });
+    fireEvent.click(await waitFor(() => list().getByRole("button", { name: "Dismiss Post" })));
     expect(titles()).toEqual([]);
+    await waitFor(() => expect(waitingChanges(session)).toEqual([]));
+    // From the timeline, where it still is.
+    const onTimeline = within(screen.getByRole("region", { name: "Timeline" }));
+    fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
+    fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
+    fireEvent.click(await onTimeline.findByRole("button", { name: /Post/ }));
+    const panel = within(screen.getByRole("dialog"));
+    fireEvent.change(panel.getByLabelText("Starts"), { target: { value: "2027-03-09T09:00" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(titles()).toEqual(["Post"]));
+    expect(ids).toHaveLength(1);
+    unmount();
   });
 
   it("begins with the day the account first has something, once", async () => {

@@ -4,7 +4,7 @@ import { VIEW_ONLY } from "../lib/checkoffs.js";
 import { useSteadyOrder } from "../hooks/useSteadyOrder.js";
 import { isSoon, nearSteps, nearText, type Near } from "../lib/deadline.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
-import { countLevel, countText, doneKey, rowsIn, rowTimes, type Day, type DoneRow, type ListRow } from "../lib/taskList.js";
+import { countLevel, countText, doneKey, rowsIn, rowTimes, type Day, type DoneRow, type ListRow, type TaskRow } from "../lib/taskList.js";
 import type { OpenRow } from "../lib/taskOrder.js";
 
 export interface TaskListHandle {
@@ -29,8 +29,8 @@ interface TaskListProps {
   done?: DoneRow[];
   /** Whether something that was on in `day` is among those. */
   doneToday?: boolean;
-  /** How many events from earlier days aren't done, which aren't listed. */
-  pastEvents?: number;
+  /** Events from earlier days that may not have happened. Shown on request. */
+  past?: TaskRow[];
   /** Whether something on today is hidden by its tags. */
   hiddenToday?: boolean;
   /** Checks a row off, or undoes that. Also called when the person may not,
@@ -43,6 +43,10 @@ interface TaskListProps {
   onShowIn?: (eventIds: string[]) => void;
   /** Opens where the item is among others. */
   onArrange?: (row: ListRow) => void;
+  /** For what is left from earlier days: another time, or no longer asked
+   * about. */
+  onReschedule?: (row: TaskRow) => void;
+  onDismiss?: (row: TaskRow) => void;
   /** About what was just checked off. */
   children?: ReactNode;
   onOpen: (row: ListRow, origin: DOMRect) => void;
@@ -58,6 +62,7 @@ interface At {
 }
 
 const NONE: TagDefinition[] = [];
+const NO_ROWS: TaskRow[] = [];
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** Where a row is now. If it is gone, the same event's first row, as when a
@@ -90,7 +95,7 @@ export function TaskList({
   tagsOf,
   done = [],
   doneToday = false,
-  pastEvents = 0,
+  past = NO_ROWS,
   hiddenToday = false,
   onOpen,
   onCheck = () => {},
@@ -98,6 +103,8 @@ export function TaskList({
   onFold = () => {},
   onShowIn = () => {},
   onArrange,
+  onReschedule,
+  onDismiss,
   children,
 }: TaskListProps) {
   const { tasks, goals, handlers } = useSteadyOrder(nextTasks, nextGoals);
@@ -106,7 +113,9 @@ export function TaskList({
   const goalsId = useId();
   const doneId = useId();
   const viewOnlyId = useId();
+  const pastId = useId();
   const [doneOpen, setDoneOpen] = useState(false);
+  const [pastOpen, setPastOpen] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   /** The row last focused, and where it was, for when it goes. */
   const [current, setCurrent] = useState<At | null>(null);
@@ -135,13 +144,13 @@ export function TaskList({
       row,
       ...(unfolded.has(row.eventId) ? (row.children ?? []).flatMap(seen) : []),
     ];
-    const rows = [...tasks, ...goals, ...(doneOpen ? done : [])].flatMap(seen);
+    const rows = [...tasks, ...goals, ...(pastOpen ? past : []), ...(doneOpen ? done : [])].flatMap(seen);
     return { rows, indexOf: new Map(rows.map((row, index) => [row, index])) };
-  }, [tasks, goals, done, doneOpen, unfolded]);
+  }, [tasks, goals, past, pastOpen, done, doneOpen, unfolded]);
   const openCount = rows.length - (doneOpen ? done.length : 0);
   const isChecked = (at: At) =>
     at.done
-      ? rowsIn([...tasks, ...goals]).some((row) => doneKey(row.key) === at.key)
+      ? rowsIn([...tasks, ...goals, ...past]).some((row) => doneKey(row.key) === at.key)
       : done.some((row) => row.key === doneKey(at.key));
   const stop = current ? nearestRow(rows, current, isChecked(current)) : 0;
 
@@ -160,8 +169,9 @@ export function TaskList({
         }
         return null;
       };
-      const path = above([...tasks, ...goals, ...(doneOpen ? done : [])]);
+      const path = above([...tasks, ...goals, ...past, ...(doneOpen ? done : [])]);
       if (!path) return false;
+      if (!pastOpen && past.some((row) => row.key === key)) flushSync(() => setPastOpen(true));
       // At once, so that the row is there to go to.
       if (path.some((id) => !unfolded.has(id))) flushSync(() => onShowIn(path));
       onCheckboxRef.current = false;
@@ -192,9 +202,9 @@ export function TaskList({
   const several = useMemo(() => {
     const seen = new Set<string>();
     const twice = new Set<string>();
-    for (const { eventId } of rowsIn([...tasks, ...done])) (seen.has(eventId) ? twice : seen).add(eventId);
+    for (const { eventId } of rowsIn([...tasks, ...past, ...done])) (seen.has(eventId) ? twice : seen).add(eventId);
     return twice;
-  }, [tasks, done]);
+  }, [tasks, past, done]);
   const timeText = (row: ListRow): string | null => {
     if (row.kind === "task") return row.carried ? dateOf(row.start) : timeOf(row);
     if (row.kind === "goal" || !row.start) return null;
@@ -237,6 +247,8 @@ export function TaskList({
       viewOnlyId={viewOnlyId}
       onOpen={onOpen}
       onCheck={onCheck}
+      onReschedule={onReschedule}
+      onDismiss={onDismiss}
     />
   );
 
@@ -272,7 +284,7 @@ export function TaskList({
       <span id={viewOnlyId} hidden>
         {VIEW_ONLY}
       </span>
-      {rows.length + done.length > 0 && (
+      {rows.length + past.length + done.length > 0 && (
         <div className="task-list-rows" onKeyDown={handleKeyDown} {...handlers}>
           {/* The role is said again because Safari drops it from a list
               without bullets. */}
@@ -287,6 +299,25 @@ export function TaskList({
               <ul role="list" aria-labelledby={goalsId}>
                 {goals.map((row) => draw(row))}
               </ul>
+            </>
+          )}
+          {past.length > 0 && (
+            <>
+              <h3 className="task-list-done">
+                <button
+                  type="button"
+                  aria-expanded={pastOpen}
+                  aria-controls={pastOpen ? pastId : undefined}
+                  onClick={() => setPastOpen(!pastOpen)}
+                >
+                  <span aria-hidden="true">{pastOpen ? "▾" : "▸"}</span> Did these happen? ({past.length})
+                </button>
+              </h3>
+              {pastOpen && (
+                <ul id={pastId} role="list" aria-label="Did these happen?">
+                  {past.map((row) => draw(row))}
+                </ul>
+              )}
             </>
           )}
           {done.length > 0 && (
@@ -309,11 +340,6 @@ export function TaskList({
             </>
           )}
         </div>
-      )}
-      {pastEvents > 0 && (
-        <p className="task-list-past">
-          {pastEvents} past {pastEvents === 1 ? "event" : "events"} not done
-        </p>
       )}
       {children}
     </section>
@@ -380,6 +406,8 @@ interface RowProps {
   onFocus: (at: At) => void;
   onOpen: TaskListProps["onOpen"];
   onCheck: NonNullable<TaskListProps["onCheck"]>;
+  onReschedule: TaskListProps["onReschedule"];
+  onDismiss: TaskListProps["onDismiss"];
 }
 
 const occurrenceOf = (row: ListRow) => (row.kind === "goal" ? undefined : row.recurrenceId?.getTime());
@@ -387,10 +415,25 @@ const occurrenceOf = (row: ListRow) => (row.kind === "goal" ? undefined : row.re
 const countOf = (row: ListRow) => (row.kind === "task" ? row.count : undefined);
 
 const Row = memo(
-  function Row({ row, level, inside, folded, onFold, onArrange, index, time, which, due, within, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck }: RowProps) {
+  function Row({ row, level, inside, folded, onFold, onArrange, index, time, which, due, within, tags, tabbable, viewOnlyId, onFocus, onOpen, onCheck, onReschedule, onDismiss }: RowProps) {
     const name = nameOf(row);
     const done = row.kind === "done";
     const count = row.kind === "task" && row.count ? countText(row.count) : null;
+    const carried = row.kind === "task" && row.carried ? row : null;
+    const action = (text: string, act: (row: TaskRow) => void) => (
+      <button
+        type="button"
+        tabIndex={tabbable ? 0 : -1}
+        aria-label={`${text} ${name}${which ? `, ${which}` : ""}`}
+        onFocus={focused}
+        onClick={(e) => {
+          e.currentTarget.focus();
+          act(carried!);
+        }}
+      >
+        {text}
+      </button>
+    );
     const focused = () => onFocus({ key: row.key, eventId: row.eventId, done, index });
     return (
       <div className={`task-list-row${done ? " task-list-row-done" : ""}${due ? ` row-${due.near}` : ""}`}>
@@ -507,6 +550,12 @@ const Row = memo(
             </span>
           </button>
         )}
+        {carried && (onReschedule || onDismiss) && (
+          <div className="task-list-actions">
+            {onReschedule && row.mayCheck && action("Reschedule", onReschedule)}
+            {onDismiss && action("Dismiss", onDismiss)}
+          </div>
+        )}
       </div>
     );
   },
@@ -521,6 +570,7 @@ const Row = memo(
     a.folded === b.folded &&
     a.row.under?.title === b.row.under?.title &&
     a.row.under?.direct === b.row.under?.direct &&
+    (a.row.kind === "task" && a.row.carried) === (b.row.kind === "task" && b.row.carried) &&
     a.time === b.time &&
     a.which === b.which &&
     countOf(a.row) === countOf(b.row) &&

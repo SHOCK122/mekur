@@ -25,7 +25,7 @@ async function add(page: Page, title: string, start: string, end?: string) {
 }
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
-const row = (page: Page, title: string) => list(page).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
+const row = (page: Page, title: string) => list(page).getByRole("button", { name: new RegExp(`^(?!(?:Arrange|Reschedule|Dismiss) ).*${title}`) });
 const titles = (page: Page) => list(page).locator(".task-list-title").allTextContents();
 
 test("today's list: order, keyboard, details, deleting and midnight", async ({ page }) => {

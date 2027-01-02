@@ -1095,13 +1095,25 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
           or minute, only today's count, in one row for those up to now.
         - Skipped ones don't count, moved ones where they are now. A changed
           repeat counts from that moment.
-        - Past events with a start and an end aren't listed: one line says
-          how many there are, until #145.
         - Nothing from before the account first used this counts: the first
           device writes that day into the keyring. Nor does what this person
-          can only view, since they couldn't clear it.
-        - It looks back only as far as the last one that was done, and stops
-          at 99.
+          can only view, since they couldn't clear it. Past events do, since
+          those can be dismissed.
+        - It looks back only as far as the last one that was done or
+          dismissed, and stops at 99.
+      - [x] "Did these happen?" (#145): past events with a start and an end,
+        in a group that is folded at first and absent when empty. One that
+        repeats is one entry with its count, also with several times a day.
+        - These, and whatever else is left from an earlier day, can also be
+          rescheduled or dismissed (`RescheduleDialog.tsx`). Rescheduling
+          keeps how long it lasts, and moves only that occurrence of what
+          repeats.
+        - Dismissed is kept apart from done, in the private check-off file,
+          also for shared items until #154. Later occurrences still show.
+          Something that doesn't repeat is asked about again once it gets
+          another start. Who can only view an item can dismiss it.
+        - A missed task that is on again today has one row, for today's. It
+          can't be dismissed there, only checked off.
 - [x] **A plain task list beside the timeline** (#130): what is on today, in
       time order, and since #136 the most urgent first. (The floating version
       comes later.)
