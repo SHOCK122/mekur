@@ -498,6 +498,18 @@ describe("what wasn't done on earlier days", () => {
       expect(row("Party")).toHaveFocus();
     });
 
+    it("that is dismissed is no longer due on the timeline", async () => {
+      since(1);
+      await open({ ...party, deadline: at(9) });
+      await list().findByRole("button", { name: /^Dismiss Party/ });
+      const marks = () => document.querySelectorAll(".due-end").length;
+      expect(marks()).toBe(1);
+      fireEvent.click(list().getByRole("button", { name: /^Dismiss Party/ }));
+      expect(marks()).toBe(0);
+      fireEvent.click(list().getByRole("button", { name: "Undo: Party" }));
+      expect(marks()).toBe(1);
+    });
+
     it("one check clears every time of day", async () => {
       await opened({ ...meeting, recurrence: { ...weekly, extraTimes: ["15:00"] } });
       expect(names()).toEqual(["Team meeting ×4, 4 not done"]);

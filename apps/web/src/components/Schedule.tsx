@@ -465,6 +465,7 @@ export function Schedule({ session, data }: ScheduleProps) {
               ref={timelineRef}
               events={onTimeline}
               isDone={isDone}
+              isSettled={isSettled}
               onEditEvent={(eventId, origin, occurrenceStart) => {
                 data.clearError();
                 openerRef.current = document.activeElement as HTMLElement | null;

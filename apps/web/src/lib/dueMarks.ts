@@ -56,7 +56,7 @@ function dueFromBefore(event: TimelineItem, viewStart: Date, viewEnd: Date): Occ
 }
 
 /** The marks for `occurrences`, those in view, and for earlier ones that are
- * due in it. What is done is no longer due. With less than `minGapMs` from one
+ * due in it. What is done or dismissed is no longer due. With less than `minGapMs` from one
  * to the next there are none: they would only be a smear. */
 export function dueMarks(
   event: TimelineItem,
@@ -64,7 +64,7 @@ export function dueMarks(
   viewStart: Date,
   viewEnd: Date,
   minGapMs: number,
-  isDone: DoneLookup
+  isSettled: DoneLookup
 ): DueMark[] {
   if (event.due || (event.recurrence ? !event.dueAfter : event.deadline === undefined)) return [];
   const isDense = (list: Occurrence[]) =>
@@ -74,7 +74,7 @@ export function dueMarks(
   if (isDense(before)) return [];
   const marks: DueMark[] = [];
   for (const occurrence of [...before, ...occurrences.filter((o) => !before.some((b) => b.recurrenceId.getTime() === o.recurrenceId.getTime()))]) {
-    if (isDone(event, occurrence.recurrenceId)) continue;
+    if (isSettled(event, occurrence.recurrenceId)) continue;
     const due = dueOf(event, occurrence.start);
     if (due && due >= viewStart && (due <= viewEnd || !before.includes(occurrence))) marks.push({ occurrence, due });
   }

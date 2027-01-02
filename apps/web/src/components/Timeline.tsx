@@ -120,6 +120,8 @@ interface TimelineProps {
   events: TimelineItem[];
   /** What is done stays where it is, and looks it. */
   isDone?: DoneLookup;
+  /** Done or dismissed: nothing is due any more. */
+  isSettled?: DoneLookup;
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
   onEditEvent: (eventId: string, origin: DOMRect | null, occurrenceStart: Date) => void;
@@ -324,7 +326,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
+export function Timeline({ ref, events, isDone = NOTHING_DONE, isSettled = isDone, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
@@ -477,7 +479,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
           fallbackSeed = [...fallbackSeed, rank];
         }
         const inView = expandOccurrences(event, viewStart, viewEnd);
-        const due = dueMarks(event, inView, viewStart, viewEnd, DUE_GAP_PX * msPerPx, isDone);
+        const due = dueMarks(event, inView, viewStart, viewEnd, DUE_GAP_PX * msPerPx, isSettled);
         // What started earlier and is due in view has its name where the view
         // begins, like what is going on then.
         const earlier = due.find(({ occurrence }) => !inView.includes(occurrence))?.occurrence;
@@ -530,7 +532,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     return assignLanes(series, viewEnd.getTime(), labelGapMs);
     // labelSize derives from measuredLabels and fontPx; labelGapMs from
     // msPerPx.
-  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, isDone]);
+  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, isDone, isSettled]);
 
   /**
    * Measures the rendered labels after layout, so lane assignment uses

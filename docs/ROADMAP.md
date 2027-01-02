@@ -1165,7 +1165,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         `lib/dueMarks.ts`): an hourglass at the deadline, in the event's own
         row, with a dashed line from where the event ends. Clicking it opens
         the event. What it says is also in the event's name for screen
-        readers.
+        readers. What is done or dismissed has none.
         - If only the deadline is in view, the name is where the view begins.
           Looking for those takes no longer for a long deadline.
         - None for what is done, nor where occurrences are less than 32 px
