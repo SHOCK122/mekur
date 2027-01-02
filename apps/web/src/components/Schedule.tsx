@@ -200,7 +200,7 @@ export function Schedule({ session, data }: ScheduleProps) {
     return { shown: events.filter((e) => !isOut(e)), hiddenOnes: events.filter(isOut) };
   }, [events, hidden, allTags, tagsOf]);
   const onTimeline = useMemo(() => timelineItems(shown), [shown]);
-  const { checkoffs, isDone, isChecked, read, problem, setDone, setTicked } = useCheckoffs(session, !loading);
+  const { checkoffs, isDone, isChecked, read, problem, setDone, setTicked } = useCheckoffs(session, !loading, events);
   const byId = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   // Only what repeats within a day, or is due at a time today, changes as the
   // day goes on.
@@ -634,6 +634,7 @@ export function Schedule({ session, data }: ScheduleProps) {
           returnFocus={returnFocus}
         >
           <ShareEvent
+            onShared={() => void data.refresh()}
             session={session}
             event={sharingEvent}
             events={events}

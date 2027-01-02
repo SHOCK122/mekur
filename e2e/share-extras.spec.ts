@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, username } from "./helpers.js";
 
 const list = (page: Page) => page.getByRole("region", { name: /^Today/ });
 const row = (page: Page, title: string) => list(page).getByRole("button", { name: new RegExp(`^${title}`) });
@@ -60,6 +60,7 @@ test("sharing an item with its tag and what is under it, by keyboard", async ({ 
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const found = await share.evaluate((dialog) => ({
       page: document.documentElement.scrollWidth - document.documentElement.clientWidth,

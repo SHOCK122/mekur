@@ -1,9 +1,11 @@
 import { encryptEnvelope, decryptEnvelope, generateSymmetricKey } from "@schedule-app/crypto";
 import {
   CapabilityTokenSchema,
+  CheckoffFileSchema,
   EventIdSchema,
   MAX_CAPABILITY_TOKEN_LENGTH,
   MAX_KEYRING_CIPHERTEXT,
+  type CheckoffFile,
   type NestedItem,
 } from "@schedule-app/shared";
 import { apiFetch, ApiError } from "./http.js";
@@ -460,6 +462,47 @@ export async function setCheckoffPointer(session: Session, file: ItemAccess, gon
     return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
   });
   return checkoffPointerIn({ entries }) ?? file;
+}
+
+/** The entry that says which file items shared with someone go in, by the
+ * public key of that person. */
+const GROUPS_KIND = "groups";
+
+function isGroupsEntry(entry: unknown): entry is HasItemKind & { files: unknown } {
+  return typeof entry === "object" && entry !== null && (entry as HasItemKind).itemKind === GROUPS_KIND;
+}
+const groupsIn = (entries: readonly unknown[]): Record<string, unknown> => {
+  const files = entries.find(isGroupsEntry)?.files;
+  return typeof files === "object" && files !== null ? (files as Record<string, unknown>) : {};
+};
+
+/** The file for what is newly shared with this person. An item that was
+ * shared with someone else first stays in the file it has. */
+export function groupFileFor(keyring: Pick<Keyring, "entries">, person: string): CheckoffFile | null {
+  return CheckoffFileSchema.safeParse(groupsIn(keyring.entries)[person]).data ?? null;
+}
+
+/** Whether new items can go in this file. */
+export const isGroupFile = ({ entries }: Pick<Keyring, "entries">, { eventId }: CheckoffFile): boolean =>
+  Object.keys(groupsIn(entries)).some((person) => groupFileFor({ entries }, person)?.eventId === eventId);
+
+/** As with setCheckoffPointer, one from another device counts, unless it is
+ * the one that `gone` names: it is full, or no longer usable. */
+export async function setGroupFile(
+  session: Session,
+  person: string,
+  file: CheckoffFile,
+  gone?: string
+): Promise<CheckoffFile> {
+  const entries = await mutateKeyring(session, (entries) => {
+    const current = groupFileFor({ entries }, person);
+    if (current && current.eventId !== gone) return entries;
+    const existing = (entries as unknown[]).find(isGroupsEntry);
+    const files = { ...groupsIn(entries), [person]: file };
+    const next = { itemKind: GROUPS_KIND, eventId: GROUPS_KIND, ...existing, files } as unknown as KeyringEntry;
+    return existing ? entries.map((e) => ((e as unknown) === existing ? next : e)) : [...entries, next];
+  });
+  return groupFileFor({ entries }, person) ?? file;
 }
 
 /** The entry that says since when what isn't done stays on the list. */

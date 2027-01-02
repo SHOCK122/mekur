@@ -91,7 +91,8 @@ changed. What someone ticks is in their check-off file.
 
 The entry of the kind `checkoffs` says where the person's private check-off
 file is: an ordinary item to the server, with its key and tokens here
-(`docs/plans/checkoffs.md`).
+(`docs/plans/checkoffs.md`). The entry of the kind `groups` says, by public
+key, in which file the things go that are shared with someone.
 
 *Risk:* the keyring is a single point of failure. Lose it and the events
 remain on the server, intact and permanently unreachable, because nothing
@@ -139,6 +140,18 @@ additions to the same type (Phase 10), not a second type.
 The private check-off file is one item that is saved whenever something is
 checked off. So until it is saved on a fixed schedule (#153, before the MVP),
 its modification times show when that happens, though not what it was.
+
+People who share items by name keep those check-offs in a file they have in
+common (`lib/groupFile.ts`). Several accounts read and save that one item, so
+with its logs **the server can work out that these accounts share
+something**. The owner accepted that (`docs/plans/checkoffs.md`). It can't
+tell which items or how many: the items' own content says where the file is,
+and that is encrypted. In the file, each item has a section of its own,
+encrypted with a key that comes from the item's key. So someone who has one of
+the items can't read the others. They can see how many sections there are, and
+with a changed app they could erase them. Each device keeps a copy to restore
+its own from. Someone who leaves an item may still have the keys, and the app
+doesn't claim otherwise.
 
 Honest accounting of the residual leak: row counts and timestamps
 (creation and modification times of events and keyrings), approximate

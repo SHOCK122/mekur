@@ -100,3 +100,11 @@ export async function createInviteCode(): Promise<string> {
   if (!line) throw new Error(`No code in invites CLI output:\n${stdout}`);
   return line.trim().split(/\s+/)[1]!;
 }
+
+/** Waits until the page is no wider than the window. Right after the window
+ * changed it can be, for a moment. */
+export async function expectFits(page: Page, at: string) {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), at)
+    .toBe(0);
+}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, localInput, register, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectFits, localInput, register, timelineItem, username } from "./helpers.js";
 
 /** The app uses the font of the system, so widths and heights differ between
  * computers. These two exist on each: one is low, the other wide. */
@@ -37,6 +37,7 @@ for (const font of FONTS) {
       const at = `${font}, ${width}px, ${text}% text`;
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+      await expectFits(page, `${width}px, ${text}% text`);
       await check(page, `the page, ${at}`);
       await item.press("Enter");
       const panel = page.getByRole("dialog", { name: "Edit Dentist" });

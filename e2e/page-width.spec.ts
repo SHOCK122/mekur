@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectAccessible, localInput, register, tabTo, timelineItem, username } from "./helpers.js";
+import { expectAccessible, expectFits, localInput, register, tabTo, timelineItem, username } from "./helpers.js";
 
 /** Width of the window, and of the text in percent. */
 const SIZES: [number, number][] = [
@@ -28,6 +28,7 @@ test("the timeline uses the window's width, and the forms stay readable", async 
   for (const [width, text] of SIZES) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     for (const direction of ["horizontal:forward", "horizontal:reverse", "vertical:forward", "vertical:reverse"]) {
       await directions.selectOption(direction);
       const count = await bases.locator("option").count();

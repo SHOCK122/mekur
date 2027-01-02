@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectAccessible, expectSignedIn, register, signIn, username } from "./helpers.js";
+import { expectAccessible, expectFits, expectSignedIn, register, signIn, username } from "./helpers.js";
 
 const goals = (page: Page) => page.getByRole("region", { name: /^Today/ }).getByRole("list", { name: "Goals" });
 const goal = (page: Page, title: string) => goals(page).getByRole("button", { name: new RegExp(`^(?!Arrange ).*${title}`) });
@@ -81,6 +81,7 @@ test("tags fit a phone, large text and forced colours", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     const at = `${width}px, ${text}% text, forced colours ${colors}`;
     const check = async (what: string, selector: string) => {
       const m = await page.evaluate((s) => ({
@@ -142,6 +143,7 @@ test("showing and hiding tags, by keyboard", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ forcedColors: colors });
     await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    await expectFits(page, `${width}px, ${text}% text`);
     await filter.scrollIntoViewIfNeeded();
     const m = await page.evaluate(() => ({
       page: document.documentElement.scrollWidth - document.documentElement.clientWidth,

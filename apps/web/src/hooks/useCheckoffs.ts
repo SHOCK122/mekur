@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { doneLookup, isChecked, itemKey, type Checkable, type Checkoffs, type DoneLookup } from "../lib/checkoffs.js";
 import { ApiError } from "../lib/http.js";
+import type { DecryptedEvent } from "../lib/events.js";
 import type { Session } from "../lib/session.js";
 import { applyChanges, archivesFor, type Archive } from "../lib/stateFile.js";
 import {
   addChange,
+  applyToShared,
   isCheckoffKey,
   knownCheckoffs,
+  knownSharedStates,
   readOlder,
   syncCheckoffs,
   usesCheckoffs,
@@ -37,11 +40,19 @@ const isPassing = (err: unknown) => err instanceof ApiError || err instanceof Ty
 
 /**
  * This account's check-offs. They are read once the events are there
- * (`ready`), and what is waiting on this device is saved then, after each
+ * (`ready`; `events` say which are shared), and what is waiting on this device is saved then, after each
  * change and when the network is back.
  */
-export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
-  const [checkoffs, setCheckoffs] = useState<Checkoffs>(() => ({ file: knownCheckoffs(session), older: [] }));
+export function useCheckoffs(session: Session, ready: boolean, events: readonly DecryptedEvent[]): CheckoffsState {
+  const eventsRef = useRef(events);
+  useLayoutEffect(() => {
+    eventsRef.current = events;
+  }, [events]);
+  const [checkoffs, setCheckoffs] = useState<Checkoffs>(() => ({
+    file: knownCheckoffs(session),
+    older: [],
+    shared: knownSharedStates(session, events),
+  }));
   const [problem, setProblem] = useState<string | null>(null);
   const [read, setRead] = useState(false);
   const latestRef = useRef(checkoffs);
@@ -77,17 +88,19 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
   const sync = useCallback(async () => {
     try {
       // Nobody gets a file before checking something off.
-      if (!(await usesCheckoffs(session))) {
+      if (!(await usesCheckoffs(session, eventsRef.current))) {
         if (openRef.current) setRead(true);
         return;
       }
-      const { file } = await syncCheckoffs(session);
+      const { file, shared, problem } = await syncCheckoffs(session, eventsRef.current);
       // What was checked off meanwhile.
-      applyChanges(file, waitingChanges(session));
-      show({ file });
+      const waiting = waitingChanges(session);
+      applyChanges(file, waiting);
+      applyToShared(session, shared, waiting);
+      show({ file, shared });
       await readNeeded();
       if (!openRef.current) return;
-      setProblem(null);
+      setProblem(problem);
       setRead(true);
     } catch (err) {
       // They keep waiting, and signing out says so.
@@ -100,7 +113,9 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
     const online = () => void sync();
     // Another tab changed or saved something.
     const stored = (e: StorageEvent) => {
-      if (e.key && isCheckoffKey(session.userId, e.key)) show({ file: knownCheckoffs(session) });
+      if (e.key && isCheckoffKey(session.userId, e.key)) {
+        show({ file: knownCheckoffs(session), shared: knownSharedStates(session, eventsRef.current) });
+      }
     };
     window.addEventListener("online", online);
     window.addEventListener("storage", stored);
@@ -111,24 +126,29 @@ export function useCheckoffs(session: Session, ready: boolean): CheckoffsState {
     };
   }, [session, show, sync]);
 
+  /** Changes when something is shared, here or elsewhere. */
+  const files = events.map((event) => event.checkoffFile?.eventId).join();
   useEffect(() => {
     if (ready) void sync();
-  }, [ready, sync]);
+  }, [ready, sync, files]);
 
   /** `occurrences` is [""] for an item as a whole. */
   const set = useCallback(
     (eventId: string, occurrences: string[], done: boolean) => {
-      const { file } = latestRef.current;
+      const { file, shared } = latestRef.current;
+      const group = shared.get(itemKey(eventId));
       let failure: string | null = null;
       try {
         for (const occurrence of occurrences) {
           const what = { item: itemKey(eventId), occurrence, state: done ? "done" : "none" } as const;
-          applyChanges(file, [addChange(session, file, what)]);
+          const change = addChange(session, group?.file ?? file, what);
+          if (group) applyToShared(session, shared, [change]);
+          else applyChanges(file, [change]);
         }
       } catch (err) {
         failure = err instanceof Error ? err.message : String(err);
       }
-      show({ file });
+      show({ file, shared });
       void sync();
       return failure;
     },

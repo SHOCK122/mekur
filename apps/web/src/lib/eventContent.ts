@@ -1,7 +1,9 @@
 import {
+  CheckoffFileSchema,
   HistoryEraSchema,
   MAX_SHARED_TAGS,
   START_FIELDS,
+  type CheckoffFile,
   type EventContent,
   type HistoryEra,
   type ListEntry,
@@ -61,6 +63,7 @@ function isOverride(value: unknown): value is OccurrenceOverride {
   );
 }
 
+const isCheckoffFile = (value: unknown): value is CheckoffFile => CheckoffFileSchema.safeParse(value).success;
 const isEra = (value: unknown): value is HistoryEra => HistoryEraSchema.safeParse(value).success;
 
 /** The items of a list that can be used. The same list when all can. */
@@ -125,6 +128,7 @@ export function readEventContent(raw: unknown): EventContent | null {
     skippedOccurrences: start ? usable(raw.skippedOccurrences, isTime) : undefined,
     occurrenceOverrides: start ? usable(raw.occurrenceOverrides, isOverride) : undefined,
     history: start ? usable(raw.history, isEra) : undefined,
+    checkoffFile: optional(raw.checkoffFile, isCheckoffFile),
   };
 
   // Unknown fields stay, and so do usable ones exactly as stored.

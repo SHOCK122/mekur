@@ -2,6 +2,8 @@ import type { DecryptedEvent } from "./events.js";
 import { hasStart } from "./eventContent.js";
 import { occurrenceKey } from "./occurrenceKeys.js";
 import type { List } from "./lists.js";
+import { ITEM } from "./groupFile.js";
+import type { SharedStates } from "./groupFileSync.js";
 import { archivesFor, stateIn, type Archive, type StateFile } from "./stateFile.js";
 
 /**
@@ -15,6 +17,8 @@ export interface Checkoffs {
   /** What moved out of the file when it was full, newest first. Only what
    * was asked for. */
   older: readonly StateFile[];
+  /** Items that are shared. What is known of these isn't in the others. */
+  shared: SharedStates;
 }
 
 type Item = Pick<DecryptedEvent, "id" | "canEdit" | "startTime" | "recurrence" | "history">;
@@ -44,12 +48,14 @@ export function mayCheckOff(item: Item, start?: Date): boolean | null {
 /** For someone who can only view it. */
 export const VIEW_ONLY = "Only people who can edit this can check it off.";
 
-export function isDone({ file, older }: Checkoffs, item: Item, start?: Date): boolean {
+export function isDone(checkoffs: Checkoffs, item: Item, start?: Date): boolean {
   if (item.recurrence && !start) return false;
-  return isChecked({ file, older }, checkable(item, start));
+  return isChecked(checkoffs, checkable(item, start));
 }
 
-export function isChecked({ file, older }: Checkoffs, { eventId, occurrence }: Checkable): boolean {
+export function isChecked({ file, older, shared }: Checkoffs, { eventId, occurrence }: Checkable): boolean {
+  const group = shared.get(itemKey(eventId));
+  if (group) return stateIn(group.file, ITEM, occurrence, group.person) === "done";
   return stateIn(file, itemKey(eventId), occurrence, undefined, older) === "done";
 }
 
@@ -77,7 +83,7 @@ export function doneLookup(checkoffs: Checkoffs, need: (archives: Archive[]) => 
 }
 
 /** The ids of the entries of a list that this person has ticked. */
-export function tickedIn({ file, older }: Checkoffs, list: List): Set<string> {
-  const isTicked = ({ id }: { id: string }) => stateIn(file, itemKey(list.id), id, undefined, older) === "done";
+export function tickedIn(checkoffs: Checkoffs, list: List): Set<string> {
+  const isTicked = ({ id }: { id: string }) => isChecked(checkoffs, { eventId: list.id, occurrence: id });
   return new Set(list.entries.filter(isTicked).map(({ id }) => id));
 }

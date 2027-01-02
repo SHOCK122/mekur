@@ -3,6 +3,7 @@ import {
   BATCH_READ_LIMIT,
   CapabilityTokenSchema,
   SharedCapabilitySchema,
+  type CheckoffFile,
   type EncryptedEnvelope,
   type EventContent,
   type NestedItem,
@@ -84,7 +85,7 @@ export async function listEvents(session: Session): Promise<EventList & { tags: 
   return { events, unreadable, tags: tagsIn(keyring) };
 }
 
-interface EventRecord {
+export interface EventRecord {
   id: string;
   envelope: EncryptedEnvelope;
   updatedAt?: string;
@@ -93,7 +94,7 @@ interface EventRecord {
 /** Reads what these give access to, each event once. The server limits how
  * many one request can ask for. If one of several fails, all of it does: a
  * part must not pass for the whole. */
-async function batchRead(
+export async function batchRead(
   session: Session,
   held: Pick<KeyringEntry, "eventId" | "viewToken">[]
 ): Promise<EventRecord[]> {
@@ -207,6 +208,12 @@ async function readEvent(session: Session, eventId: string): Promise<{ event: De
   );
 }
 
+/** Events as they are stored now. Those that can't be read are left out. */
+export async function readEvents(session: Session, ids: readonly string[]): Promise<DecryptedEvent[]> {
+  const { entries } = await knownKeyring(session);
+  return (await readEntries(session, entries.filter((e) => ids.some((id) => isEntryFor(e, id))))).events;
+}
+
 /** How often a save starts again because another device got in between. */
 const SAVE_ATTEMPTS = 5;
 
@@ -238,16 +245,46 @@ export async function changeEntries(session: Session, listId: string, changes: E
   return result;
 }
 
+/** Says in items where their check-offs are, except in those that already
+ * name another file than `instead`. Returns the one that counts for each. */
+export async function setCheckoffFile(
+  session: Session,
+  eventIds: readonly string[],
+  file: CheckoffFile,
+  instead?: string
+): Promise<CheckoffFile[]> {
+  const { entries } = await knownKeyring(session);
+  // All at once: there can be a hundred, and the server limits requests.
+  const read = await readEntries(session, entries.filter((e) => eventIds.some((id) => isEntryFor(e, id))));
+  const result: CheckoffFile[] = [];
+  for (const eventId of eventIds) {
+    const event = read.events.find(({ id }) => id.toLowerCase() === eventId.toLowerCase());
+    let used = file;
+    await save(
+      session,
+      eventId,
+      ({ checkoffFile }) => {
+        used = checkoffFile && checkoffFile.eventId !== instead ? checkoffFile : file;
+        return used === file ? { checkoffFile: file } : null;
+      },
+      event && { event, nonce: read.nonces.get(event.id)! }
+    );
+    result.push(used);
+  }
+  return result;
+}
+
 /** Saves what `changesTo` gives for the event as it is stored now. Null
- * leaves it as it is. */
+ * leaves it as it is. `read` is for one that was read just before. */
 async function save(
   session: Session,
   eventId: string,
-  changesTo: (latest: DecryptedEvent) => Partial<EventContent> | null
+  changesTo: (latest: DecryptedEvent) => Partial<EventContent> | null,
+  read?: { event: DecryptedEvent; nonce: string }
 ): Promise<Partial<EventContent>> {
   const entry = await editableEntry(session, eventId, "edit");
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
-    const { event: latest, nonce } = await readEvent(session, eventId);
+    const { event: latest, nonce } = (attempt === 0 && read) || (await readEvent(session, eventId));
     const changed = changesTo(latest);
     if (changed === null) return {};
     const merged = withHistory(changed, latest, new Date());
