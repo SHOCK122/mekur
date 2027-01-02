@@ -21,6 +21,10 @@ const VALUES: unknown[] = [
   [], [null], ["text"], [{}], [[1]], {}, { a: { b: 1 } }, { toString: 1 },
 ];
 
+/** The day of the month on which the item starts, where its rule counts days.
+ * Without it, most variants would have no occurrence in view on most days. */
+const startDay = Number(new Intl.DateTimeFormat("en", { day: "numeric", timeZone: "Europe/Paris" }).format(now - HOUR));
+
 /** Every field set, all of it valid. */
 const full = {
   title: "Team meeting",
@@ -31,7 +35,7 @@ const full = {
   continuous: false,
   important: true,
   rank: "V",
-  recurrence: { freq: "MONTHLY", interval: 1, byMonthDay: [1, 15], tzid: "Europe/Paris", until: iso(9000 * HOUR) },
+  recurrence: { freq: "MONTHLY", interval: 1, byMonthDay: [startDay], tzid: "Europe/Paris", until: iso(9000 * HOUR) },
   skippedOccurrences: [iso(500 * HOUR)],
   occurrenceOverrides: [{ occurrence: iso(-HOUR), startTime: iso(0), endTime: iso(HOUR) }],
   later: { kept: true },
