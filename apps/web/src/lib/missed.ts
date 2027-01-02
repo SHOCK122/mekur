@@ -6,6 +6,8 @@ import { expandOccurrences, type Occurrence } from "./recurrence.js";
 /** What wasn't done of a series, or of one of its times of day. */
 export interface Missed {
   latest: Occurrence;
+  /** The one from longest ago, which is due first. */
+  first: Occurrence;
   /** More than MAX_MISSED means at least that many. */
   count: number;
 }
@@ -66,7 +68,7 @@ export function missedBefore(event: ScheduledEvent, before: Date, from: Date, is
       if (known.has(time)) continue;
       const so = missed.get(time);
       if (isSettled(event, recurrenceId) || (so?.count ?? 0) > MAX_MISSED) known.add(time);
-      else missed.set(time, { latest: so?.latest ?? occurrence, count: (so?.count ?? 0) + 1 });
+      else missed.set(time, { latest: so?.latest ?? occurrence, first: occurrence, count: (so?.count ?? 0) + 1 });
     }
   }
   return missed;

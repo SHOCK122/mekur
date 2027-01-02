@@ -1,3 +1,4 @@
+import type { DueAfter } from "@schedule-app/shared";
 import { describe, expect, it } from "vitest";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { lookups, checkable, type DoneLookup, type Lookups } from "../src/lib/checkoffs.js";
@@ -228,5 +229,37 @@ describe("what was dismissed", () => {
     expect(list([weekly])).toMatchObject({ past: [{ count: 2 }], tasks: [] });
     const everyDay = { ...weekly, recurrence: daily };
     expect(text(list([everyDay]))).toEqual(["03-10 09:00 Breakfast"]);
+  });
+});
+
+describe("deadlines of what repeats", () => {
+  // Mondays. NOW is Wednesday 10 March.
+  const weekly = (dueAfter: DueAfter, more: Partial<DecryptedEvent> = {}) =>
+    item("2027-03-01T08:00", { recurrence: { freq: "WEEKLY", interval: 1, tzid }, dueAfter, ...more });
+  it("is that of the occurrence", () => {
+    const plants = weekly({ days: 2 });
+    const first = [plants, "2027-03-01T08:00"] as [DecryptedEvent, string];
+    expect(list([plants], checked(first)).tasks).toMatchObject([{ deadline: "2027-03-10", near: "today", carried: true }]);
+    const today = list([plants], checked([plants, "2027-03-08T08:00"]), { now: at("2027-03-15T12:00") }).tasks;
+    expect(today).toMatchObject([{ deadline: "2027-03-17", near: "week" }]);
+  });
+
+  it("is the first one that isn't met, when there are several", () => {
+    const report = weekly({ days: 10 });
+    const row = list([report]).tasks[0]!;
+    expect(row).toMatchObject({ count: 2, deadline: "2027-03-11", near: "tomorrow" });
+    // With one today as well.
+    expect(list([report], checked(), { now: at("2027-03-15T12:00") }).tasks).toMatchObject([{ count: 3, deadline: "2027-03-11", near: "overdue" }]);
+  });
+
+  it("goes along with an occurrence that is moved", () => {
+    const moved = weekly({ days: 2 }, { occurrenceOverrides: [{ occurrence: at("2027-03-08T08:00").toISOString(), startTime: at("2027-03-09T08:00").toISOString() }] });
+    expect(list([moved], checked([moved, "2027-03-01T08:00"])).tasks).toMatchObject([{ deadline: "2027-03-11" }]);
+  });
+
+  it("due soon, an event with an end is a task instead of a past event", () => {
+    const end = { endTime: at("2027-03-01T09:00").toISOString() };
+    expect(list([weekly({ days: 10 }, end)])).toMatchObject({ tasks: [{ near: "tomorrow" }], past: [] });
+    expect(list([weekly({ days: 30 }, end)])).toMatchObject({ tasks: [], past: [{ count: 2, near: "later" }] });
   });
 });

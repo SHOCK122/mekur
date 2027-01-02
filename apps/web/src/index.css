@@ -14,6 +14,8 @@
      event name must stay pinned to the opaque edge -- text composited below
      ~75% opacity drops under 4.5:1 and becomes unreadable. */
   --event-modal: hsl(198, 87%, 60%);
+  /* 3.4:1 on --event-modal, 7.4:1 on --surface. */
+  --due-line: #52565c;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color-scheme: light;
 }
@@ -2003,6 +2005,82 @@ button[aria-disabled="true"]:not(.header-link) {
   margin-inline-end: 0.25rem;
   vertical-align: -0.1em;
   fill: currentColor;
+}
+
+/* From where an event ends, or starts if it has no end, to when it is due: a
+   dashed line along its own row, and a mark. */
+.due-line {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  color: var(--text);
+}
+
+.due-line::before {
+  content: "";
+  position: absolute;
+}
+
+.due-line-horizontal::before {
+  inset-inline: 0;
+  bottom: 3px;
+  border-bottom: 2px dashed var(--due-line);
+}
+
+.due-line-vertical::before {
+  inset-block: 0;
+  left: calc(50% - 1px);
+  border-left: 2px dashed var(--due-line);
+}
+
+.due-end {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  font-size: 0.75rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.due-end .due-mark {
+  margin: 0;
+}
+
+/* Before the moment it is due, with the edge at it. */
+.due-line-horizontal .due-end {
+  inset-block: 4px 0;
+  right: 0;
+  width: calc(0.6rem + 4px);
+  border-right: 2px solid currentColor;
+}
+
+.due-line-horizontal.due-line-reverse .due-end {
+  right: auto;
+  left: 0;
+  border-right: none;
+  border-left: 2px solid currentColor;
+}
+
+.due-line-vertical .due-end {
+  inset-inline: 2px;
+  bottom: 0;
+  height: calc(0.72rem + 5px);
+  border-bottom: 2px solid currentColor;
+}
+
+.due-line-vertical.due-line-reverse .due-end {
+  bottom: auto;
+  top: 0;
+  border-bottom: none;
+  border-top: 2px solid currentColor;
+}
+
+/* It isn't in view itself. */
+.event-modal-before .event-modal-fill {
+  display: none;
 }
 
 /* An em-square hit target for events with no readable label. */

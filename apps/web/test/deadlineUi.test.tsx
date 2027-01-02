@@ -66,7 +66,7 @@ describe("the edit panel", () => {
     const rest = { onDelete: vi.fn(), onLeave: vi.fn(), onShare: vi.fn(), onClose: vi.fn(), returnFocus: vi.fn() };
     render(<EventEditPanel event={event} onSave={onSave} {...rest} />);
     if (event.canEdit) {
-      const said = event.deadline ? /^Deadline: by .*14/ : /^Deadline .$/;
+      const said = event.deadline ? /^Deadline: by .*14/ : event.dueAfter ? /^Deadline: 2 days after/ : /^Deadline .$/;
       expect(screen.getByRole("button", { name: /^Deadline/ })).toHaveTextContent(said);
       unfold();
     }
@@ -97,14 +97,43 @@ describe("the edit panel", () => {
     expect(await save()).toEqual({ title: "Cards" });
   });
 
-  it("isn't offered for what repeats, and says what happens to the one it had", async () => {
-    const save = edit({ startTime: local("2027-01-04T09:00"), deadline: "2027-01-14" });
-    fireEvent.click(screen.getByRole("button", { name: /repeat/i }));
-    expect(screen.queryByLabelText(DATE)).toBeNull();
-    expect(screen.getByText(/can’t have a deadline yet\. Saving removes it\./)).toBeInTheDocument();
-    const changes = await save();
-    expect(changes).toHaveProperty("deadline", undefined);
-    expect(changes.recurrence).toBeDefined();
+  describe("of something that repeats", () => {
+    const DAYS = "Due, in days after it starts";
+    const tzid = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // A Monday.
+    const weekly = { startTime: local("2027-01-04T09:00"), recurrence: { freq: "WEEKLY", interval: 1, tzid } } as const;
+
+    it("is so many days after each start, with an example", async () => {
+      const save = edit(weekly);
+      type(DAYS, "2");
+      expect(screen.getByText(/Mon.* due Wed.*6.*, at the end of the day\.$/)).toBeInTheDocument();
+      type(/Due time/, "17:00");
+      expect(screen.getByText(/due Wed.*6.*5:00/)).toBeInTheDocument();
+      expect(await save()).toStrictEqual({ dueAfter: { days: 2, time: "17:00" } });
+    });
+
+    it("is removed by emptying it, and says what is wrong with a number that can't be", async () => {
+      const save = edit({ ...weekly, dueAfter: { days: 2 } });
+      type(DAYS, "400");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("a whole number from 0 to 366 days");
+      type(DAYS, "");
+      expect(await save()).toStrictEqual({ dueAfter: undefined });
+    });
+
+    it("stays as far from the start when something begins to repeat", async () => {
+      const save = edit({ startTime: weekly.startTime, deadline: "2027-01-14" });
+      fireEvent.click(screen.getByRole("button", { name: /repeat/i }));
+      expect(screen.queryByLabelText(DATE)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /^Deadline.*10 days after/ }));
+      expect(screen.getByLabelText(DAYS)).toHaveValue(10);
+      expect(await save()).toMatchObject({ deadline: undefined, dueAfter: { days: 10 } });
+    });
+
+    it("says in words when an occurrence is due, to someone who can only view it", () => {
+      edit({ ...weekly, canEdit: false, dueAfter: { days: 2, time: "17:00" } });
+      expect(screen.getByText(/^Due 2 days after, by 5:00/)).toBeInTheDocument();
+    });
   });
 
   it("is said in words to someone who can only view it", () => {
@@ -278,7 +307,7 @@ describe("in the schedule", () => {
     const row = within(screen.getByRole("list", { name: /^Today/ })).getByRole("button", { name: /, ?Card/ });
     expect(row).toHaveAccessibleName(/, ?Card, ?by .*14.*2031$/);
     // At its start, not at its deadline.
-    expect(onTimeline()).toHaveAccessibleName("Card");
+    expect(onTimeline()).toHaveAccessibleName(/^Card ?, due by .*14.*2031$/);
   });
 
   it("is overdue from the minute it was due, with a symbol and in words", async () => {

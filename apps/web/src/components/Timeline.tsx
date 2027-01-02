@@ -65,7 +65,8 @@ import {
   type TimelineChange,
 } from "../lib/timelineInteraction.js";
 import type { EventContent } from "@schedule-app/shared";
-import { changesToSave, dueDaysLater, nearestDueDay, type TimelineItem } from "../lib/deadline.js";
+import { changesToSave, deadlineOf, deadlineText, dueDaysLater, nearestDueDay, type TimelineItem } from "../lib/deadline.js";
+import { dueMarks, isOverBefore } from "../lib/dueMarks.js";
 
 /** The smallest lane size. Lanes grow past it when the text is larger
  * (see `laneSizeFor`). */
@@ -119,6 +120,8 @@ interface TimelineProps {
   events: TimelineItem[];
   /** What is done stays where it is, and looks it. */
   isDone?: DoneLookup;
+  /** Done or dismissed: nothing is due any more. */
+  isSettled?: DoneLookup;
   /** Opens an event. `occurrenceStart` is the occurrence whose label was
    * clicked, so per-occurrence actions act on the right one. */
   onEditEvent: (eventId: string, origin: DOMRect | null, occurrenceStart: Date) => void;
@@ -280,17 +283,30 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** An hourglass. Drawn, as not every font has one. */
+const DueIcon = () => (
+  <svg className="due-mark" viewBox="0 0 10 12" aria-hidden="true">
+    <path d="M0 0H10V1.6H9.2C9.2 4 7.3 5.2 6.2 6C7.3 6.8 9.2 8 9.2 10.4H10V12H0V10.4H.8C.8 8 2.7 6.8 3.8 6C2.7 5.2.8 4 .8 1.6H0Z" />
+  </svg>
+);
+
+const NOTHING_DONE: DoneLookup = () => false;
+
 /** Labels showing the same thing measure the same, so sizes are keyed by
  * what the label renders (the title as stored, or the untitled square)
  * rather than by event. */
-const NOTHING_DONE: DoneLookup = () => false;
-
 function labelKey(event: { title?: string; important?: boolean; due?: string }, done: boolean): string {
   return `${done ? "+" : ""}${event.due ? "@" : ""}${event.important ? "!" : "-"}${event.title?.trim() ? event.title : ""}`;
 }
 
 /** The room for a check mark on an occurrence without a name. */
 const DONE_MARK_PX = 18;
+
+/** The least room from one occurrence to the next for marking when each is
+ * due. The mark itself is about
+ * DUE_MARK_REM wide, before the moment. */
+const DUE_GAP_PX = 32;
+const DUE_MARK_REM = 0.9;
 
 /** Measured label sizes kept across pans and zooms, so a label coming
  * back into view is laid out at its real size straight away. Bounded:
@@ -310,7 +326,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowDown: "Down",
 };
 
-export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
+export function Timeline({ ref, events, isDone = NOTHING_DONE, isSettled = isDone, onEditEvent, onChangeEvent, onNewEvent }: TimelineProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
   // Panning by dragging the background, distinct from dragging an event.
@@ -462,7 +478,12 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
           rank = rankAtEnd(fallbackSeed);
           fallbackSeed = [...fallbackSeed, rank];
         }
-        const occurrences = expandOccurrences(event, viewStart, viewEnd);
+        const inView = expandOccurrences(event, viewStart, viewEnd);
+        const due = dueMarks(event, inView, viewStart, viewEnd, DUE_GAP_PX * msPerPx, isSettled);
+        // What started earlier and is due in view has its name where the view
+        // begins, like what is going on then.
+        const earlier = due.find(({ occurrence }) => !inView.includes(occurrence))?.occurrence;
+        const occurrences = earlier && !(inView[0] && inView[0].start < viewStart) ? [earlier, ...inView] : inView;
         if (occurrences.length === 0) return null;
 
         // The series occupies its lane from its first visible occurrence
@@ -476,7 +497,8 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         );
         // A moment ends where it starts; a continuous item runs on to the
         // edge of the view.
-        const endMs = seriesEndMs(occurrences, event.continuous);
+        const lastEndMs = seriesEndMs(occurrences, event.continuous);
+        const endMs = lastEndMs === null ? null : Math.max(lastEndMs, ...due.map((mark) => mark.due.getTime()));
 
         // The name sits on the first visible occurrence, from `startMs`. In
         // a vertical layout it is beside the timeline, and only the event
@@ -487,14 +509,30 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         // is in that day. With no room there it begins where the view does.
         const from = event.due && !vertical ? Math.max(viewStart.getTime(), startMs - labelMs) : startMs;
         const labelShift = event.due && !vertical ? (from + labelMs - startMs) / msPerPx : 0;
-        return { id: event.id, event, occurrences, startMs: from, endMs, rank: rank!, labelMs, label, labelShift };
+        // A mark that would be under the name has the name after it.
+        const first = occurrences[0]!.recurrenceId.getTime();
+        const ownDue = vertical ? undefined : due.find((mark) => mark.occurrence.recurrenceId.getTime() === first);
+        const dueMs = ownDue ? ownDue.due.getTime() - startMs : Infinity;
+        const nameAfterMs = dueMs < labelMs + DUE_MARK_REM * fontPx * msPerPx ? dueMs + 3 * msPerPx : 0;
+        return {
+          id: event.id,
+          event,
+          occurrences,
+          due,
+          startMs: from,
+          endMs,
+          rank: rank!,
+          labelMs: labelMs + nameAfterMs,
+          label,
+          labelShift: nameAfterMs > 0 ? -nameAfterMs / msPerPx : labelShift,
+        };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
     return assignLanes(series, viewEnd.getTime(), labelGapMs);
     // labelSize derives from measuredLabels and fontPx; labelGapMs from
     // msPerPx.
-  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, isDone]);
+  }, [events, drag, nudge, saving, viewStart, viewEnd, msPerPx, vertical, measuredLabels, fontPx, isDone, isSettled]);
 
   /**
    * Measures the rendered labels after layout, so lane assignment uses
@@ -1618,6 +1656,8 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
     const done = isDone(event, occurrence.recurrenceId);
     // The key help describes what the arrow keys will change, which is kept
     // while the name has focus even if it passes to another occurrence.
+    const deadline = event.due || done ? undefined : deadlineOf(event, occurrence.start);
+    const dueText = deadline && deadlineText(deadline);
     const keysMoveOccurrence =
       keyTarget?.eventId === event.id ? keyTarget.occurrence !== null : occurrence.moved;
     return (
@@ -1631,7 +1671,12 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         tabIndex={
           listedAs === undefined || (tabbable ? tabbable.has(listedAs) : listedAs === rolodex.current) ? undefined : -1
         }
-        style={shift > 0 ? { [orientation.direction === "forward" ? "right" : "left"]: -shift } : undefined}
+        // Before its start, or after.
+        style={
+          shift === 0
+            ? undefined
+            : { [(orientation.direction === "forward") === shift > 0 ? "right" : "left"]: -shift }
+        }
         aria-describedby={
           [
             event.due ? null : shape === "moment" ? momentHelpId : shape === "continuous" ? continuousHelpId : null,
@@ -1681,10 +1726,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         {event.due && (
           <>
             <span className="visually-hidden">Due: </span>
-            {/* An hourglass. Drawn, as not every font has one. */}
-            <svg className="due-mark" viewBox="0 0 10 12" aria-hidden="true">
-              <path d="M0 0H10V1.6H9.2C9.2 4 7.3 5.2 6.2 6C7.3 6.8 9.2 8 9.2 10.4H10V12H0V10.4H.8C.8 8 2.7 6.8 3.8 6C2.7 5.2.8 4 .8 1.6H0Z" />
-            </svg>
+            <DueIcon />
           </>
         )}
         {event.important && (
@@ -1700,6 +1742,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
         ) : (
           <span className="event-modal-square" aria-label="Untitled event" />
         )}
+        {dueText && <span className="visually-hidden">, due {dueText}</span>}
       </button>
     );
   }
@@ -2020,7 +2063,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                 re-ranking reordered the DOM, the focused label would be
                 moved and lose keyboard focus. */}
             {inEventOrder.map(({ item, lane }) => {
-              const { event, occurrences } = item;
+              const { event, occurrences, due } = item;
               const openEnded = item.endMs === null;
               const toBase = fillToBase(lane, orientation, viewport.laneSize);
 
@@ -2070,6 +2113,8 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                     const next = occurrences[index + 1];
                     const gapPx = next ? (next.start.getTime() - occurrence.start.getTime()) / msPerPx : Infinity;
                     const done = isDone(event, occurrence.recurrenceId) && (named || gapPx >= DONE_MARK_PX);
+                    // Only its name and when it is due are in view.
+                    const before = shape !== "continuous" && isOverBefore(occurrence, viewStart);
 
                     return (
                       <div
@@ -2078,7 +2123,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                           shape === "moment" ? " event-modal-moment" : ""
                         }${event.due ? " event-modal-due" : ""}${
                           event.important ? " event-modal-important" : ""
-                        }${done ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}`}
+                        }${done ? " event-modal-done" : ""}${vertical && event.canEdit ? " event-modal-draggable" : ""}${occurrence.skipped ? " event-modal-skipped" : ""}${before ? " event-modal-before" : ""}`}
                         style={{
                           left: rect.left,
                           top: rect.top - (reversed ? targetHeight - rect.height : 0),
@@ -2118,7 +2163,7 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                         />
 
                         {/* A moment is a point in time: no edges to drag. */}
-                        {event.canEdit && shape !== "moment" && (
+                        {event.canEdit && shape !== "moment" && !before && (
                           <>
                             <span
                               className="resize-handle resize-start"
@@ -2145,6 +2190,32 @@ export function Timeline({ ref, events, isDone = NOTHING_DONE, onEditEvent, onCh
                           </span>
                         )}
                         {isFirst && !vertical && renderName(event, occurrence, item.labelShift)}
+                      </div>
+                    );
+                  })}
+                  {due.map(({ occurrence, due: at }) => {
+                    const ends = occurrence.end ?? occurrence.start;
+                    const clamp = (date: Date) => Math.max(0, Math.min(1, timeFraction(date, viewStart, viewEnd)));
+                    const rect = rectFor(Math.min(clamp(ends), clamp(at)), clamp(at), lane, orientation, viewport);
+                    return (
+                      // What it says is in the event's name too, for those
+                      // who can't see or point at it.
+                      <div
+                        key={`due-${occurrence.recurrenceId.getTime()}`}
+                        className={`due-line due-line-${orientation.axis} due-line-${orientation.direction}${event.important ? " due-line-important" : ""}`}
+                        style={rect}
+                        data-testid={`due-${event.id}`}
+                        aria-hidden="true"
+                      >
+                        {at <= viewEnd && (
+                          <span
+                            className="due-end"
+                            title={`${event.title?.trim() || "Untitled event"}, due ${deadlineText(deadlineOf(event, occurrence.start)!)}`}
+                            onClick={(e) => handleEventClick(e, event, occurrence)}
+                          >
+                            <DueIcon />
+                          </span>
+                        )}
                       </div>
                     );
                   })}

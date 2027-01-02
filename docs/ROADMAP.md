@@ -1138,8 +1138,7 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         (`mergeWithoutStart`).
       - A start that is there but can't be read isn't taken for a goal: the item
         is listed as one that can't be displayed, as before.
-- [x] **Deadlines** (#132), on anything that doesn't repeat: a date, with a
-      time if there is one.
+- [x] **Deadlines** (#132), a date, with a time if there is one.
       - Without a time it is stored as a date, so it is the same day in every
         time zone, and due by the end of that day (`lib/deadline.ts`).
       - Something with a deadline and no start is on the timeline at its
@@ -1150,9 +1149,28 @@ is also part of the MVP is in [`plans/timeline.md`](plans/timeline.md).
         day it is in that day.
       - The timeline draws it as an item that starts at its deadline
         (`timelineItems`); what is saved is the deadline (`changesToSave`).
-      - An item that gets a repeat loses its deadline, and the form says so.
-        Deadlines on repeating items, and marks for items that also have a
-        start, are #146.
+      - [x] **On repeating items** (#146): so many days after each start, by a
+        time or by the end of that day, or minutes for repeats by the hour or
+        minute (`dueAfter`). The form shows a real example.
+        - Each occurrence's deadline is worked out in the form that one-off
+          items have (`deadlineOf`), so the list, its order and its words are
+          the same. It follows the series' time zone, and goes along when the
+          occurrence or the series is moved.
+        - When something begins to repeat, or no longer does, its deadline
+          stays as far from the start.
+        - Of several that weren't done, the list shows the first deadline.
+        - An event with an end whose deadline is near is listed as a task,
+          not under "Did these happen?".
+      - [x] **Due marks** for items with a start, repeating or not (#146,
+        `lib/dueMarks.ts`): an hourglass at the deadline, in the event's own
+        row, with a dashed line from where the event ends. Clicking it opens
+        the event. What it says is also in the event's name for screen
+        readers. What is done or dismissed has none.
+        - If only the deadline is in view, the name is where the view begins.
+          Looking for those takes no longer for a long deadline.
+        - None for what is done, nor where occurrences are less than 32 px
+          apart: they would be a smear.
+        - The line is at least 3.4:1 on an event and 7.4:1 beside it.
 - [x] **Rising deadlines** (#136): an item rises and grows more visible as its
       deadline nears; overdue shows an alert symbol, not colour alone.
       - The list is in order of: overdue, how near the deadline is, important,

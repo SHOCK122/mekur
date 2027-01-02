@@ -498,6 +498,18 @@ describe("what wasn't done on earlier days", () => {
       expect(row("Party")).toHaveFocus();
     });
 
+    it("that is dismissed is no longer due on the timeline", async () => {
+      since(1);
+      await open({ ...party, deadline: at(9) });
+      await list().findByRole("button", { name: /^Dismiss Party/ });
+      const marks = () => document.querySelectorAll(".due-end").length;
+      expect(marks()).toBe(1);
+      fireEvent.click(list().getByRole("button", { name: /^Dismiss Party/ }));
+      expect(marks()).toBe(0);
+      fireEvent.click(list().getByRole("button", { name: "Undo: Party" }));
+      expect(marks()).toBe(1);
+    });
+
     it("one check clears every time of day", async () => {
       await opened({ ...meeting, recurrence: { ...weekly, extraTimes: ["15:00"] } });
       expect(names()).toEqual(["Team meeting ×4, 4 not done"]);
@@ -567,6 +579,23 @@ describe("what wasn't done on earlier days", () => {
       fireEvent.click(list().getByRole("button", { name: "Dismiss Party" }));
       expect(toggle()).toBeNull();
     });
+  });
+
+  it("undoing a check in its panel brings back that it was dismissed", async () => {
+    since(1);
+    const { ids } = await open({ title: "Post", startTime: at(9, 9) });
+    fireEvent.click(await waitFor(() => list().getByRole("button", { name: "Dismiss Post" })));
+    fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
+    fireEvent.wheel(document.querySelector(".timeline-canvas")!, { deltaY: 400 });
+    fireEvent.click(timelineName("Post"));
+    const panel = within(screen.getByRole("dialog"));
+    fireEvent.click(panel.getByRole("checkbox", { name: /^Done/ }));
+    fireEvent.click(panel.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(note()).toHaveTextContent("“Post” is done."));
+    fireEvent.click(list().getByRole("button", { name: "Undo: Post" }));
+    expect(note()).toHaveTextContent("“Post” is dismissed.");
+    expect(titles()).toEqual([]);
+    expect(ids).toHaveLength(1);
   });
 
   it("a task can be dismissed too, and is asked about again once it gets another time", async () => {

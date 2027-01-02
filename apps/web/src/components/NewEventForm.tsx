@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EventContent, RecurrenceRule } from "@schedule-app/shared";
 import { DeadlineFields } from "./DeadlineFields.js";
+import { DueAfterFields } from "./DueAfterFields.js";
 import { ModalDialog } from "./ModalDialog.js";
 import { TagPicker } from "./TagPicker.js";
 import { RecurrenceFields } from "./RecurrenceFields.js";
-import { deadlineFromInput, NO_DEADLINE, type DeadlineInput } from "../lib/deadline.js";
+import { deadlineFromInput, dueAfterFrom, dueAfterFromInput, dueAfterToInput, NO_DEADLINE, type DeadlineInput, type DueAfterInput } from "../lib/deadline.js";
 import type { TagDefinition } from "../lib/itemDetails.js";
 import { draftChange, NO_TAGS, type TagChange, type TagDraft } from "../lib/tags.js";
 import { startingOnChosenDay, validateRepeat } from "../lib/recurrence.js";
@@ -41,6 +42,9 @@ interface Draft {
   continuous: boolean;
   recurrence: RecurrenceRule | undefined;
   deadline: DeadlineInput;
+  /** For when it repeats, once it was typed. Until then it is the deadline
+   * above, as far from the start. */
+  dueAfter?: DueAfterInput;
   tags: TagDraft;
 }
 
@@ -242,7 +246,6 @@ function EventForm({
 }: EventFormProps) {
   const { title, end, continuous, recurrence } = draft;
   const repeats = !noTime && recurrence !== undefined;
-  const deadline = repeats ? undefined : deadlineFromInput(draft.deadline);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const headingId = useId();
@@ -251,6 +254,9 @@ function EventForm({
   // counted from now, as on saving.
   const typedStart = (startDate ?? new Date()).toISOString();
   const startsAt = startingOnChosenDay({ startTime: typedStart }, recurrence).startTime;
+  const fixed = deadlineFromInput(draft.deadline);
+  const kept = recurrence && draft.dueAfter && dueAfterToInput(undefined, recurrence).unit === draft.dueAfter.unit ? draft.dueAfter : null;
+  const dueAfter = recurrence && (kept ?? dueAfterToInput(fixed ? dueAfterFrom(fixed, new Date(startsAt), recurrence) : undefined, recurrence));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -265,7 +271,7 @@ function EventForm({
 
     if (noTime) {
       setBusy(true);
-      await onSubmit({ title: title.trim(), ...(deadline && { deadline }) }, chosen.change);
+      await onSubmit({ title: title.trim(), ...(fixed && { deadline: fixed }) }, chosen.change);
       setBusy(false);
       return;
     }
@@ -280,6 +286,12 @@ function EventForm({
       return;
     }
 
+    const due = repeats && dueAfter ? dueAfterFromInput(dueAfter) : undefined;
+    if (typeof due === "string") {
+      setError(due);
+      return;
+    }
+
     setBusy(true);
     await onSubmit({
       title: title.trim(),
@@ -287,7 +299,8 @@ function EventForm({
       endTime,
       ...(!endTime && continuous ? { continuous: true } : {}),
       recurrence,
-      ...(deadline && { deadline }),
+      ...(due && { dueAfter: due }),
+      ...(!repeats && fixed && { deadline: fixed }),
     }, chosen.change);
     setBusy(false);
   }
@@ -383,12 +396,16 @@ function EventForm({
         />
       )}
 
-      {!repeats && <DeadlineFields value={draft.deadline} onChange={(next) => onDraft({ deadline: next })} />}
-      <div role="status" className="field-hint">
-        {repeats && draft.deadline.date && (
-          <p>Something that repeats can’t have a deadline yet. The one you chose won’t be saved.</p>
-        )}
-      </div>
+      {repeats && dueAfter ? (
+        <DueAfterFields
+          value={dueAfter}
+          onChange={(next) => onDraft({ dueAfter: next })}
+          start={new Date(startsAt)}
+          timeZone={recurrence.tzid}
+        />
+      ) : (
+        <DeadlineFields value={draft.deadline} onChange={(next) => onDraft({ deadline: next })} />
+      )}
 
       <TagPicker tags={tags} value={draft.tags} onChange={(next) => onDraft({ tags: next })} />
 

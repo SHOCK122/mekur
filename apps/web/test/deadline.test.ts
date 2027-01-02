@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   changesToSave,
+  deadlineAfter,
   deadlineFromInput,
   deadlineText,
   deadlineToInput,
@@ -73,6 +74,30 @@ it("goes into the form's fields and back", () => {
   expect(deadlineFromInput({ date: "2027-01-14", time: "" })).toBe("2027-01-14");
   expect(deadlineFromInput({ date: "2027-01-14", time: "17:05" })).toBe(time);
   expect(deadlineFromInput({ date: "", time: "17:05" })).toBeUndefined();
+});
+
+describe("a deadline after each start", () => {
+  const at = (text: string, zone: string) => new Date(Temporal.PlainDateTime.from(text).toZonedDateTime(zone).epochMilliseconds);
+
+  it("is a day, or a time on that day", () => {
+    const monday = at("2027-01-04T08:00", NY);
+    expect(deadlineAfter({ days: 2 }, monday, NY)).toBe("2027-01-06");
+    expect(deadlineAfter({ days: 0 }, monday, NY)).toBe("2027-01-04");
+    expect(reads(deadlineAfter({ days: 2, time: "17:00" }, monday, NY), NY)).toBe("2027-01-06T17:00");
+    expect(deadlineAfter({ minutes: 90 }, monday, NY)).toBe(at("2027-01-04T09:30", NY).toISOString());
+  });
+
+  it("keeps its local time when clocks change", () => {
+    // They do on 14 March 2027.
+    expect(reads(deadlineAfter({ days: 2, time: "17:00" }, at("2027-03-13T08:00", NY), NY), NY)).toBe("2027-03-15T17:00");
+    // 2:30 doesn't exist then.
+    expect(reads(deadlineAfter({ days: 1, time: "02:30" }, at("2027-03-13T08:00", NY), NY), NY)).toBe("2027-03-14T03:30");
+  });
+
+  it("isn't before the start of one that was moved to later that day", () => {
+    const start = at("2027-01-04T18:00", NY);
+    expect(deadlineAfter({ days: 0, time: "17:00" }, start, NY)).toBe(start.toISOString());
+  });
 });
 
 describe("on the timeline", () => {

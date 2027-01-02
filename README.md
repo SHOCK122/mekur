@@ -39,7 +39,8 @@ planner in one, private without making a fuss about it. See
   wasn't done stays until you check it off, reschedule or dismiss it. Past
   events wait in a group of their own, "Did these happen?".
 - **Deadlines** — a day, or a day and a time. Something with only a
-  deadline is on the timeline when it is due. In the list it rises and
+  deadline is on the timeline when it is due; something that repeats can be
+  due a few days after each start, with a mark in its own row. In the list it rises and
   stands out more as that nears.
 - **Tags** — *work*, *life*, *birthdays* and your own, as many per item as
   you like. Only you see them, unless you share an item's tags with everyone

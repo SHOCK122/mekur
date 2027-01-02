@@ -250,11 +250,29 @@ export const MAX_HISTORY_ERAS = 10;
  */
 export const DeadlineSchema = z.union([z.iso.date(), IsoDateTimeSchema]);
 
+/** The longest a deadline can be after an occurrence starts. */
+export const MAX_DUE_DAYS = 366;
+
+/**
+ * When each occurrence of something that repeats is due, from its start: a
+ * number of local days later, by a time or by the end of that day. Or, for
+ * repeats by the hour or minute, a number of minutes later.
+ */
+export const DueAfterSchema = z.union([
+  z.strictObject({
+    days: z.number().int().min(0).max(MAX_DUE_DAYS),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  }),
+  z.strictObject({ minutes: z.number().int().min(1).max(MAX_DUE_DAYS * 24 * 60) }),
+]);
+export type DueAfter = z.infer<typeof DueAfterSchema>;
+
 /** What an item can only have together with a start. */
 export const START_FIELDS = [
   "endTime",
   "continuous",
   "recurrence",
+  "dueAfter",
   "skippedOccurrences",
   "occurrenceOverrides",
   "history",
@@ -303,8 +321,11 @@ export const EventContentSchema = z
      * only, never position. Folding it into the sort key would reintroduce
      * ties inside each importance group. */
     important: z.boolean().optional(),
-    /** Not on items that repeat. Encrypted with the rest. */
+    /** Not on items that repeat: those have `dueAfter`. Encrypted with the
+     * rest. */
     deadline: DeadlineSchema.optional(),
+    /** Only on items that repeat. */
+    dueAfter: DueAfterSchema.optional(),
     /** The names of the tags that someone chose to share with everyone who
      * has the item. All other tags stay in the keyring of whoever made them. */
     tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).max(MAX_SHARED_TAGS).optional(),
@@ -359,6 +380,10 @@ export const EventContentSchema = z
   .refine((event) => event.deadline === undefined || event.recurrence === undefined, {
     message: "an item that repeats can't have a deadline",
     path: ["deadline"],
+  })
+  .refine((event) => event.dueAfter === undefined || event.recurrence !== undefined, {
+    message: "only an item that repeats can have this",
+    path: ["dueAfter"],
   })
   .superRefine((event, ctx) => {
     if (event.startTime !== undefined) return;

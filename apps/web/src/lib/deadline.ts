@@ -1,4 +1,4 @@
-import { DeadlineSchema, type EventContent } from "@schedule-app/shared";
+import { DeadlineSchema, DueAfterSchema, MAX_DUE_DAYS, type DueAfter, type RecurrenceRule, type EventContent } from "@schedule-app/shared";
 import type {} from "./temporal.js";
 import { hasStart } from "./eventContent.js";
 import type { DecryptedEvent, ScheduledEvent } from "./events.js";
@@ -16,7 +16,40 @@ export function isDeadline(value: unknown): value is string {
   return DeadlineSchema.safeParse(value).success;
 }
 
+export function isDueAfter(value: unknown): value is DueAfter {
+  return DueAfterSchema.safeParse(value).success;
+}
+
 const MINUTE_MS = 60_000;
+
+/**
+ * The deadline of an occurrence that starts at `start`, as an item that
+ * doesn't repeat would have it. It goes along when the occurrence is moved.
+ *
+ * Days and times are those of the series' time zone, so that 17:00 stays 17:00
+ * when clocks change. Never before the start: an occurrence can be moved to
+ * after its time.
+ */
+export function deadlineAfter(after: DueAfter, start: Date, timeZone = here()): string {
+  if ("minutes" in after) return new Date(start.getTime() + after.minutes * MINUTE_MS).toISOString();
+  const day = Temporal.Instant.fromEpochMilliseconds(start.getTime())
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate()
+    .add({ days: after.days });
+  if (after.time === undefined) return day.toString();
+  const due = day.toZonedDateTime({ timeZone, plainTime: after.time }).epochMilliseconds;
+  return new Date(Math.max(due, start.getTime())).toISOString();
+}
+
+/** When an item is due or, if it repeats, its occurrence that starts at
+ * `start`. */
+export function deadlineOf(
+  item: Pick<EventContent, "deadline" | "dueAfter" | "recurrence">,
+  start?: Date
+): string | undefined {
+  if (!item.recurrence) return item.deadline;
+  return item.dueAfter && start && deadlineAfter(item.dueAfter, start, item.recurrence.tzid);
+}
 
 /** Where a deadline is on the timeline. One without a time is a minute
  * before its day ends, so that it is still in that day. */
@@ -99,6 +132,70 @@ export function deadlineToInput(deadline: string | undefined): DeadlineInput {
 export function deadlineFromInput({ date, time }: DeadlineInput): string | undefined {
   if (!date) return undefined;
   return time ? new Date(`${date}T${time}`).toISOString() : date;
+}
+
+/** What is in the fields for the deadline of something that repeats. Empty
+ * for none. */
+export interface DueAfterInput {
+  unit: "days" | "minutes";
+  count: string;
+  time: string;
+}
+
+export const dueUnits = {
+  days: { label: "Due, in days after it starts", max: MAX_DUE_DAYS },
+  minutes: { label: "Due, in minutes after it starts", max: MAX_DUE_DAYS * 24 * 60 },
+};
+
+const unitOf = ({ freq }: RecurrenceRule): DueAfterInput["unit"] => (freq === "HOURLY" || freq === "MINUTELY" ? "minutes" : "days");
+
+/** What the fields hold for `after`. It is none when it was made for another
+ * kind of repeat: 2 days aren't 2 minutes. */
+export function dueAfterToInput(after: DueAfter | undefined, rule: RecurrenceRule): DueAfterInput {
+  const unit = unitOf(rule);
+  if (after && "days" in after && unit === "days") return { unit, count: String(after.days), time: after.time ?? "" };
+  if (after && "minutes" in after && unit === "minutes") return { unit, count: String(after.minutes), time: "" };
+  return { unit, count: "", time: "" };
+}
+
+/** What to save, undefined for none, or what is wrong, in words. */
+export function dueAfterFromInput({ unit, count, time }: DueAfterInput): DueAfter | undefined | string {
+  if (!count.trim()) return undefined;
+  const after = unit === "days" ? { days: Number(count), ...(time ? { time } : {}) } : { minutes: Number(count) };
+  if (isDueAfter(after)) return after;
+  return `The deadline must be a whole number from ${unit === "days" ? 0 : 1} to ${dueUnits[unit].max} ${unit} after the start.`;
+}
+
+/** The same deadline once the item repeats, if it isn't before the start. */
+export function dueAfterFrom(deadline: string, start: Date, rule: RecurrenceRule): DueAfter | undefined {
+  const timeZone = rule.tzid ?? here();
+  const zoned = (at: Date) => Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone);
+  let after: DueAfter;
+  if (unitOf(rule) === "minutes") {
+    after = { minutes: Math.round((dueAt(deadline).getTime() - start.getTime()) / MINUTE_MS) };
+  } else {
+    const due = isDay(deadline) ? null : zoned(new Date(deadline));
+    const day = due?.toPlainDate() ?? Temporal.PlainDate.from(deadline);
+    after = {
+      days: zoned(start).toPlainDate().until(day, { largestUnit: "day" }).days,
+      ...(due && { time: due.toPlainTime().toString({ smallestUnit: "minute" }) }),
+    };
+  }
+  return isDueAfter(after) ? after : undefined;
+}
+
+/** In few words, such as "2 days after, by 17:00". */
+export function dueAfterText(after: DueAfter, locale?: string): string {
+  if ("minutes" in after) return `${after.minutes} ${after.minutes === 1 ? "minute" : "minutes"} after`;
+  const by = after.time && `by ${new Date(`2027-01-04T${after.time}`).toLocaleTimeString(locale, { timeStyle: "short" })}`;
+  const days = after.days === 0 ? "the same day" : `${after.days} ${after.days === 1 ? "day" : "days"} after`;
+  return by ? `${days}, ${by}` : days;
+}
+
+/** A real example: "Mon 4 Jan, due Wed 6 Jan". */
+export function dueExample(start: Date, deadline: string, locale?: string): string {
+  const day = start.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
+  return `${day}, due ${deadlineText(deadline, locale).slice("by ".length)}`;
 }
 
 /** Something as the timeline draws it. With `due` it has no start of its

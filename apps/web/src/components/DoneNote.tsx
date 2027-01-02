@@ -8,6 +8,8 @@ export interface JustChecked {
   /** The key its row has when it isn't done. */
   row: string;
   state: CheckState;
+  /** What it was before, which undoing brings back. */
+  was: CheckState;
   /** What it was before it was undone. */
   undid?: CheckState;
   /** Not after undoing it. */
