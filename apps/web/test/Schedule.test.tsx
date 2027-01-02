@@ -47,7 +47,8 @@ describe("Schedule", () => {
     // Set the value in one go, as a date picker does: typing into a date
     // input character by character is timing-sensitive in jsdom, which
     // sanitises each partial date to "".
-    fireEvent.change(screen.getByLabelText(/repeat until/i), { target: { value: "2027-01-31" } });
+    const nextYear = new Date().getFullYear() + 1;
+    fireEvent.change(screen.getByLabelText(/repeat until/i), { target: { value: `${nextYear}-01-31` } });
     await user.click(screen.getByRole("button", { name: /add event/i }));
 
     await waitFor(() => expect(lastKeyringWrite(fetchMock, session)).toHaveLength(1));
@@ -55,7 +56,7 @@ describe("Schedule", () => {
     const post = fetchMock.mock.calls.find((c) => c[0] === "/api/events" && c[1]?.method === "POST")!;
     const created = decryptEnvelope<EventContent>(JSON.parse(post[1].body).envelope, eventKey);
     expect(created.recurrence?.freq).toBe("DAILY");
-    expect(new Date(created.recurrence!.until!).getFullYear()).toBe(2027);
+    expect(new Date(created.recurrence!.until!).getFullYear()).toBe(nextYear);
     // New events get a rank up front instead of relying on render-time fallback.
     expect(created.rank).toBeTruthy();
   });
